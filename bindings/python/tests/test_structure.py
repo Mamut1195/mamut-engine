@@ -240,6 +240,24 @@ class StructureTest(unittest.TestCase):
         self.assertAlmostEqual(math.degrees(angle.value), 231 ** 0.5 + 20)
         self.assertEqual((angle.origin, angle.in_range), ("estimated", True))
 
+    def test_ground_improvement_holds_the_load_of_its_cell(self):
+        from mamut_engine import ground_improvement
+        found = ground_improvement.run(
+            units="kN-m",
+            rigid_inclusions=[{
+                "id": "RI", "diameter": 0.4, "pattern": "square", "spacing": 2.0, "length": 8,
+                "young_modulus": 1e7, "toe_resistance": 3000, "installation": "bored",
+                "platform": {"thickness": 0.5, "modulus": 60e3, "pressuremeter_modulus": 20e3,
+                             "unit_weight": 20, "friction_angle": math.radians(38)},
+                "layers": [{"thickness": 8, "modulus": 3000, "pressuremeter_modulus": 2500,
+                            "shaft_friction": 25, "ground": "fine"}],
+                "load": 60, "top": "slab"}]).rigid_inclusions[0]
+        head = next(s for s in found.stations if s.depth == 0)
+        area = math.pi * 0.04
+        self.assertAlmostEqual(head.force + head.stress * (4 - area), 280)
+        self.assertAlmostEqual(found.efficacy, head.force / 280)
+        self.assertLess(found.settlement, found.untreated)
+
     def test_a_rigid_link_carries_the_moment_of_its_arm(self):
         s = engine.Structure(units="kN-m")
         for id, xyz in ((1, (0, 0, 0)), (2, (0, 0, 3)), (3, (0.5, 0, 3.5))):

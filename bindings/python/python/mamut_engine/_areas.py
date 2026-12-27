@@ -75,6 +75,7 @@ from .types import (
     InputRetaining_case,
     InputRetaining_design,
     InputRetaining_wall,
+    InputRigid_inclusions,
     InputSheet_wall,
     InputSilo,
     InputSite_column,
@@ -98,6 +99,7 @@ from .types import (
     InputSteel_member,
     InputSteel_profile,
     InputSteel_rules,
+    InputStone_columns,
     InputTank_cells,
     InputTank_flotation,
     InputTank_liquid,
@@ -123,6 +125,7 @@ MODULES = {
     "siteResponse": "site_response",
     "recordSpectrum": "record_spectrum",
     "soilTests": "soil_tests",
+    "groundImprovement": "ground_improvement",
     "piles": "piles",
     "concreteSections": "concrete",
     "solids": "solids",
@@ -636,6 +639,28 @@ def soil_tests(
         {"water_unit_weight": water_unit_weight, "grounds": grounds, "samples": samples,
          "blow_counts": blow_counts, "cones": cones, "shear_waves": shear_waves,
          "oedometers": oedometers, "shear_strengths": shear_strengths}, units, cancel)
+
+
+def ground_improvement(
+        *, stone_columns: list[InputStone_columns] | None = None,
+        rigid_inclusions: list[InputRigid_inclusions] | None = None,
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Ground improved with stone columns or rigid inclusions under a wide load:
+    settlement, stress on the columns, strength of both as one soil, and forces of the
+    inclusions.
+
+    stone_columns: Wide grid of stone columns by Priebe (1995).
+
+    rigid_inclusions: Cell of a wide grid of rigid inclusions under a platform, by the load
+    transfer of ASIRI.
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("groundImprovement",
+        {"stone_columns": stone_columns, "rigid_inclusions": rigid_inclusions}, units,
+         cancel)
 
 
 def piles(

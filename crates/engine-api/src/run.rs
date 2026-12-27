@@ -13,6 +13,7 @@ pub(crate) mod footings;
 mod foundations;
 pub(crate) mod geo;
 pub(crate) mod gravity_dams;
+pub(crate) mod ground_improvement;
 pub(crate) mod liquefaction;
 mod load_envelopes;
 pub(crate) mod masonry;
@@ -306,6 +307,8 @@ pub fn run_parsed(
                 object.remove("site_response");
                 object.remove("record_spectra");
                 object.remove("soil_tests");
+                object.remove("stone_columns");
+                object.remove("rigid_inclusions");
                 object.remove("piles");
                 object.remove("pile_groups");
                 object.remove("solids");
@@ -1354,6 +1357,7 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         crate::site_response::validate,
         crate::record_spectrum::validate,
         crate::soil_tests::validate,
+        crate::ground_improvement::validate,
     ] {
         if let Err(error) = validate(e) {
             append_extension_error(&mut diagnostics, error);

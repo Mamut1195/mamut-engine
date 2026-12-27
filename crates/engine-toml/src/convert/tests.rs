@@ -1220,6 +1220,7 @@ fn analysis_branch_rules_stay_closed() {
             "records = []\ndamping = []\nperiods = []\n",
         ),
         ("soilTests", ""),
+        ("groundImprovement", ""),
     ] {
         let ground = |more: &str, own: &str| {
             cause(&format!(
@@ -1285,6 +1286,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "rigid-links.json",
         "record-spectrum.json",
         "soil-tests.json",
+        "ground-improvement.json",
         "pushover-angle.json",
         "pushover-law-strains.json",
         "edge-moments.json",

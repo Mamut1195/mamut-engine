@@ -1,0 +1,104 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "options": {
+    "allow_experimental": true
+  },
+  "analyses": [
+    {
+      "method": "groundImprovement",
+      "options": {
+        "stone_columns": [
+          {
+            "id": "GC 0.8 at 1.7",
+            "diameter": 0.8,
+            "pattern": "triangle",
+            "spacing": 1.7,
+            "friction_angle": 0.6981317007977318,
+            "modulus": 100000000,
+            "unit_weight": 10000,
+            "load": 100000,
+            "layers": [
+              {
+                "thickness": 3,
+                "modulus": 3000000,
+                "unit_weight": 8000,
+                "cohesion": 5000,
+                "friction_angle": 0.4014257279586958,
+                "undrained_strength": 22000
+              },
+              {
+                "thickness": 5,
+                "modulus": 2000000,
+                "unit_weight": 6500,
+                "cohesion": 4000,
+                "friction_angle": 0.3839724354387525,
+                "undrained_strength": 16000
+              }
+            ],
+            "bulging": {
+              "bearing_factor": 18,
+              "stress_ratio": 3
+            }
+          }
+        ],
+        "rigid_inclusions": [
+          {
+            "id": "RI 0.4 at 2",
+            "diameter": 0.4,
+            "pattern": "square",
+            "spacing": 2,
+            "length": 9,
+            "young_modulus": 10000000000,
+            "toe_resistance": 3000000,
+            "installation": "driven_closed",
+            "platform": {
+              "thickness": 0.6,
+              "modulus": 70000000,
+              "pressuremeter_modulus": 25000000,
+              "unit_weight": 20000,
+              "friction_angle": 0.6632251157578453
+            },
+            "layers": [
+              {
+                "thickness": 3,
+                "modulus": 3000000,
+                "pressuremeter_modulus": 2500000,
+                "shaft_friction": 20000,
+                "ground": "fine"
+              },
+              {
+                "thickness": 5,
+                "modulus": 2000000,
+                "pressuremeter_modulus": 1500000,
+                "shaft_friction": 15000,
+                "ground": "fine"
+              },
+              {
+                "thickness": 3,
+                "modulus": 40000000,
+                "pressuremeter_modulus": 15000000,
+                "shaft_friction": 80000,
+                "ground": "coarse"
+              }
+            ],
+            "load": 60000,
+            "top": "slab",
+            "max_element": 0.25
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -26,6 +26,7 @@ mod fibers;
 mod footings;
 mod foundations;
 mod geo_input;
+mod ground_improvement;
 mod hinges;
 /// Embedded translations shared by all public wrappers.
 pub mod i18n;
@@ -151,6 +152,7 @@ pub use results::{
     SiloPeak, SiloState, TankCells, TankFilling, TankFlotation, TankLiquid, TankPanel, TankPeak,
     TankStation, TankWall, TankWallCase, TankWave, TrainCrossing, Waves,
 };
+pub use results::{ColumnBulging, ImprovedLayer, InclusionStation, RigidInclusions, StoneColumns};
 pub use results::{
     ColumnShortening, LevelShortening, StageResults, StagedResults, TendonForce, TendonResults,
 };
@@ -338,7 +340,7 @@ pub fn version() -> Value {
 /// `engine` indicates presence in engine-analysis; `run` indicates facade support.
 /// `method_descriptors` publishes status, contracts, and evidence from the SDK registry;
 /// pDelta is Stable and enabled by default. pDeltaCombinations, nonlinearStatic, soilProfile,
-/// consolidation1d, concreteSections, compositeBeams, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, soilTests, piles, footings, and solids are Experimental until ENG-VAL-006. buckling.linear is
+/// consolidation1d, concreteSections, compositeBeams, retainingWalls, connections, cableNetwork, powerLines, tanks, silos, gravityDams, masonry, steelMembers, slopes, liquefaction, sheetWalls, siteResponse, recordSpectrum, soilTests, groundImprovement, piles, footings, and solids are Experimental until ENG-VAL-006. buckling.linear is
 /// Experimental while ENG-ANL-006 stays unsigned and its page citation stays
 /// unknown. Experimental methods require options.allow_experimental = true.
 pub fn capabilities() -> Value {

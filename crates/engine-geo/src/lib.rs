@@ -19,6 +19,7 @@
 //! [`sheet_wall`] gives the depth, forces and deflections of embedded walls, in N, m, Pa and rad.
 //! [`site_response`] gives how soil layers shake in an earthquake, in m, s, kg/m³ and Pa.
 //! [`soil_tests`] turns field and laboratory tests into the data of all of them, in SI.
+//! [`improvement`] gives the settlement of ground with stone columns or rigid inclusions, in SI.
 //! [`liquefaction`] gives the factor of safety of sands in an earthquake and what follows, in Pa and m.
 //!
 //! # Units, axes, and assumptions
@@ -107,6 +108,7 @@ pub mod footing;
 pub mod earth_pressure;
 pub mod retaining;
 
+pub mod improvement;
 pub mod liquefaction;
 pub mod sheet_wall;
 pub mod site_response;

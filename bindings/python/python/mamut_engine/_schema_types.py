@@ -761,6 +761,10 @@ class SoilTestsAnalysis(TypedDict):
     method: Literal['soilTests']
     options: InputSoil_tests_options
 
+class GroundImprovementAnalysis(TypedDict):
+    method: Literal['groundImprovement']
+    options: InputGround_improvement_options
+
 class PilesAnalysis(TypedDict):
     method: Literal['piles']
     options: InputPiles
@@ -6512,6 +6516,95 @@ class InputSoil_tests_options(TypedDict, total=False):
     oedometers: list[InputSoil_test_oedometer]
     shear_strengths: list[InputSoil_test_strength]
 
+class InputStone_column_layerRequired(TypedDict):
+    thickness: float  # m
+    modulus: float  # Pa
+    unit_weight: float  # N/m³
+
+class InputStone_column_layer(InputStone_column_layerRequired, total=False):
+    """Soil between the columns. modulus is the constrained one, the inverse of mv. unit_weight is
+    the submerged one under water. Without poisson it is 1/3, that of the charts of Priebe;
+    without friction_angle or cohesion they are 0. undrained_strength is for bulging."""
+    poisson: float
+    friction_angle: float  # rad
+    cohesion: float  # Pa
+    undrained_strength: float  # Pa
+
+class InputStone_column_bulging(TypedDict):
+    """Bulging by Barksdale and Bachus: bearing_factor times the undrained strength is the stress on
+    the column near the top; they give 18 for soft clays with a plasticity index over 30 and 22
+    for others. stress_ratio is the most that the column takes over the soil."""
+    bearing_factor: float
+    stress_ratio: float
+
+class InputStone_columnsRequired(TypedDict):
+    id: str
+    diameter: float  # m
+    friction_angle: float  # rad
+    modulus: float  # Pa
+    unit_weight: float  # N/m³
+    load: float  # Pa
+    layers: list[InputStone_column_layer]
+
+class InputStone_columns(InputStone_columnsRequired, total=False):
+    """Wide grid of stone columns by Priebe (1995). The grid goes as pattern and spacing or as
+    cell_area, the ground of one column. friction_angle, the constrained modulus and unit_weight,
+    submerged under water, are of the stone. load is an even pressure. layers go along the
+    columns, from the top down."""
+    pattern: Literal['triangle', 'square']
+    spacing: float  # m
+    cell_area: float  # m²
+    bulging: InputStone_column_bulging
+
+class InputRigid_inclusion_platform(TypedDict):
+    """Granular platform over the heads. modulus is the constrained one, and friction_angle that at
+    constant volume."""
+    thickness: float  # m
+    modulus: float  # Pa
+    pressuremeter_modulus: float  # Pa
+    unit_weight: float  # N/m³
+    friction_angle: float  # rad
+
+class InputRigid_inclusion_layer(TypedDict):
+    """Soil under the heads. modulus is the constrained one. The pressuremeter modulus and ground,
+    silt and clay, sand and gravel, or chalk and marl, give the friction against the movement by
+    Frank and Zhao, up to shaft_friction."""
+    thickness: float  # m
+    modulus: float  # Pa
+    pressuremeter_modulus: float  # Pa
+    shaft_friction: float  # Pa
+    ground: Literal['fine', 'coarse', 'chalk']
+
+class InputRigid_inclusionsRequired(TypedDict):
+    id: str
+    diameter: float  # m
+    length: float  # m
+    young_modulus: float  # Pa
+    toe_resistance: float  # Pa
+    installation: Literal['bored', 'driven_closed', 'driven_open']
+    platform: InputRigid_inclusion_platform
+    layers: list[InputRigid_inclusion_layer]
+    load: float  # Pa
+    top: Literal['slab', 'fill']
+
+class InputRigid_inclusions(InputRigid_inclusionsRequired, total=False):
+    """Cell of a wide grid of rigid inclusions under a platform, by the load transfer of ASIRI. The
+    grid goes as pattern and spacing or as cell_area. toe_resistance is the largest stress under
+    the toe. layers go from the heads to the firm ground, and may go on under the toe. load is an
+    even pressure on the platform, that adds its weight. top: a slab settles evenly, a fill loads
+    evenly. Without max_element it is 1/400 of the platform and the length."""
+    pattern: Literal['triangle', 'square']
+    spacing: float  # m
+    cell_area: float  # m²
+    max_element: float  # m
+
+class InputGround_improvement_options(TypedDict, total=False):
+    """Experimental. Ground improved with stone columns or rigid inclusions under a wide load:
+    settlement, stress on the columns, strength of both as one soil, and forces of the inclusions.
+    The structural model, cases, and combinations must be empty."""
+    stone_columns: list[InputStone_columns]
+    rigid_inclusions: list[InputRigid_inclusions]
+
 class InputSite_response_optionsRequired(TypedDict):
     columns: list[InputSite_column]
     records: list[InputSite_record]
@@ -8163,9 +8256,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'soilTests', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'soilTests', 'groundImprovement', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | CompositeBeamsAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | RecordSpectrumAnalysis | SoilTestsAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis | FootingsAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | CompositeBeamsAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | RecordSpectrumAnalysis | SoilTestsAnalysis | GroundImprovementAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis | FootingsAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -12563,6 +12656,74 @@ class ResultSoil_test(ResultSoil_testRequired, total=False):
     unified: ResultSoil_test_unified
     aashto: ResultSoil_test_aashto
 
+class ResultImproved_layer(TypedDict):
+    """Layer with stone columns: n0, n1, fd, and n2 of Priebe, the stress on the column over that on
+    the soil, and share, the part of the load on the columns, that gives the friction angle, rad,
+    and the cohesion of both as one soil."""
+    basic: float
+    compressible: float
+    depth_factor: float
+    factor: float
+    stress_ratio: float
+    share: float
+    friction_angle: float
+    cohesion: float
+    settlement: float
+    untreated: float
+
+class ResultColumn_bulging(TypedDict):
+    """Largest stresses on the columns, on the soil, and their mean, and the index of the layer where
+    the columns bulge."""
+    column: float
+    soil: float
+    load: float
+    layer: int
+
+class ResultStone_columnsRequired(TypedDict):
+    id: str
+    area_ratio: float
+    settlement: float
+    untreated: float
+    layers: list[ResultImproved_layer]
+
+class ResultStone_columns(ResultStone_columnsRequired, total=False):
+    """Ground with a grid of stone columns. untreated is the settlement without them."""
+    bulging: ResultColumn_bulging
+
+class ResultInclusion_station(TypedDict):
+    """Cell at a depth from the heads, negative in the platform: settlements of the inclusion, or of
+    the platform over it, and of the soil, compression of the first, and vertical stress that the
+    load adds to the soil."""
+    depth: float
+    inclusion: float
+    soil: float
+    force: float
+    stress: float
+
+class ResultRigid_inclusionsRequired(TypedDict):
+    id: str
+    area_ratio: float
+    settlement: float
+    untreated: float
+    head: float
+    soil: float
+    head_stress: float
+    head_limit: float
+    efficacy: float
+    largest_force: float
+    largest_stress: float
+    resistance: float
+    toe_stress: float
+    stations: list[ResultInclusion_station]
+
+class ResultRigid_inclusions(ResultRigid_inclusionsRequired, total=False):
+    """Cell of rigid inclusions in equilibrium. settlement is that of the top of the platform,
+    untreated that without inclusions, and head and soil those at the heads. head_limit is the
+    largest stress that the platform can give to a head, by Prandtl. efficacy is the part of the
+    load on the head. neutral_plane, if any, is the depth where the soil stops hanging from the
+    inclusion, and resistance the friction under it and the toe, at their limits."""
+    neutral_plane: float
+
 class ResultSite_column_largest(TypedDict):
     record: str
     surface_acceleration: float
@@ -13398,7 +13559,7 @@ class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'soilTests', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'soilTests', 'groundImprovement', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -13482,6 +13643,8 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     site_response: list[ResultSite_column]
     record_spectra: list[ResultRecord_spectrum]
     soil_tests: list[ResultSoil_test]
+    stone_columns: list[ResultStone_columns]
+    rigid_inclusions: list[ResultRigid_inclusions]
     piles: list[ResultPile]
     pile_groups: list[ResultPile_group]
     harmonic: ResultHarmonic_result

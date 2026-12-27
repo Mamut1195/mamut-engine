@@ -203,6 +203,7 @@ experimental y devuelve `Results`.
 | `site_response` | `siteResponse` | `site_response` |
 | `record_spectrum` | `recordSpectrum` | `record_spectra` |
 | `soil_tests` | `soilTests` | `soil_tests` |
+| `ground_improvement` | `groundImprovement` | `stone_columns`, `rigid_inclusions` |
 | `tanks` | `tanks` | `tank_walls`, `tank_cells`, `tank_flotation`, `tank_liquids`, `elevated_tanks` |
 | `composite_beams` | `compositeBeams` | `composite_beams` |
 | `silos` | `silos` | `silos` |
@@ -390,6 +391,22 @@ found = soil_tests.run(
                   "correlations": ["hatanaka_uchida"]}])
 angle = found.soil_tests[0].estimate("hatanaka_uchida")
 print(math.degrees(angle.value), angle.range, angle.in_range)
+```
+
+**Terreno mejorado.** Columnas de grava o inclusiones rígidas bajo una carga extensa.
+
+```python
+import math
+from mamut_engine import ground_improvement
+
+found = ground_improvement.run(
+    units="kN-m",
+    stone_columns=[{
+        "id": "GC", "diameter": 0.8, "pattern": "triangle", "spacing": 1.7, "load": 100,
+        "friction_angle": math.radians(40), "modulus": 100e3, "unit_weight": 10,
+        "layers": [{"thickness": 5, "modulus": 2000, "unit_weight": 6.5}]}])
+columns = found.stone_columns[0]
+print(columns.untreated, columns.settlement, columns.layers[0].factor)
 ```
 
 **Depósitos.**

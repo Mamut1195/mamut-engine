@@ -11,7 +11,7 @@ from .types import (
     InputDof,
     ResultCable_critical, ResultCable_network, ResultCable_peak, ResultCable_point, ResultPower_line,
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
-    ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultRecord_spectrum, ResultSoil_test, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
+    ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultRecord_spectrum, ResultSoil_test, ResultStone_columns, ResultRigid_inclusions, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_footing_case, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_station, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultPropped_case, ResultPropped_wall, ResultRetaining_counterforts, ResultRetaining_joint, ResultRetaining_joint_stress,
@@ -6030,6 +6030,172 @@ class SoilTest(_View[ResultSoil_test]):
             if v.correlation == correlation:
                 return v
         raise KeyError(correlation)
+
+
+@dataclass(frozen=True)
+class ImprovedLayer:
+    """Estrato con columnas de grava: n0 en basic, n1 en compressible, fd en depth_factor y n2 en
+    factor, el asiento sin columnas entre el que tiene con ellas. stress_ratio es la tensión en la
+    columna entre la del suelo, y share, la parte de la carga en las columnas con la que salen el
+    ángulo (rad) y la cohesión de los dos como un solo suelo."""
+
+    basic: float
+    compressible: float
+    depth_factor: float
+    factor: float
+    stress_ratio: float
+    share: float
+    friction_angle: float
+    cohesion: float
+    settlement: float
+    untreated: float
+
+
+@dataclass(frozen=True)
+class ColumnBulging:
+    """Tensiones máximas en la columna, en el suelo y su media, y el estrato donde se abomba."""
+
+    column: float
+    soil: float
+    load: float
+    layer: int
+
+
+class StoneColumns(_View[ResultStone_columns]):
+    """Terreno con una malla de columnas de grava."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def area_ratio(self) -> float:
+        """Área de una columna entre la de su celda."""
+        return self.data["area_ratio"]
+
+    @property
+    def settlement(self) -> float:
+        return self._value(self.data["settlement"], "length")
+
+    @property
+    def untreated(self) -> float:
+        """Asiento sin columnas."""
+        return self._value(self.data["untreated"], "length")
+
+    @property
+    def layers(self) -> list[ImprovedLayer]:
+        """De arriba abajo."""
+        value = self._value
+        return [ImprovedLayer(v["basic"], v["compressible"], v["depth_factor"], v["factor"],
+                              v["stress_ratio"], v["share"], v["friction_angle"],
+                              value(v["cohesion"], "stress"), value(v["settlement"], "length"),
+                              value(v["untreated"], "length")) for v in self.data["layers"]]
+
+    @property
+    def bulging(self) -> ColumnBulging | None:
+        """Carga que abomba las columnas, si se pidió."""
+        found = self.data.get("bulging")
+        if found is None:
+            return None
+        value = self._value
+        return ColumnBulging(value(found["column"], "stress"), value(found["soil"], "stress"),
+                             value(found["load"], "stress"), found["layer"])
+
+
+@dataclass(frozen=True)
+class InclusionStation:
+    """Celda a una profundidad desde las cabezas, negativa en la plataforma: asientos de la
+    inclusión, o de la plataforma sobre ella, y del suelo, compresión de la primera y tensión
+    vertical que la carga añade al suelo."""
+
+    depth: float
+    inclusion: float
+    soil: float
+    force: float
+    stress: float
+
+
+class RigidInclusions(_View[ResultRigid_inclusions]):
+    """Celda de una malla de inclusiones rígidas, en equilibrio."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def area_ratio(self) -> float:
+        """Área de una inclusión entre la de su celda."""
+        return self.data["area_ratio"]
+
+    @property
+    def efficacy(self) -> float:
+        """Parte de la carga en las cabezas."""
+        return self.data["efficacy"]
+
+    @property
+    def settlement(self) -> float:
+        """En lo alto de la plataforma."""
+        return self._value(self.data["settlement"], "length")
+
+    @property
+    def untreated(self) -> float:
+        """Asiento sin inclusiones."""
+        return self._value(self.data["untreated"], "length")
+
+    @property
+    def head(self) -> float:
+        """Asiento de las cabezas."""
+        return self._value(self.data["head"], "length")
+
+    @property
+    def soil(self) -> float:
+        """Asiento del suelo junto a las cabezas."""
+        return self._value(self.data["soil"], "length")
+
+    @property
+    def head_stress(self) -> float:
+        return self._value(self.data["head_stress"], "stress")
+
+    @property
+    def head_limit(self) -> float:
+        """La mayor tensión que la plataforma puede dar a una cabeza."""
+        return self._value(self.data["head_limit"], "stress")
+
+    @property
+    def largest_stress(self) -> float:
+        """largest_force entre el área de la inclusión."""
+        return self._value(self.data["largest_stress"], "stress")
+
+    @property
+    def toe_stress(self) -> float:
+        return self._value(self.data["toe_stress"], "stress")
+
+    @property
+    def largest_force(self) -> float:
+        return self._value(self.data["largest_force"], "force")
+
+    @property
+    def resistance(self) -> float:
+        """Rozamiento bajo el plano neutro y punta, en sus límites."""
+        return self._value(self.data["resistance"], "force")
+
+    @property
+    def neutral_plane(self) -> float | None:
+        """Profundidad donde el suelo deja de colgarse de la inclusión; None si no la hay."""
+        found = self.data.get("neutral_plane")
+        return None if found is None else self._value(found, "length")
+
+    @property
+    def stations(self) -> list[InclusionStation]:
+        """De arriba abajo."""
+        value = self._value
+        return [InclusionStation(value(s["depth"], "length"), value(s["inclusion"], "length"),
+                                 value(s["soil"], "length"), value(s["force"], "force"),
+                                 value(s["stress"], "stress")) for s in self.data["stations"]]
 
 
 class SiteColumn(_View[ResultSite_column]):

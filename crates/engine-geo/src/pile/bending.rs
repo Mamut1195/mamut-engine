@@ -677,14 +677,14 @@ fn dot(a: [Real; 4], b: [Real; 4]) -> Real {
 
 /// `LDLᵀ` of the stiffness, whose rows reach three columns before the diagonal, because each node
 /// joins only the next one. The factors of row `i` with columns `i − 1 − k` are in `lower[i][k]`.
-struct Factor {
+pub(crate) struct Factor {
     pivots: Vec<Real>,
     lower: Vec<[Real; 3]>,
 }
 
 /// Factor of the stiffness, with the held movements of the head taken out; `None` unless it is
 /// positive definite.
-fn factorize(
+pub(crate) fn factorize(
     pieces: &[[[Real; 4]; 4]],
     size: usize,
     held: &[bool; 2],
@@ -737,7 +737,7 @@ fn factorize(
 }
 
 impl Factor {
-    fn solve(&self, load: &[Real]) -> Option<Vec<Real>> {
+    pub(crate) fn solve(&self, load: &[Real]) -> Option<Vec<Real>> {
         let mut x = load.to_vec();
         for i in 0..x.len() {
             for k in 0..i.min(3) {

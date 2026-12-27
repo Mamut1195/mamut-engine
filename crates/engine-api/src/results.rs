@@ -218,6 +218,12 @@ pub struct Results {
     /// Tests of `soilTests`, by kinds and in the order given.
     #[serde(default)]
     pub soil_tests: Vec<SoilTest>,
+    /// Grids of stone columns of `groundImprovement`, in the order given.
+    #[serde(default)]
+    pub stone_columns: Vec<StoneColumns>,
+    /// Grids of rigid inclusions of `groundImprovement`, in the order given.
+    #[serde(default)]
+    pub rigid_inclusions: Vec<RigidInclusions>,
     /// Single piles of `piles`, in the order given.
     #[serde(default)]
     pub piles: Vec<Pile>,
@@ -3429,6 +3435,111 @@ pub struct SpectrumPoint {
     pub pseudo_acceleration: f64,
 }
 
+/// Ground with a grid of stone columns.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StoneColumns {
+    /// Its id.
+    pub id: String,
+    /// Area of a column over that of its cell.
+    pub area_ratio: f64,
+    /// Of all the layers.
+    pub settlement: f64,
+    /// Settlement without columns.
+    pub untreated: f64,
+    /// From the top down.
+    pub layers: Vec<ImprovedLayer>,
+    /// Load that makes the columns bulge, if asked.
+    pub bulging: Option<ColumnBulging>,
+}
+
+/// A layer with stone columns, by Priebe.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ImprovedLayer {
+    /// `n0`, with a stone that does not shorten.
+    pub basic: f64,
+    /// `n1`, with one that does.
+    pub compressible: f64,
+    /// `fd`.
+    pub depth_factor: f64,
+    /// `n2`, the settlement without columns over the one with them.
+    pub factor: f64,
+    /// Stress on the column over that on the soil.
+    pub stress_ratio: f64,
+    /// Part of the load on the columns, for the strength.
+    pub share: f64,
+    /// Of both as one soil, rad.
+    pub friction_angle: f64,
+    /// Of both as one soil.
+    pub cohesion: f64,
+    /// Of the layer.
+    pub settlement: f64,
+    /// Without columns.
+    pub untreated: f64,
+}
+
+/// Largest stresses on the top of a grid of stone columns.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ColumnBulging {
+    /// On the columns.
+    pub column: f64,
+    /// On the soil.
+    pub soil: f64,
+    /// Mean of both.
+    pub load: f64,
+    /// Index of the layer where they bulge.
+    pub layer: usize,
+}
+
+/// Cell of a grid of rigid inclusions in equilibrium.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RigidInclusions {
+    /// Its id.
+    pub id: String,
+    /// Area of an inclusion over that of its cell.
+    pub area_ratio: f64,
+    /// At the top of the platform.
+    pub settlement: f64,
+    /// Without inclusions.
+    pub untreated: f64,
+    /// Settlement of the heads.
+    pub head: f64,
+    /// Settlement of the soil beside them.
+    pub soil: f64,
+    /// Stress on the heads.
+    pub head_stress: f64,
+    /// Largest one that the platform can give.
+    pub head_limit: f64,
+    /// Part of the load on the heads.
+    pub efficacy: f64,
+    /// Depth from the heads where the soil stops hanging from the inclusion.
+    pub neutral_plane: Option<f64>,
+    /// Largest force of an inclusion.
+    pub largest_force: f64,
+    /// That force over its area.
+    pub largest_stress: f64,
+    /// Friction under the neutral plane and toe, at their limits.
+    pub resistance: f64,
+    /// Stress under the toe.
+    pub toe_stress: f64,
+    /// From the top of the platform down.
+    pub stations: Vec<InclusionStation>,
+}
+
+/// A cell of rigid inclusions at a depth.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct InclusionStation {
+    /// From the heads down, negative in the platform.
+    pub depth: f64,
+    /// Settlement of the inclusion, or of the platform over it.
+    pub inclusion: f64,
+    /// Settlement of the soil.
+    pub soil: f64,
+    /// Compression of the inclusion, or of the platform over it.
+    pub force: f64,
+    /// Vertical stress that the load adds to the soil.
+    pub stress: f64,
+}
+
 /// A test of `soilTests` with all that comes from it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct SoilTest {
@@ -5140,6 +5251,53 @@ struct Scale {
 }
 
 impl Scale {
+    fn stone_columns(&self, grid: &mut StoneColumns) {
+        for value in [&mut grid.settlement, &mut grid.untreated] {
+            *value = self.length.from_si(*value);
+        }
+        for layer in &mut grid.layers {
+            layer.cohesion = self.stress.from_si(layer.cohesion);
+            for value in [&mut layer.settlement, &mut layer.untreated] {
+                *value = self.length.from_si(*value);
+            }
+        }
+        if let Some(b) = &mut grid.bulging {
+            for value in [&mut b.column, &mut b.soil, &mut b.load] {
+                *value = self.stress.from_si(*value);
+            }
+        }
+    }
+
+    fn rigid_inclusions(&self, grid: &mut RigidInclusions) {
+        let own = [
+            &mut grid.settlement,
+            &mut grid.untreated,
+            &mut grid.head,
+            &mut grid.soil,
+        ];
+        for value in own.into_iter().chain(&mut grid.neutral_plane) {
+            *value = self.length.from_si(*value);
+        }
+        for value in [
+            &mut grid.head_stress,
+            &mut grid.head_limit,
+            &mut grid.largest_stress,
+            &mut grid.toe_stress,
+        ] {
+            *value = self.stress.from_si(*value);
+        }
+        for value in [&mut grid.largest_force, &mut grid.resistance] {
+            *value = self.force.from_si(*value);
+        }
+        for s in &mut grid.stations {
+            for value in [&mut s.depth, &mut s.inclusion, &mut s.soil] {
+                *value = self.length.from_si(*value);
+            }
+            s.force = self.force.from_si(s.force);
+            s.stress = self.stress.from_si(s.stress);
+        }
+    }
+
     fn pushover(&self, curve: &mut PushoverCurve) {
         let turns = curve.control.dof.starts_with('R');
         for point in &mut curve.steps {
@@ -6614,6 +6772,12 @@ impl Results {
             ] {
                 *value = scale.length.from_si(*value);
             }
+        }
+        for grid in &mut self.stone_columns {
+            scale.stone_columns(grid);
+        }
+        for grid in &mut self.rigid_inclusions {
+            scale.rigid_inclusions(grid);
         }
         for v in self.soil_tests.iter_mut().flat_map(|t| &mut t.values) {
             v.value = match v.dimension.as_str() {

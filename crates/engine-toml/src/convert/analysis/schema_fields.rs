@@ -4116,6 +4116,73 @@ pub(super) const SOIL_TESTS_OPTIONS: &[Field] = &[
     may("shear_strengths", Tables(SOIL_TEST_STRENGTH)),
 ];
 
+const STONE_COLUMN_LAYER: &[Field] = &[
+    need("thickness", Number),
+    need("modulus", Number),
+    need("unit_weight", Number),
+    may("poisson", Number),
+    may("friction_angle", Number),
+    may("cohesion", Number),
+    may("undrained_strength", Number),
+];
+
+const STONE_COLUMN_BULGING: &[Field] = &[
+    need("bearing_factor", Number),
+    need("stress_ratio", Number),
+];
+
+const STONE_COLUMNS: &[Field] = &[
+    need("id", Text),
+    need("diameter", Number),
+    may("pattern", Text),
+    may("spacing", Number),
+    may("cell_area", Number),
+    need("friction_angle", Number),
+    need("modulus", Number),
+    need("unit_weight", Number),
+    need("load", Number),
+    need("layers", Tables(STONE_COLUMN_LAYER)),
+    may("bulging", Table(STONE_COLUMN_BULGING)),
+];
+
+const RIGID_INCLUSION_PLATFORM: &[Field] = &[
+    need("thickness", Number),
+    need("modulus", Number),
+    need("pressuremeter_modulus", Number),
+    need("unit_weight", Number),
+    need("friction_angle", Number),
+];
+
+const RIGID_INCLUSION_LAYER: &[Field] = &[
+    need("thickness", Number),
+    need("modulus", Number),
+    need("pressuremeter_modulus", Number),
+    need("shaft_friction", Number),
+    need("ground", Text),
+];
+
+const RIGID_INCLUSIONS: &[Field] = &[
+    need("id", Text),
+    need("diameter", Number),
+    may("pattern", Text),
+    may("spacing", Number),
+    may("cell_area", Number),
+    need("length", Number),
+    need("young_modulus", Number),
+    need("toe_resistance", Number),
+    need("installation", Text),
+    need("platform", Table(RIGID_INCLUSION_PLATFORM)),
+    need("layers", Tables(RIGID_INCLUSION_LAYER)),
+    need("load", Number),
+    need("top", Text),
+    may("max_element", Number),
+];
+
+pub(super) const GROUND_IMPROVEMENT_OPTIONS: &[Field] = &[
+    may("stone_columns", Tables(STONE_COLUMNS)),
+    may("rigid_inclusions", Tables(RIGID_INCLUSIONS)),
+];
+
 const CONSOLIDATION_DRAINS_SMEAR: &[Field] = &[
     need("diameter_m", Number),
     need("permeability_ratio", Number),

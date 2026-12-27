@@ -420,7 +420,7 @@ fn horizontal(case: &Case) -> Real {
 
 /// `N_q − 1` for Prandtl's `N_q = e^{π tanφ} tan²(45° + φ/2)`, without cancellation near
 /// `φ = 0`: `tan²(45° + φ/2) = (1 + sinφ)/(1 − sinφ)`.
-fn prandtl_nq_minus_one(phi: Real) -> Real {
+pub(crate) fn prandtl_nq_minus_one(phi: Real) -> Real {
     let (s, _) = math::sin_cos(phi);
     let e = math::exp_m1(PI * math::tan(phi));
     (e * (1.0 + s) + 2.0 * s) / (1.0 - s)

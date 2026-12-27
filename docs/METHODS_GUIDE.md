@@ -2997,6 +2997,67 @@ ask for `cohesionless`. In Python it is `mamut_engine.soil_tests.run`.
 Example: [soil tests](../crates/engine-api/fixtures/input/valid/soil-tests.json). Formulas, sources, and limits:
 [ENG-GEO-025](../provenance/ENG-GEO-025.md).
 
+### Improved ground
+
+`groundImprovement` takes a wide grid of stone columns, of rigid inclusions, or both apart, without a
+structure. In TOML:
+
+```toml
+[analysis]
+method = "groundImprovement"
+[[analysis.stone_columns]]
+id = "GC 0.8 at 1.7"
+diameter = 0.8
+pattern = "triangle"
+spacing = 1.7
+friction_angle = 0.698
+modulus = 100e6
+unit_weight = 10e3
+load = 100e3
+bulging = { bearing_factor = 18.0, stress_ratio = 3.0 }
+[[analysis.stone_columns.layers]]
+thickness = 5.0
+modulus = 2e6
+unit_weight = 6.5e3
+cohesion = 4e3
+friction_angle = 0.384
+undrained_strength = 16e3
+[[analysis.rigid_inclusions]]
+id = "RI 0.4 at 2"
+diameter = 0.4
+pattern = "square"
+spacing = 2.0
+length = 8.0
+young_modulus = 1e10
+toe_resistance = 3e6
+installation = "driven_closed"
+load = 60e3
+top = "slab"
+platform = { thickness = 0.6, modulus = 70e6, pressuremeter_modulus = 25e6, unit_weight = 20e3, friction_angle = 0.663 }
+[[analysis.rigid_inclusions.layers]]
+thickness = 8.0
+modulus = 3e6
+pressuremeter_modulus = 2.5e6
+shaft_friction = 20e3
+ground = "fine"
+```
+
+Every `modulus` of a soil or of the stone is the constrained one, the inverse of `mv`.
+
+- **`stone_columns`** gives the settlement of each layer by Priebe: `untreated / factor`. `friction_angle` and
+  `cohesion` are those of the column and the soil as one, for `slopes`. `bulging` compares with the undrained strength:
+  `load` is the largest pressure on the grid, without a safety factor.
+- **`rigid_inclusions`** gives the settlement, the force along the inclusion and the depth of the `neutral_plane`,
+  over which the soil hangs from it. Compare `head_stress` with `head_limit`, what the platform can give;
+  `largest_force` with `resistance`; and `largest_stress` with the strength of the concrete. The layers go on under
+  the toe to the firm ground, whose settlement counts too.
+
+Both take a load much wider than the soft ground is thick. Under a footing they give too much settlement. In
+Python it is `mamut_engine.ground_improvement.run`.
+
+Example: [improved ground](../crates/engine-api/fixtures/input/valid/ground-improvement.json). Formulas, sources, and
+limits: [ENG-GEO-027](../provenance/ENG-GEO-027.md).
+
 ### 7.6.11. Piles and pile caps
 
 `piles` takes single piles and groups under a rigid cap, without a structure: the model, cases, and

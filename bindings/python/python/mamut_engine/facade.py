@@ -20,7 +20,7 @@ from .views import (
     BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, Pile, PileGroup, PushoverCurve, ProppedWall, RetainingWall, Scale,
     ElevatedTank, GravityDam, Silo, TankCells, TankFlotation, TankLiquid, TankWall, SteelMember, SteelProfile, LoadEnvelope,
     AnchorLength, ExcavationBottom, ExcavationPiping, InfiniteSlope, LiquefactionProfile, SheetWall,
-    RecordSpectrum, SiteColumn, Slope, SoilTest,
+    RecordSpectrum, SiteColumn, Slope, SoilTest, StoneColumns, RigidInclusions,
     SeismicCombination,
     SeismicForces, Story, TimeHistory, Harmonic, Footfall, MovingLoads, RandomVibration,
 )
@@ -641,6 +641,19 @@ class Results:
         """Ensayos de soilTests, por clases y en el orden pedido."""
         self.assert_current()
         return [SoilTest(item, self._scale) for item in self._data.get("soil_tests", [])]
+
+    @property
+    def stone_columns(self) -> list[StoneColumns]:
+        """Mallas de columnas de grava de groundImprovement, en el orden pedido."""
+        self.assert_current()
+        return [StoneColumns(item, self._scale) for item in self._data.get("stone_columns", [])]
+
+    @property
+    def rigid_inclusions(self) -> list[RigidInclusions]:
+        """Mallas de inclusiones rígidas de groundImprovement, en el orden pedido."""
+        self.assert_current()
+        return [RigidInclusions(item, self._scale)
+                for item in self._data.get("rigid_inclusions", [])]
 
     @property
     def piles(self) -> list[Pile]:

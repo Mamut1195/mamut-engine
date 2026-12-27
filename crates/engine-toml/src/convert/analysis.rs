@@ -28,11 +28,11 @@ use self::fields::{
 use self::schema_fields::{
     CABLE_NETWORK, COMPOSITE_BEAMS, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, CONSOLIDATION_DRAINS,
     CONSOLIDATION_GOAL, CONSOLIDATION_LIFT, CONSOLIDATION_SECONDARY, FOOTFALL_OPTIONS,
-    FOOTINGS_OPTIONS, GRAVITY_DAMS, HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS,
-    MOVING_LOADS_OPTIONS, PILES, POWER_LINES, PUSHOVER_OPTIONS, RAFT_OPTIONS,
-    RANDOM_VIBRATION_OPTIONS, RECORD_SPECTRUM_OPTIONS, RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS,
-    SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, SOIL_TESTS_OPTIONS, SOLIDS, STAGED_OPTIONS,
-    STEEL_MEMBERS, TANKS, TIME_HISTORY_OPTIONS,
+    FOOTINGS_OPTIONS, GRAVITY_DAMS, GROUND_IMPROVEMENT_OPTIONS, HARMONIC_OPTIONS,
+    LIQUEFACTION_OPTIONS, MASONRY_OPTIONS, MOVING_LOADS_OPTIONS, PILES, POWER_LINES,
+    PUSHOVER_OPTIONS, RAFT_OPTIONS, RANDOM_VIBRATION_OPTIONS, RECORD_SPECTRUM_OPTIONS,
+    RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS, SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS,
+    SOIL_TESTS_OPTIONS, SOLIDS, STAGED_OPTIONS, STEEL_MEMBERS, TANKS, TIME_HISTORY_OPTIONS,
 };
 use super::Failure;
 
@@ -233,6 +233,7 @@ pub(super) fn from_toml(
         "siteResponse" => read_options(table, method, SITE_RESPONSE_OPTIONS)?,
         "recordSpectrum" => read_options(table, method, RECORD_SPECTRUM_OPTIONS)?,
         "soilTests" => read_options(table, method, SOIL_TESTS_OPTIONS)?,
+        "groundImprovement" => read_options(table, method, GROUND_IMPROVEMENT_OPTIONS)?,
         "piles" => read_options(table, method, PILES)?,
         "footings" => read_options(table, method, FOOTINGS_OPTIONS)?,
         "raft" => read_options(table, method, RAFT_OPTIONS)?,
@@ -308,6 +309,7 @@ pub(super) fn from_json(
         "siteResponse" => check_options(analysis, SITE_RESPONSE_OPTIONS)?,
         "recordSpectrum" => check_options(analysis, RECORD_SPECTRUM_OPTIONS)?,
         "soilTests" => check_options(analysis, SOIL_TESTS_OPTIONS)?,
+        "groundImprovement" => check_options(analysis, GROUND_IMPROVEMENT_OPTIONS)?,
         "piles" => check_options(analysis, PILES)?,
         "footings" => check_options(analysis, FOOTINGS_OPTIONS)?,
         "raft" => check_options(analysis, RAFT_OPTIONS)?,
@@ -364,6 +366,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "siteResponse" => write_options(out, analysis, SITE_RESPONSE_OPTIONS),
         "recordSpectrum" => write_options(out, analysis, RECORD_SPECTRUM_OPTIONS),
         "soilTests" => write_options(out, analysis, SOIL_TESTS_OPTIONS),
+        "groundImprovement" => write_options(out, analysis, GROUND_IMPROVEMENT_OPTIONS),
         "piles" => write_options(out, analysis, PILES),
         "footings" => write_options(out, analysis, FOOTINGS_OPTIONS),
         "raft" => write_options(out, analysis, RAFT_OPTIONS),
@@ -405,6 +408,7 @@ fn finish(
             | "siteResponse"
             | "recordSpectrum"
             | "soilTests"
+            | "groundImprovement"
             | "piles"
             | "footings"
             | "solids"
@@ -442,6 +446,7 @@ fn finish(
             | "siteResponse"
             | "recordSpectrum"
             | "soilTests"
+            | "groundImprovement"
     );
     if geotechnical && !side.structural_empty {
         return Err(invalid(
