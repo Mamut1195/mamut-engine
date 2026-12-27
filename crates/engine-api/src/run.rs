@@ -656,6 +656,11 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
     };
     let stations = shared.clone().map(with_defaults);
     let mut compared = crate::concrete_members::places(execution);
+    if shared.is_some() {
+        for (id, sides) in crate::load_envelopes::jumps(execution) {
+            compared.entry(id.0).or_default().extend(sides);
+        }
+    }
     let map = DofMap::new(&model.nodes)?;
     let second_order = execution
         .analyses

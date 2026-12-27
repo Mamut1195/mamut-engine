@@ -6102,8 +6102,9 @@ class InputLoad_envelope(InputLoad_envelopeRequired, total=False):
     any analysis that gives forces, with what causes it and what acts at the same time. It covers
     nodes, members, shells, stories, strips, and ground."""
     # Places of members[].stations, evenly spaced from end to end, with the greatest and the least
-    # of every case there. Without it, those that all the cases share. extremes has the peaks
-    # wherever they are.
+    # of every case there. Each load at a point of the member adds two: its own, with the forces
+    # before it, and the next number, with those after it. Without it, those that all the cases
+    # share. extremes has the peaks wherever they are.
     stations: int
 
 class InputSteel_design(TypedDict):

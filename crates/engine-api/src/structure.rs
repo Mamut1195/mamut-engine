@@ -2283,7 +2283,7 @@ impl Structure {
     }
 
     /// [`Self::load_envelope`] with the curves of the members at `stations` places, evenly
-    /// spaced from end to end.
+    /// spaced from end to end, and on both sides of each load at a point.
     pub fn load_envelope_curve(&mut self, id: &str, of: &[&str], stations: usize) -> &mut Self {
         self.load_envelopes
             .push(json!({"id": id, "of": of, "stations": stations}));

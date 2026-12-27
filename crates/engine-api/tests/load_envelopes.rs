@@ -419,9 +419,14 @@ fn an_envelope_has_the_true_peaks_and_the_places_asked_for() {
         [station.forces[0], station.forces[1], station.forces[5]]
     };
     let starts = loads.map(start);
-    // `[N, V, M]` of each name at x/L.
+    // `[N, V, M]` of each name at x/L; the next `f64` after the force is past it.
     let states = |place: f64| -> Vec<[f64; 3]> {
-        let x = place * SPAN;
+        let past = place > 0.37 && place < 0.3700001;
+        let x = if past {
+            0.37 * SPAN + 1e-12
+        } else {
+            place * SPAN
+        };
         let each = all.iter().map(|factors| {
             let mut sum = [0.0; 3];
             for ((case, factor), [n, v, m]) in loads.iter().zip(factors).zip(starts) {
@@ -439,10 +444,17 @@ fn an_envelope_has_the_true_peaks_and_the_places_asked_for() {
     let fields = [0, 1, 5];
     let curve = &found.load_envelopes[0].members[1];
     let common = &found.load_envelopes[1].members[1];
-    assert_eq!(curve.stations.len(), 33);
+    // The 33 places, and both sides of the force.
+    let after = f64::from_bits(0.37_f64.to_bits() + 1);
+    let mut places: Vec<_> = (0..33).map(|k| f64::from(k) / 32.0).collect();
+    places.extend([0.37, after]);
+    places.sort_by(f64::total_cmp);
+    let own: Vec<_> = curve.stations.iter().map(|s| s.position).collect();
+    assert_eq!(own, places);
+    // The other member of the frame has only the even places.
+    assert_eq!(found.load_envelopes[0].members[0].stations.len(), 33);
     assert!(common.stations.len() < 33);
-    for (k, station) in curve.stations.iter().enumerate() {
-        assert_eq!(station.position, k as f64 / 32.0);
+    for station in &curve.stations {
         let states = states(station.position);
         for (i, field) in fields.into_iter().enumerate() {
             let most = states.iter().map(|s| s[i]).fold(f64::MIN, f64::max);
@@ -613,6 +625,11 @@ fn every_analysis_reads_the_places_asked_for() {
         let mut input = parse(text);
         input["options"]["allow_experimental"] = json!(true);
         input.as_object_mut().unwrap().remove("load_envelopes");
+        let jumps = what == "p-delta";
+        if jumps {
+            input["cases"][0]["member_point_loads"] = json!([{"member": 7, "position": 0.37,
+                "force": [0.0, -1.0, 0.0], "moment": [0.0, 0.0, 0.0]}]);
+        }
         let plain = solved(&input);
         let names = |key: &str, id: &str| -> Vec<Value> {
             let all = plain[key].as_array().into_iter().flatten();
@@ -643,7 +660,11 @@ fn every_analysis_reads_the_places_asked_for() {
                     .iter()
                     .map(|s| s["position"].as_f64().unwrap())
                     .collect();
-                let expected: Vec<_> = (0..7).map(|k| f64::from(k) / 6.0).collect();
+                let mut expected: Vec<_> = (0..7).map(|k| f64::from(k) / 6.0).collect();
+                if jumps {
+                    expected.extend([0.37, f64::from_bits(0.37_f64.to_bits() + 1)]);
+                    expected.sort_by(f64::total_cmp);
+                }
                 assert_eq!(places, expected, "{what}");
             }
             break;

@@ -1109,8 +1109,8 @@ class Structure:
         suelo, qué la causa y qué actúa a la vez. Si dos empatan, manda el primero de of. Los
         resultados están en Results.load_envelopes. modal, buckling, random_vibration y footfall
         la omiten. stations dice en cuántos puntos repartidos de extremo a extremo se quiere la
-        curva de cada barra; sin él son las secciones comunes a todos. Requiere
-        allow_experimental."""
+        curva de cada barra, y cada carga puntual añade otros dos, antes y después de su salto;
+        sin él son las secciones comunes a todos. Requiere allow_experimental."""
         envelope: dict[str, Any] = {"id": id, "of": list(of)}
         if stations is not None:
             envelope["stations"] = index(stations)

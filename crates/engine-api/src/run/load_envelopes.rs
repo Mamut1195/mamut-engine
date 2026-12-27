@@ -7,8 +7,9 @@
 use super::concrete_members::forces::{number, results};
 use super::*;
 use crate::input::Object;
-use crate::load_envelopes::Envelope;
+use crate::load_envelopes::{jumps, Envelope};
 use engine_analysis::envelope::{RowEnvelope, Side};
+use engine_core::MemberId;
 
 /// One set of results: `side` when it only has the extremes of one side.
 struct Source<'d> {
@@ -38,6 +39,7 @@ pub(super) fn execute(
     let flat = e.model.nodes.iter().all(|n| n.dim == engine_core::Dim::D2);
     // The axial force and both moments of a cut across a story.
     let cut = if flat { [1, 3, 5] } else { [2, 3, 4] };
+    let jumps = jumps(e);
     let mut found = Vec::with_capacity(e.load_envelopes.len());
     // What [`curves`] left.
     let mut curves = match document["load_envelopes"].take() {
@@ -50,6 +52,7 @@ pub(super) fn execute(
         let reader = Reader {
             envelope,
             sources: &sources,
+            jumps: &jumps,
         };
         found.push(reader.read(cut, curves.next())?);
     }
@@ -58,23 +61,24 @@ pub(super) fn execute(
 }
 
 /// Curves of the envelopes that choose their places, from the forces of each case of the model
-/// at all of them: `rows[case][member][place]`. A case would take much more memory with them.
+/// at the `places` of each one: `rows[case][member][place]`. A case would take much more memory with them.
 /// It leaves them for [`execute`].
 pub(super) fn curves(
     e: &input::Execution,
-    places: &[f64],
+    places: &[Vec<f64>],
     rows: &[Vec<Vec<[f64; 6]>>],
     cancel: &CancelToken,
     document: &mut Value,
 ) -> Result<(), Failure> {
     let case = |name: &str| e.model.cases.iter().position(|c| c.name == name);
     let forces = |case: usize, member: usize, at: usize| rows[case][member][at];
+    let jumps = jumps(e);
     let mut found = Vec::with_capacity(e.load_envelopes.len());
     for Object(envelope) in &e.load_envelopes {
-        let Some(own) = envelope.places() else {
+        if envelope.stations.is_none() {
             found.push(Value::Null);
             continue;
-        };
+        }
         let mut terms: Vec<Vec<(usize, f64)>> = Vec::with_capacity(envelope.of.len());
         for name in &envelope.of {
             let mut all = e.model.combinations.iter();
@@ -87,10 +91,15 @@ pub(super) fn curves(
                     .collect(),
             });
         }
-        let members = rows.first().map_or(0, Vec::len);
-        let mut lines = Vec::with_capacity(members);
-        for member in 0..members {
+        let mut lines = Vec::with_capacity(places.len());
+        for (member, places) in places.iter().enumerate() {
             cancel.check()?;
+            // The springs come after the members, and carry no loads.
+            let id = e.model.members.get(member).map(|m| m.id);
+            let sides = id
+                .and_then(|id| jumps.get(&id))
+                .map_or(&[][..], Vec::as_slice);
+            let own = envelope.places(sides).unwrap_or_default();
             let mut stations = Vec::with_capacity(own.len());
             for place in &own {
                 let Some(at) = places.iter().position(|p| p == place) else {
@@ -135,6 +144,8 @@ fn sources<'d>(envelope: &Envelope, document: &'d Value) -> Result<Vec<Source<'d
 struct Reader<'a> {
     envelope: &'a Envelope,
     sources: &'a [Source<'a>],
+    /// By member.
+    jumps: &'a BTreeMap<MemberId, Vec<f64>>,
 }
 
 impl Reader<'_> {
@@ -147,12 +158,15 @@ impl Reader<'_> {
                 "reactions": self.row(&|c| plain(&c["nodes"][i]["reactions"]))?,
             }))
         })?;
-        let places = self.envelope.places();
         let curves = match curves {
             Some(Value::Array(curves)) => Some(curves),
             _ => None,
         };
         found["members"] = self.each("members", |i| {
+            let id = self.first()["members"][i]["id"].as_u64();
+            let id = id.and_then(|id| u32::try_from(id).ok()).map(MemberId);
+            let sides = id.and_then(|id| self.jumps.get(&id));
+            let places = self.envelope.places(sides.map_or(&[], Vec::as_slice));
             let line = Line(&|c| &c["members"][i]["stations"], places.as_deref());
             let stations = match curves.is_some() {
                 true => vec![],

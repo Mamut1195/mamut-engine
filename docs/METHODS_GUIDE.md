@@ -625,7 +625,9 @@ combinations turn. `stations` is the curve along the member. Without the field o
 input, it has the sections that all the cases share, often only the quarters of the span, and the line
 between two of them can pass up to `w s²/8` inside the diagram, with `s` the distance between them. With
 `stations = n`, from 2 to 1001, it has `n` places evenly spaced from end to end, each one with the greatest and
-the least of all the combinations there.
+the least of all the combinations there. A force or moment at a point of the member makes its diagrams jump,
+so each one adds two places, whichever case has it: its own, with the forces before it, and the next number,
+with those after it. Draw straight lines between them all.
 
 - In `linearStatic` the results of the cases do not grow. The other methods read their own `stations` at
   those places too, and search there the extremes in time.

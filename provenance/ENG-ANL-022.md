@@ -39,6 +39,8 @@ Los picos de `extremes` ya eran los verdaderos en estático: cada caso y combina
 
 Con `load_envelopes[].stations = n` la curva tiene los `n` puntos `k/(n − 1)`. En `linearStatic` se recupera cada caso en esos puntos desde sus desplazamientos y cada combinación es la suma `Σ γ F`, también con asientos y temperatura. No se guardan en los casos: con cien combinaciones ocuparían más que todo el resto. En los demás métodos los puntos se piden antes de resolver y salen también en las `stations` de cada caso. Si un caso no los tiene, falla en vez de callar.
 
+Una carga puntual hace saltar los diagramas, y entre dos puntos repartidos la recta quedaba corta a un lado: 60 kN en x/L = 0,37 daban 60 en 0,3 y 0 en 0,4. Cada carga puntual de cualquier caso añade dos puntos a su barra, `p` y el `f64` siguiente, que son las secciones que ya usa cada caso para el valor de antes y el de después. Las de una carga móvil no están en los casos y no se añaden.
+
 Coste en un pórtico de 343 nudos, 798 barras, 8 casos y 40 combinaciones en `linearStatic`, compilado con optimización y con la máquina ocupada (menor tiempo de CPU de tres):
 
 | Envolvente | CPU | Memoria | Salida |

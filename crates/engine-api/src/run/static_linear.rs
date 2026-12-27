@@ -95,14 +95,23 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             cases[index] = recovered?;
         }
     }
-    if let Some(places) = crate::load_envelopes::places(execution) {
+    if let Some(even) = crate::load_envelopes::places(execution) {
+        let jumps = crate::load_envelopes::jumps(execution);
+        let own = |m: &Member| {
+            let sides = jumps.get(&m.id).map_or(&[][..], Vec::as_slice);
+            crate::load_envelopes::merged(even.clone(), sides)
+        };
+        let places: Vec<_> = members.iter().map(own).collect();
         let mut rows = Vec::with_capacity(solutions.len());
         for (index, solution) in solutions.iter().enumerate() {
             let heated = super::temperature::recovery_bars(members, index)?;
             let views = member_views(members, &heated, index, None);
             let (map, global) = (system.dof_map(), &solution.global_displacements);
-            let read = |view| engine_analysis::results::recover_at(view, map, global, &places);
-            rows.push(views.iter().map(read).collect::<Result<Vec<_>, _>>()?);
+            let read = |(view, places): (_, &Vec<f64>)| {
+                engine_analysis::results::recover_at(view, map, global, places)
+            };
+            let each = views.iter().zip(&places).map(read);
+            rows.push(each.collect::<Result<Vec<_>, _>>()?);
             cancel.check()?;
         }
         super::load_envelopes::curves(execution, &places, &rows, cancel, document)?;
