@@ -370,6 +370,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/rigid-links.json"),
     ),
     (
+        "record-spectrum",
+        include_str!("../../fixtures/input/valid/record-spectrum.json"),
+    ),
+    (
         "edge-moments",
         include_str!("../../fixtures/input/valid/edge-moments.json"),
     ),

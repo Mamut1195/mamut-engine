@@ -3759,6 +3759,19 @@ pub(super) const SHELL_SECTION: &[Field] = &[
     may("reinforced", Table(SHELL_REINFORCED)),
 ];
 
+const SPECTRUM_RECORD: &[Field] = &[
+    need("id", Text),
+    need("time_step", Number),
+    need("accelerations", Numbers),
+    may("factor", Number),
+];
+
+pub(super) const RECORD_SPECTRUM_OPTIONS: &[Field] = &[
+    need("records", Tables(SPECTRUM_RECORD)),
+    need("damping", Numbers),
+    need("periods", Numbers),
+];
+
 pub(super) const SHELL_TEMPERATURE: &[Field] = &[
     need("shells", Integers),
     need("delta_t_kelvin", Number),

@@ -748,6 +748,10 @@ class SiteResponseAnalysis(TypedDict):
     method: Literal['siteResponse']
     options: InputSite_response_options
 
+class RecordSpectrumAnalysis(TypedDict):
+    method: Literal['recordSpectrum']
+    options: InputRecord_spectrum_options
+
 class PilesAnalysis(TypedDict):
     method: Literal['piles']
     options: InputPiles
@@ -5811,6 +5815,24 @@ class InputSite_record(InputSite_recordRequired, total=False):
     strain that enters the curves over the largest one, often 0.65 or (M - 1)/10."""
     factor: float
 
+class InputSpectrum_recordRequired(TypedDict):
+    id: str
+    time_step: float  # s
+    accelerations: list[float]  # m/s²
+
+class InputSpectrum_record(InputSpectrum_recordRequired, total=False):
+    """Accelerations of the ground at equal steps from t = 0, times factor, 1 unless given. Between
+    them they change in a straight line."""
+    factor: float
+
+class InputRecord_spectrum_options(TypedDict):
+    """Experimental. Response spectra of records: the greatest responses of an oscillator of each
+    period, with each damping ratio, also after the record. A period of 0 is a rigid body. The
+    structural model, cases, and combinations must be empty."""
+    records: list[InputSpectrum_record]
+    damping: list[float]
+    periods: list[float]  # s
+
 class InputSite_response_optionsRequired(TypedDict):
     columns: list[InputSite_column]
     records: list[InputSite_record]
@@ -7462,9 +7484,9 @@ InputId: TypeAlias = int
 
 InputDof: TypeAlias = Literal['Ux', 'Uy', 'Uz', 'Rx', 'Ry', 'Rz']
 
-InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']
+InputMethod: TypeAlias = Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']
 
-InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | CompositeBeamsAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis | FootingsAnalysis
+InputAnalysis: TypeAlias = LinearStaticAnalysis | PDeltaAnalysis | PDeltaCombinationsAnalysis | ModalAnalysis | SpectrumAnalysis | NonlinearStaticAnalysis | SoilProfileAnalysis | Consolidation1dAnalysis | BucklingLinearAnalysis | TimeHistoryAnalysis | PushoverAnalysis | ConcreteSectionsAnalysis | RetainingWallsAnalysis | ConnectionsAnalysis | CableNetworkAnalysis | PowerLinesAnalysis | TanksAnalysis | CompositeBeamsAnalysis | SilosAnalysis | GravityDamsAnalysis | MasonryAnalysis | SteelMembersAnalysis | SlopesAnalysis | LiquefactionAnalysis | SheetWallsAnalysis | SiteResponseAnalysis | RecordSpectrumAnalysis | PilesAnalysis | HarmonicAnalysis | RandomVibrationAnalysis | MovingLoadsAnalysis | FootfallAnalysis | RaftAnalysis | StagedConstructionAnalysis | SolidsAnalysis | FootingsAnalysis
 
 InputMember_parts: TypeAlias = Literal[1, 2, 4, 8]
 
@@ -11444,6 +11466,22 @@ class ResultSite_motion(ResultSite_motionRequired, total=False):
     accelerations: list[float]
     reason: str
 
+class ResultSpectrum_point(TypedDict):
+    """Greatest responses of an oscillator, without sign: relative displacement, m, and velocity,
+    m/s, absolute acceleration, m/s², and the pseudo-acceleration, ω² times the displacement,
+    which responseSpectrum takes."""
+    period: float
+    displacement: float
+    velocity: float
+    acceleration: float
+    pseudo_acceleration: float
+
+class ResultRecord_spectrum(TypedDict):
+    """Response spectrum of a record with a damping ratio, one point per period and in their order."""
+    record: str
+    damping: float
+    points: list[ResultSpectrum_point]
+
 class ResultSite_column_largest(TypedDict):
     record: str
     surface_acceleration: float
@@ -12279,7 +12317,7 @@ class ResultsDocumentRequired(TypedDict):
     schema: Literal['results/1']
     engine_version: str
     contracts: list[str]
-    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']]
+    methods: list[Literal['linearStatic', 'pDelta', 'pDeltaCombinations', 'modal', 'responseSpectrum', 'nonlinearStatic', 'soilProfile', 'consolidation1d', 'buckling.linear', 'timeHistory', 'pushover', 'concreteSections', 'retainingWalls', 'connections', 'cableNetwork', 'powerLines', 'tanks', 'compositeBeams', 'silos', 'gravityDams', 'masonry', 'steelMembers', 'slopes', 'liquefaction', 'sheetWalls', 'siteResponse', 'recordSpectrum', 'piles', 'harmonic', 'randomVibration', 'movingLoads', 'footfall', 'raft', 'stagedConstruction', 'solids', 'footings']]
     # SHA-256 of the input's RFC 8785 (JCS) UTF-8 bytes via mamut-canon v0.1.0; null if
     # parsing/fingerprinting did not complete. Replaces the custom canonicalization from #88.
     input_sha256: str | None
@@ -12360,6 +12398,7 @@ class ResultsDocument(ResultsDocumentRequired, total=False):
     excavation_piping: list[ResultExcavation_piping]
     anchor_lengths: list[ResultAnchor_length]
     site_response: list[ResultSite_column]
+    record_spectra: list[ResultRecord_spectrum]
     piles: list[ResultPile]
     pile_groups: list[ResultPile_group]
     harmonic: ResultHarmonic_result

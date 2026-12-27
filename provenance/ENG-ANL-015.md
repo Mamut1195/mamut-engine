@@ -139,3 +139,9 @@ Documentos completos por el CLI en modo optimizado, con 10 044 grados de liberta
 | `footfall`, 20 ritmos, 4 armónicos y dos nudos | 2 s | 4 s | 0,2 GB |
 
 Las pruebas de `engine-api/tests/vibration.rs` comparan con soluciones cerradas, en SI y en kN-m: un oscilador con fuerza súbita y suelta, con amortiguador, en régimen permanente, con ruido blanco sobre un caso y sobre el suelo, con ráfagas y con pisadas; y una viga con una masa central, con un tren estático y con un cruce tan rápido que es un golpe, `v₀ = 5FL/(8vm)`.
+
+## 10. Espectro de un registro por el contrato (fase E)
+
+`recordSpectrum` publica `dynamics::response_spectrum` de la sección 6 sin cambiarla: varios registros, con su factor, por varios amortiguamientos y periodos. No necesita estructura. El trabajo es proporcional a `puntos × 40 Δt/T` y se limita antes de empezar.
+
+`crates/engine-api/tests/record_spectrum.rs` lo compara con una aceleración `a` que empieza de golpe y se queda: `u = a/ω² (1 − cos ωt)`, así que la pseudoaceleración es `a (1 + e^{−πζ/√(1−ζ²)})`, a 1e-5, con amortiguamiento 0 y 0,05; un periodo de 0 da la del suelo.

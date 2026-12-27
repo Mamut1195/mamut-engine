@@ -265,6 +265,8 @@ from .views import (
     SiteLayer as SiteLayer,
     SiteMotion as SiteMotion,
     SiteColumn as SiteColumn,
+    RecordSpectrum as RecordSpectrum,
+    SpectrumPoint as SpectrumPoint,
     CapForce as CapForce,
     CapPunching as CapPunching,
     CapPunchingForce as CapPunchingForce,

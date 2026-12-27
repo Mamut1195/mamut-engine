@@ -11,7 +11,7 @@ from .types import (
     InputDof,
     ResultCable_critical, ResultCable_network, ResultCable_peak, ResultCable_point, ResultPower_line,
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
-    ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
+    ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultRecord_spectrum, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
     ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_footing_case, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
@@ -5435,6 +5435,42 @@ class SiteMotion(_View[ResultSite_motion]):
     def accelerations(self) -> list[float]:
         """De la superficie, con el paso del registro; solo con histories."""
         return [self._value(a, "acceleration") for a in self.data.get("accelerations", [])]
+
+
+@dataclass(frozen=True)
+class SpectrumPoint:
+    """Mayor respuesta de un oscilador, sin signo. pseudo_acceleration: ω² por el desplazamiento,
+    la que toma responseSpectrum. acceleration: la absoluta."""
+
+    period: float
+    displacement: float
+    velocity: float
+    acceleration: float
+    pseudo_acceleration: float
+
+
+class RecordSpectrum(_View[ResultRecord_spectrum]):
+    """Espectro de respuesta de un registro con un amortiguamiento."""
+
+    __slots__ = ()
+
+    @property
+    def record(self) -> str:
+        return self.data["record"]
+
+    @property
+    def damping(self) -> float:
+        return self.data["damping"]
+
+    @property
+    def points(self) -> list[SpectrumPoint]:
+        """Uno por periodo, en el orden pedido."""
+        value = self._value
+        return [SpectrumPoint(p["period"], value(p["displacement"], "length"),
+                              value(p["velocity"], "velocity"),
+                              value(p["acceleration"], "acceleration"),
+                              value(p["pseudo_acceleration"], "acceleration"))
+                for p in self.data["points"]]
 
 
 class SiteColumn(_View[ResultSite_column]):

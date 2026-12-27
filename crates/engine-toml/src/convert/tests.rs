@@ -1215,6 +1215,10 @@ fn analysis_branch_rules_stay_closed() {
         ("liquefaction", "earthquakes = []\nprofiles = []\n"),
         ("sheetWalls", ""),
         ("siteResponse", "columns = []\nrecords = []\n"),
+        (
+            "recordSpectrum",
+            "records = []\ndamping = []\nperiods = []\n",
+        ),
     ] {
         let ground = |more: &str, own: &str| {
             cause(&format!(
@@ -1278,6 +1282,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "concrete-stations.json",
         "profile-properties.json",
         "rigid-links.json",
+        "record-spectrum.json",
         "edge-moments.json",
         "modal-single-dof.json",
         "response-spectrum.json",

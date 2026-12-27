@@ -412,7 +412,8 @@ class AreasTest(unittest.TestCase):
         "steelMembers": ["steel_profiles", "steel_members"],
         "slopes": ["slopes", "infinite_slopes"], "liquefaction": ["liquefaction"],
         "sheetWalls": ["sheet_walls", "excavation_bottoms", "excavation_piping", "anchor_lengths"],
-        "siteResponse": ["site_response"], "piles": ["piles", "pile_groups"],
+        "siteResponse": ["site_response"], "recordSpectrum": ["record_spectra"],
+        "piles": ["piles", "pile_groups"],
         "concreteSections": ["concrete_sections", "concrete_trusses"], "solids": ["solids"],
         "footings": ["footings", "concrete_footings", "concrete_straps"]}
 

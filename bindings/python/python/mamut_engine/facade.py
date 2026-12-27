@@ -20,7 +20,7 @@ from .views import (
     BucklingMode, CaseResults, ConcreteCapacityShear, ConcreteDeflection, ConcreteFooting, ConcreteJoint, ConcreteMember, ConcreteSlab, ConcreteStrap, ConcreteStrip, ConcreteTruss, ConcreteWall, Envelope, Footing, Mode, Pile, PileGroup, PushoverCurve, RetainingWall, Scale,
     ElevatedTank, GravityDam, Silo, TankCells, TankFlotation, TankLiquid, TankWall, SteelMember, SteelProfile, LoadEnvelope,
     AnchorLength, ExcavationBottom, ExcavationPiping, InfiniteSlope, LiquefactionProfile, SheetWall,
-    SiteColumn, Slope,
+    RecordSpectrum, SiteColumn, Slope,
     SeismicCombination,
     SeismicForces, Story, TimeHistory, Harmonic, Footfall, MovingLoads, RandomVibration,
 )
@@ -623,6 +623,12 @@ class Results:
         self.assert_current()
         items = self._data.get("site_response", [])
         return [SiteColumn(item, self._scale) for item in items]
+
+    @property
+    def record_spectra(self) -> list[RecordSpectrum]:
+        """Espectros de recordSpectrum: los amortiguamientos de cada registro, en su orden."""
+        self.assert_current()
+        return [RecordSpectrum(item, self._scale) for item in self._data.get("record_spectra", [])]
 
     @property
     def piles(self) -> list[Pile]:

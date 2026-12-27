@@ -200,6 +200,16 @@ class StructureTest(unittest.TestCase):
         points = s.static_linear().case("tip").shell(1).points
         self.assertAlmostEqual(abs(points[1][3]), 20, places=4)
 
+    def test_a_record_gives_its_spectrum(self):
+        from mamut_engine import record_spectrum
+        found = record_spectrum.run(
+            records=[{"id": "step", "time_step": 0.01, "accelerations": [1.5] * 201}],
+            damping=[0.0], periods=[0.0, 0.5]).record_spectra
+        self.assertEqual([(s.record, s.damping) for s in found], [("step", 0.0)])
+        rigid, half = found[0].points
+        self.assertAlmostEqual(rigid.acceleration, 1.5)
+        self.assertAlmostEqual(half.pseudo_acceleration, 3.0, places=4)
+
     def test_a_rigid_link_carries_the_moment_of_its_arm(self):
         s = engine.Structure(units="kN-m")
         for id, xyz in ((1, (0, 0, 0)), (2, (0, 0, 3)), (3, (0.5, 0, 3.5))):

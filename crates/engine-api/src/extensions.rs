@@ -433,6 +433,7 @@ fn method_rows(e: &Execution) -> usize {
         Some(Analysis::Liquefaction { options }) => options.0.rows(),
         Some(Analysis::SheetWalls { options }) => options.0.rows(),
         Some(Analysis::SiteResponse { options }) => options.0.rows(),
+        Some(Analysis::RecordSpectrum { options }) => options.0.rows(),
         Some(Analysis::Piles { options }) => options.0.rows(),
         Some(Analysis::Footings { options }) => options.0.rows(),
         Some(Analysis::Solids { options }) => options.0.rows(),

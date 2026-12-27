@@ -750,6 +750,26 @@ Examples: [building](../crates/engine-api/fixtures/input/valid/spectrum-building
 [with gravity](../crates/engine-api/fixtures/input/valid/spectrum-gravity.json).
 Derivation: [ENG-ANL-012](../provenance/ENG-ANL-012.md).
 
+**Spectrum of a record.** `recordSpectrum` needs no structure: it gives the spectrum of records of
+accelerations, to compare them with that of a code before a `timeHistory`, or to use it as `pairs`:
+
+```toml
+[analysis]
+  method = "recordSpectrum"
+  damping = [0.02, 0.05]
+  periods = [0.0, 0.1, 0.2, 0.5, 1.0, 2.0]
+  [[analysis.records]]
+    id = "north"
+    time_step = 0.01
+    accelerations = [0.0, 0.12, -0.31, 0.05]      # m/s²
+```
+
+`record_spectra` has one entry for each record and damping ratio, with the greatest relative
+`displacement` and `velocity`, absolute `acceleration`, and `pseudo_acceleration` of each period. The record
+is straight between its points, the peaks are also found between them and after its end, and a
+period of 0 is a rigid body. `responseSpectrum` takes the pseudo-acceleration. Zeros at the end of the
+record are not needed. In Python it is `mamut_engine.record_spectrum.run`.
+
 ### 7.3. Full Newton with load control
 
 ```json

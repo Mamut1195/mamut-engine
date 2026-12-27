@@ -85,6 +85,10 @@ pub(crate) enum Analysis {
     Footings {
         options: Object<crate::footings::Options>,
     },
+    #[serde(rename = "recordSpectrum")]
+    RecordSpectrum {
+        options: Object<crate::record_spectrum::Options>,
+    },
     #[serde(rename = "piles")]
     Piles {
         options: Object<crate::piles::Options>,
@@ -153,6 +157,7 @@ impl Analysis {
             Self::Liquefaction { .. } => "liquefaction",
             Self::SheetWalls { .. } => "sheetWalls",
             Self::SiteResponse { .. } => "siteResponse",
+            Self::RecordSpectrum { .. } => "recordSpectrum",
             Self::Piles { .. } => "piles",
             Self::Footings { .. } => "footings",
             Self::Solids { .. } => "solids",

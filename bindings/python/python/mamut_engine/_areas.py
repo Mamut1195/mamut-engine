@@ -83,6 +83,7 @@ from .types import (
     InputSolid_mesh,
     InputSolid_seepage,
     InputSolid_stress,
+    InputSpectrum_record,
     InputSteel_grade,
     InputSteel_member,
     InputSteel_profile,
@@ -110,6 +111,7 @@ MODULES = {
     "liquefaction": "liquefaction",
     "sheetWalls": "sheet_walls",
     "siteResponse": "site_response",
+    "recordSpectrum": "record_spectrum",
     "piles": "piles",
     "concreteSections": "concrete",
     "solids": "solids",
@@ -547,6 +549,27 @@ def site_response(
         {"columns": columns, "records": records, "curves": curves, "tolerance":
          tolerance, "max_iterations": max_iterations, "frequencies": frequencies,
          "histories": histories}, units, cancel)
+
+
+def record_spectrum(
+        *, records: list[InputSpectrum_record],
+        damping: list[float],
+        periods: list[float],
+        units: UnitSystem = "SI",
+        cancel: CancelToken | None = None) -> Results:
+    """Experimental. Response spectra of records: the greatest responses of an oscillator of each
+    period, with each damping ratio, also after the record. A period of 0 is a rigid body.
+
+    records: Accelerations of the ground at equal steps from t = 0, times factor, 1 unless
+    given.
+
+    periods: In s
+
+    The numbers go in units, and so do the results; an SI unit in these texts says which
+    quantity a number is.
+    """
+    return run_alone("recordSpectrum",
+        {"records": records, "damping": damping, "periods": periods}, units, cancel)
 
 
 def piles(

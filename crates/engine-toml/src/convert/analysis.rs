@@ -27,8 +27,9 @@ use self::schema_fields::{
     CABLE_NETWORK, COMPOSITE_BEAMS, CONCRETE_SECTIONS_OPTIONS, CONNECTIONS, FOOTFALL_OPTIONS,
     FOOTINGS_OPTIONS, GRAVITY_DAMS, HARMONIC_OPTIONS, LIQUEFACTION_OPTIONS, MASONRY_OPTIONS,
     MOVING_LOADS_OPTIONS, PILES, POWER_LINES, PUSHOVER_OPTIONS, RAFT_OPTIONS,
-    RANDOM_VIBRATION_OPTIONS, RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS, SITE_RESPONSE_OPTIONS,
-    SLOPES_OPTIONS, SOLIDS, STAGED_OPTIONS, STEEL_MEMBERS, TANKS, TIME_HISTORY_OPTIONS,
+    RANDOM_VIBRATION_OPTIONS, RECORD_SPECTRUM_OPTIONS, RETAINING_WALLS, SHEET_WALLS_OPTIONS, SILOS,
+    SITE_RESPONSE_OPTIONS, SLOPES_OPTIONS, SOLIDS, STAGED_OPTIONS, STEEL_MEMBERS, TANKS,
+    TIME_HISTORY_OPTIONS,
 };
 use super::Failure;
 
@@ -200,6 +201,7 @@ pub(super) fn from_toml(
         "liquefaction" => read_options(table, method, LIQUEFACTION_OPTIONS)?,
         "sheetWalls" => read_options(table, method, SHEET_WALLS_OPTIONS)?,
         "siteResponse" => read_options(table, method, SITE_RESPONSE_OPTIONS)?,
+        "recordSpectrum" => read_options(table, method, RECORD_SPECTRUM_OPTIONS)?,
         "piles" => read_options(table, method, PILES)?,
         "footings" => read_options(table, method, FOOTINGS_OPTIONS)?,
         "raft" => read_options(table, method, RAFT_OPTIONS)?,
@@ -273,6 +275,7 @@ pub(super) fn from_json(
         "liquefaction" => check_options(analysis, LIQUEFACTION_OPTIONS)?,
         "sheetWalls" => check_options(analysis, SHEET_WALLS_OPTIONS)?,
         "siteResponse" => check_options(analysis, SITE_RESPONSE_OPTIONS)?,
+        "recordSpectrum" => check_options(analysis, RECORD_SPECTRUM_OPTIONS)?,
         "piles" => check_options(analysis, PILES)?,
         "footings" => check_options(analysis, FOOTINGS_OPTIONS)?,
         "raft" => check_options(analysis, RAFT_OPTIONS)?,
@@ -327,6 +330,7 @@ pub(super) fn write(out: &mut super::Out, mapped: &MappedAnalysis) -> Result<(),
         "liquefaction" => write_options(out, analysis, LIQUEFACTION_OPTIONS),
         "sheetWalls" => write_options(out, analysis, SHEET_WALLS_OPTIONS),
         "siteResponse" => write_options(out, analysis, SITE_RESPONSE_OPTIONS),
+        "recordSpectrum" => write_options(out, analysis, RECORD_SPECTRUM_OPTIONS),
         "piles" => write_options(out, analysis, PILES),
         "footings" => write_options(out, analysis, FOOTINGS_OPTIONS),
         "raft" => write_options(out, analysis, RAFT_OPTIONS),
@@ -366,6 +370,7 @@ fn finish(
             | "liquefaction"
             | "sheetWalls"
             | "siteResponse"
+            | "recordSpectrum"
             | "piles"
             | "footings"
             | "solids"
@@ -401,6 +406,7 @@ fn finish(
             | "liquefaction"
             | "sheetWalls"
             | "siteResponse"
+            | "recordSpectrum"
     );
     if geotechnical && !side.structural_empty {
         return Err(invalid(

@@ -25,6 +25,7 @@ pub(crate) mod power_lines;
 mod prepared;
 pub(crate) mod pushover;
 pub(crate) mod raft;
+pub(crate) mod record_spectrum;
 pub(crate) mod retaining_walls;
 mod scale;
 pub(crate) mod seismic;
@@ -299,6 +300,7 @@ pub fn run_parsed(
                 object.remove("excavation_piping");
                 object.remove("anchor_lengths");
                 object.remove("site_response");
+                object.remove("record_spectra");
                 object.remove("piles");
                 object.remove("pile_groups");
                 object.remove("solids");
@@ -1325,6 +1327,7 @@ pub(crate) fn validation(e: &input::Execution) -> Vec<Diagnostic> {
         crate::liquefaction::validate,
         crate::sheet_walls::validate,
         crate::site_response::validate,
+        crate::record_spectrum::validate,
     ] {
         if let Err(error) = validate(e) {
             append_extension_error(&mut diagnostics, error);

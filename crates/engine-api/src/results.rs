@@ -209,6 +209,9 @@ pub struct Results {
     /// Columns of `siteResponse`, in the order given.
     #[serde(default)]
     pub site_response: Vec<SiteColumn>,
+    /// Spectra of `recordSpectrum`: the damping ratios of each record, in the order given.
+    #[serde(default)]
+    pub record_spectra: Vec<RecordSpectrum>,
     /// Single piles of `piles`, in the order given.
     #[serde(default)]
     pub piles: Vec<Pile>,
@@ -3004,6 +3007,32 @@ pub struct SiteLargest {
     pub record: String,
     /// Length per s².
     pub surface_acceleration: f64,
+}
+
+/// Response spectrum of a record.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RecordSpectrum {
+    /// Its record.
+    pub record: String,
+    /// Ratio to the critical damping.
+    pub damping: f64,
+    /// One per period, in the order given.
+    pub points: Vec<SpectrumPoint>,
+}
+
+/// Greatest responses of an oscillator, without sign.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct SpectrumPoint {
+    /// Undamped period, s.
+    pub period: f64,
+    /// Relative displacement.
+    pub displacement: f64,
+    /// Relative velocity.
+    pub velocity: f64,
+    /// Absolute acceleration.
+    pub acceleration: f64,
+    /// `ω²` times the displacement, which `responseSpectrum` takes.
+    pub pseudo_acceleration: f64,
 }
 
 /// A column of `siteResponse`.
@@ -5990,6 +6019,16 @@ impl Results {
         }
         for column in &mut self.site_response {
             scale.site_column(column);
+        }
+        for p in self.record_spectra.iter_mut().flat_map(|s| &mut s.points) {
+            for value in [
+                &mut p.displacement,
+                &mut p.velocity,
+                &mut p.acceleration,
+                &mut p.pseudo_acceleration,
+            ] {
+                *value = scale.length.from_si(*value);
+            }
         }
         for pile in &mut self.piles {
             scale.pile(pile);
