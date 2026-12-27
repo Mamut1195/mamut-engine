@@ -3419,6 +3419,27 @@ class InputConnection_layout(InputConnection_layoutRequired, total=False):
     weld_length: InputConnection_layout_weld_length
     least_weld_spacing: float  # m
 
+class InputConnection_node_forces_forces(TypedDict, total=False):
+    """Force, N, and moment, N·m, of one piece on the node, at a point from it, m; zero unless given."""
+    force: list[float]  # N
+    moment: list[float]  # N·m
+    at: list[float]  # m
+
+class InputConnection_node_forces(TypedDict):
+    """Forces that reach a node at the same time."""
+    id: str
+    forces: list[InputConnection_node_forces_forces]
+
+class InputConnection_balanceRequired(TypedDict):
+    id: str
+
+class InputConnection_balance(InputConnection_balanceRequired, total=False):
+    """Sum of the forces of several pieces at a node, in any axes. force and moment are the largest
+    size of what can be left, N and N·m; without them, the results only have the sum."""
+    force: float  # N
+    moment: float  # N·m
+    actions: list[InputConnection_node_forces]
+
 class InputConnection_hinge_moment_section(TypedDict):
     """Total depth, widths and thicknesses of the top and the bottom flange, and thickness of the
     web, m."""
@@ -4527,6 +4548,7 @@ class InputConnections(TypedDict, total=False):
     column_beams: list[InputConnection_column_beam]
     round_joints: list[InputConnection_round_joint]
     layouts: list[InputConnection_layout]
+    balances: list[InputConnection_balance]
 
 class InputCable_nodeRequired(TypedDict):
     id: str
@@ -11175,6 +11197,20 @@ class ResultConnection_layout(ResultConnection_layoutRequired, total=False):
     """The extreme of each size, with or without a limit. unmet names those that pass theirs."""
     unmet: list[Literal['least_spacing', 'least_row_spacing', 'most_row_spacing', 'least_column_spacing', 'most_column_spacing', 'least_edge', 'most_edge', 'least_weld_edge', 'least_weld_length', 'most_weld_length', 'least_weld_spacing']]
 
+class ResultConnection_balance_actions(TypedDict):
+    action: str
+    force: list[float]
+    moment: list[float]
+
+class ResultConnection_balanceRequired(TypedDict):
+    id: str
+    actions: list[ResultConnection_balance_actions]
+
+class ResultConnection_balance(ResultConnection_balanceRequired, total=False):
+    """Sum of the forces of each action, N, and of their moments about the node, N·m. unmet names the
+    actions that leave more than the input allows."""
+    unmet: list[str]
+
 class ResultConnection_hinge_forces(TypedDict):
     """Shear at the hinge and at the face, N, and moment at the face and at the axis of the column,
     N·m."""
@@ -11597,7 +11633,8 @@ class ResultConnection_joint(ResultConnection_jointRequired, total=False):
 class ResultConnections(TypedDict, total=False):
     """Pieces of connections, in the order given. governing is the worst of those that have a
     strength; unstable names the pieces with an action that nothing balances, which it does not
-    count. unmet names the layouts that pass a limit, which governing does not count either."""
+    count. unmet names the layouts and balances that pass a limit, which governing does not count
+    either."""
     groups: list[ResultConnection_group]
     base_plates: list[ResultConnection_base_plate]
     tees: list[ResultConnection_tee]
@@ -11625,6 +11662,7 @@ class ResultConnections(TypedDict, total=False):
     round_joints: list[ResultConnection_round_joint]
     layouts: list[ResultConnection_layout]
     unmet: list[str]
+    balances: list[ResultConnection_balance]
 
 class ResultCable_form_node(TypedDict):
     """Position in the shape found, m."""

@@ -1,4 +1,4 @@
-//! Sizes of layouts, which no action changes.
+//! Sizes of layouts, which no action changes, and what the forces at a node leave.
 use super::*;
 
 pub(super) fn execute(
@@ -39,5 +39,25 @@ pub(super) fn execute(
         list.push(piece);
     }
     found.insert("layouts".into(), json!(list));
+    let mut list = Vec::new();
+    for Object(own) in &options.balances {
+        cancel.check()?;
+        let mut rows = Vec::with_capacity(own.actions.len());
+        let mut unmet = Vec::new();
+        for Object(action) in &own.actions {
+            let left = own.left(action);
+            let (left, meets) = left.map_err(within(format!("balance {}", own.id)))?;
+            rows.push(json!({"action": action.id, "force": left.force, "moment": left.moment}));
+            if !meets {
+                unmet.push(&action.id);
+            }
+        }
+        let mut piece = json!({"id": own.id, "actions": rows});
+        if !unmet.is_empty() {
+            piece["unmet"] = json!(unmet);
+        }
+        list.push(piece);
+    }
+    found.insert("balances".into(), json!(list));
     Ok(())
 }

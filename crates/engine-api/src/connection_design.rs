@@ -242,7 +242,13 @@ impl Check {
 
     fn check(&self, options: &Options, e: &Execution, known: Option<&[&str]>) -> EResult<()> {
         let (list, piece) = options.find(&self.piece)?;
-        let several = ["tube_joints", "round_joints", "beam_hinges", "column_beams"];
+        let several = [
+            "tube_joints",
+            "round_joints",
+            "beam_hinges",
+            "column_beams",
+            "balances",
+        ];
         if several.contains(&list) {
             return Err(invalid(format!(
                 "piece {} does not take the forces of one member: check it with the method `connections`.",

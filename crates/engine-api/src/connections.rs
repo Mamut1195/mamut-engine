@@ -6,6 +6,7 @@
 //! to groups in [`joints`]. [`crate::run`] computes them with `engine-connections`. The method
 //! needs no structure.
 mod anchorage;
+mod balances;
 mod forces;
 mod hinges;
 mod joints;
@@ -26,6 +27,7 @@ use engine_core::{EResult, EngineError};
 use serde::Deserialize;
 
 pub(crate) use anchorage::Holding;
+pub(crate) use balances::Balance;
 pub(crate) use forces::{ColumnFlange, Web, WebForce, WebStrengths};
 pub(crate) use joints::{DoubleAngle, Gusset, Joint, Panel, ShearPlate, Splice};
 pub(crate) use members::{Checked, Distribution, MemberSection, Resisted, Sized, Tie};
@@ -73,6 +75,7 @@ pub(crate) struct Options {
     pub column_beams: Vec<Object<ColumnBeam>>,
     pub round_joints: Vec<Object<RoundJoint>>,
     pub layouts: Vec<Object<Layout>>,
+    pub balances: Vec<Object<Balance>>,
     /// What the pieces give to others, which is already among the actions of these.
     #[serde(skip)]
     pub sent: Sent,
@@ -642,6 +645,7 @@ impl Options {
         add(&mut all, "column and beam", &self.column_beams);
         add(&mut all, "round joint", &self.round_joints);
         add(&mut all, "layout", &self.layouts);
+        add(&mut all, "balance", &self.balances);
         all
     }
 

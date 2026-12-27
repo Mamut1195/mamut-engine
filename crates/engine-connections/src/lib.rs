@@ -21,6 +21,7 @@
 //! | [`web`], [`tube_joint`] | Concentrated force on a web, and joints of rectangular tubes |
 //! | [`round_tube`], [`overlap`] | Joints of round tubes, and branches that overlap |
 //! | [`buckling`], [`net`] | Plates that buckle, and sections with holes |
+//! | [`balance`] | What the forces at a node leave without balance |
 //! | [`layout`] | Distances among bolts, welds, and edges |
 //! | [`plastic_hinge`] | Beam that yields away from its column |
 //! | [`components`] | Springs in series and parallel, and moment against rotation |
@@ -47,6 +48,7 @@
 use engine_core::{EResult, EngineError, Real};
 
 pub mod anchorage;
+pub mod balance;
 pub mod base_plate;
 pub mod bearing;
 pub mod block_shear;

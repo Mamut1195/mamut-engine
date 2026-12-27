@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Literal, Mapping, Sequence, TypeAlias, TypeVar
 
 from .types import (
+    ResultConnection_balance,
     ResultConnection_base_plate, ResultConnection_base_plate_action, ResultConnection_block_shear,
     ResultConnection_check, ResultConnection_body, ResultConnection_double_angle,
     ResultConnection_gusset, ResultConnection_group,
@@ -1140,6 +1141,35 @@ class ConnectionLayout(_View[ResultConnection_layout]):
         return list(self.data.get("unmet", []))
 
 
+@dataclass(frozen=True)
+class BalanceState:
+    """Lo que dejan las fuerzas de una acción en un nudo, y su momento en él."""
+
+    action: str
+    force: Vector
+    moment: Vector
+
+
+class ConnectionBalance(_Own[ResultConnection_balance]):
+    """Suma de las fuerzas de varias piezas en un nudo."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def actions(self) -> list[BalanceState]:
+        return [BalanceState(a["action"], self._vector(a["force"], "force"),
+                             self._vector(a["moment"], "moment")) for a in self.data["actions"]]
+
+    @property
+    def unmet(self) -> list[str]:
+        """Acciones que dejan más de lo que admite la entrada."""
+        return list(self.data.get("unmet", []))
+
+
 class Connections(_View[ResultConnections]):
     """Piezas de connections, una lista por tipo y en el orden pedido."""
 
@@ -1157,8 +1187,12 @@ class Connections(_View[ResultConnections]):
 
     @property
     def unmet(self) -> list[str]:
-        """Disposiciones que no cumplen algún límite; no cuentan en governing."""
+        """Disposiciones y equilibrios que no cumplen algún límite; no cuentan en governing."""
         return list(self.data.get("unmet", []))
+
+    @property
+    def balances(self) -> list[ConnectionBalance]:
+        return [ConnectionBalance(p, self._scale) for p in self.data.get("balances", [])]
 
     @property
     def layouts(self) -> list[ConnectionLayout]:

@@ -40,3 +40,14 @@ No entra en `governing`, que es la parte en uso de una resistencia: una separaci
 | Disposición propia y la de un grupo, por el motor | A mano, y una contra otra | 10⁻⁹ |
 
 Pruebas en `crates/engine-connections/tests/layout.rs` y `crates/engine-api/tests/connection_details.rs`.
+
+## 3. Equilibrio de un nudo
+
+`sends` no basta. Cada fuerza enviada es una acción aparte de quien la recibe, con su fila, y ninguna pieza suma las de varias; además solo envían los empalmes y las rótulas. Lo que sí dice ya es qué parte de una fuerza enviada no toma su destino, en `left_out`. Faltaba la suma, y es lo único que añade `balances`: `ΣF` y `Σ(M + r × F)` en el nudo, contra el tamaño que admite quien llama. No recibe fuerzas de `sends`, porque estas van en los ejes de la pieza que las da, y las dos vigas de un nudo los tienen opuestos.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Fuerzas en el espacio con sus momentos, y su reacción en otro punto | A mano | 10⁻⁹ |
+| Nudo en K: sus ramas y el cordón | `along` y `out_of_balance` de `tube_joints` | 10⁻⁹ |
+
+Pruebas en `crates/engine-api/tests/connection_details.rs`.

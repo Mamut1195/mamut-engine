@@ -2376,6 +2376,24 @@ const CONNECTION_LAYOUT: &[Field] = &[
     may("least_weld_spacing", Number),
 ];
 
+const CONNECTION_NODE_FORCES_FORCES: &[Field] = &[
+    may("force", Numbers),
+    may("moment", Numbers),
+    may("at", Numbers),
+];
+
+const CONNECTION_NODE_FORCES: &[Field] = &[
+    need("id", Text),
+    need("forces", Tables(CONNECTION_NODE_FORCES_FORCES)),
+];
+
+const CONNECTION_BALANCE: &[Field] = &[
+    need("id", Text),
+    may("force", Number),
+    may("moment", Number),
+    may("actions", Tables(CONNECTION_NODE_FORCES)),
+];
+
 pub(super) const CONNECTIONS: &[Field] = &[
     may("groups", Tables(CONNECTION_GROUP)),
     may("base_plates", Tables(CONNECTION_BASE_PLATE)),
@@ -2402,6 +2420,7 @@ pub(super) const CONNECTIONS: &[Field] = &[
     may("column_beams", Tables(CONNECTION_COLUMN_BEAM)),
     may("round_joints", Tables(CONNECTION_ROUND_JOINT)),
     may("layouts", Tables(CONNECTION_LAYOUT)),
+    may("balances", Tables(CONNECTION_BALANCE)),
 ];
 
 const CABLE_NODE: &[Field] = &[

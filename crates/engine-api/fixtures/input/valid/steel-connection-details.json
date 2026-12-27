@@ -18,6 +18,9 @@
         "layouts": [
           {"id": "tab", "group": "tab bolts", "least_spacing": 0.0535, "column_spacing": {"most": 0.15}, "edges": [{"ends": [[-0.06, 0.15], [0.04, 0.15]], "least": 0.026, "most": 0.12}, {"ends": [[0.04, -0.15], [0.04, 0.15]], "least": 0.04, "most": 0.12}]},
           {"id": "tab welds", "welds": [{"path": [[-0.06, -0.15], [-0.06, 0.15]]}, {"path": [[-0.05, -0.15], [-0.05, 0.15]]}], "weld_length": {"least": 0.024, "most": 0.6}}
+        ],
+        "balances": [
+          {"id": "truss node", "force": 500, "moment": 500, "actions": [{"id": "wind", "forces": [{"force": [212132, 212132, 0]}, {"force": [212132, -212132, 0], "at": [0.05, 0, 0], "moment": [0, 0, 10606.6]}, {"force": [-424264, 0, 0]}]}]}
         ]
       }
     }

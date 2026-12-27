@@ -1662,6 +1662,11 @@ class ConcreteDesign(unittest.TestCase):
             self.assertEqual((size.size, size.meets), (other.size, other.meets))
         self.assertAlmostEqual(layout.sizes[0].value, 75.0)
         self.assertAlmostEqual(layout.sizes[0].limit or 0, 53.5)
+        node = found.balances[0]
+        self.assertEqual((node.id, node.unmet), ("truss node", []))
+        self.assertAlmostEqual(node.actions[0].force[1], 0.0)
+        self.assertAlmostEqual(node.actions[0].moment[2] / 1e3,
+                               si.balances[0].actions[0].moment[2])
 
     def test_cables_and_lines(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"

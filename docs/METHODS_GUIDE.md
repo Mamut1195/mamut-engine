@@ -1924,6 +1924,7 @@ right-hand rule.
 | `beam_hinges` | Beam that yields away from its columns: moment of the hinge, and forces at the face and at the axis |
 | `column_beams` | Columns of a joint against its beams, with their axial forces |
 | `layouts` | Spacing and edge distances of bolts and welds, against the limits that you give |
+| `balances` | What the forces of several pieces leave at a node |
 | `column_flanges` | Flange of a column that up to four rows of bolts pull, by yield lines, with or without a continuity plate |
 
 **Forces that go to groups.** `gussets`, `splices`, `shear_plates`, and `double_angles` name groups and
@@ -1954,7 +1955,7 @@ factor = -1
 Each force becomes an action of the piece that takes it, behind its own ones, with the `id` of the action
 that made it. Its row has the `piece` and the `part` that it comes from, and `left_out` with what this type
 of piece does not take. What governs there also counts for the sender. All the lists take them except
-`base_plates`, `gussets`, `panels`, `tube_joints`, `round_joints`, and `column_beams`; a splice takes those of a hinge, so a
+`base_plates`, `gussets`, `panels`, `tube_joints`, `round_joints`, `column_beams`, `layouts`, and `balances`; a splice takes those of a hinge, so a
 splice with `sharing = "flanges"` turns the moment of a hinge into the forces of its flanges. `factor`
 multiplies the force, as 0.5 for one plate of two, and −1 turns it round for a piece that only takes
 pulls. A panel zone needs both beams at once: name their hinges in `beams`, as in `column_beams`.
@@ -1991,7 +1992,7 @@ these three forces are an error, and `connection_design` leaves them in `left_ou
 the `utilization`: the part of the strength in use when the whole action grows, up to 1. Each piece has
 its own, and `connections.governing` is the worst of all. Without a strength there are forces and no
 `governing`. Look at `unstable` first: it names the actions that nothing balances, which `governing`
-does not count. Nor does it count `unmet`, with the layouts that pass a limit.
+does not count. Nor does it count `unmet`, with the layouts and balances that pass a limit.
 
 **Spacing and edges.** `layouts` measures where the bolts and welds are, and compares each size with the
 limit of your code, m. It takes those of a `group`, or its own `grid`, `points`, and `welds`, and has no
@@ -2024,6 +2025,29 @@ Each entry of `sizes` has its `value`, its `limit` and whether it `meets` it, an
 and `connections.unmet`, the layouts with some: look at it apart, because `governing` only has strengths.
 Distances go from centers of bolts and lines of welds: add half a hole, or a leg, to the limit if your code
 counts from there.
+
+**Balance of a node.** Every action of a piece goes alone, and nothing adds those of several pieces.
+`balances` does it, to find a force that no piece takes, or a load table that does not close:
+
+```toml
+[[analysis.balances]]
+id = "truss node"
+force = 500
+moment = 500
+[[analysis.balances.actions]]
+id = "wind"
+forces = [
+  { force = [212132, 212132, 0] },
+  { force = [212132, -212132, 0], at = [0.05, 0, 0], moment = [0, 0, 10606.6] },
+  { force = [-424264, 0, 0] },
+]
+```
+
+Write each force as it acts on the node, in the same axes for all, with its point `at` from the node. The
+row has the `force` and the `moment` that are left. The `force` and `moment` of the piece are the largest
+sizes that you admit, N and N·m; the actions that leave more are in its `unmet`. In a structure, the
+analysis already balances its nodes. A force that goes with `sends` always reaches its piece, and
+`left_out` says what that one does not take of it.
 
 **Doubler plates.** The `thickness` of a panel can have its doubler plates in it. To know what each plate
 takes and check its welds, give them apart; `thickness` is then that of the web alone:
@@ -2217,7 +2241,7 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 Examples: the [basic lists](../crates/engine-api/fixtures/input/valid/connections.json), those for
 the [limits of steel joints](../crates/engine-api/fixtures/input/valid/steel-connections.json), and pieces
 that [take the forces of others, and more tubes](../crates/engine-api/fixtures/input/valid/steel-connection-paths.json). One more
-has the [details](../crates/engine-api/fixtures/input/valid/steel-connection-details.json), such as doubler plates and layouts. Derivation and
+has the [details](../crates/engine-api/fixtures/input/valid/steel-connection-details.json), such as doubler plates, layouts, and balances. Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md), [ENG-CNX-003](../provenance/ENG-CNX-003.md),
 [ENG-CNX-004](../provenance/ENG-CNX-004.md), and [ENG-CNX-005](../provenance/ENG-CNX-005.md).
 

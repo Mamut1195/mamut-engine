@@ -185,3 +185,55 @@ fn a_structure_has_layouts_too() {
     let outcome = run(&input.to_string(), &CancelToken::new(), |_| {});
     assert!(outcome.document.contains("piece far has no forces"));
 }
+
+#[test]
+fn a_balance_finds_the_force_that_nobody_takes() {
+    let forces = json!([
+        {"force": [10e3, -20e3, 5e3], "at": [0.1, 0.2, -0.3], "moment": [100, 0, 0]},
+        {"force": [-10e3, 20e3, 0]}]);
+    // r × F = (0.2·5 − 0.3·20, −0.3·10 − 0.1·5, −0.1·20 − 0.2·10) kN·m.
+    let moment = [-4.9e3, -3.5e3, -4e3];
+    let mut whole = forces.clone();
+    whole.as_array_mut().unwrap().push(
+        // The rest, at another point: r × F = (0, −0.5·(−5), 0).
+        json!({"force": [0, 0, -5e3], "at": [0.5, 0, 0],
+            "moment": [-moment[0], -moment[1] - 2.5e3, -moment[2]]}),
+    );
+    let actions = json!([{"id": "open", "forces": forces}, {"id": "closed", "forces": whole}]);
+    let found = solved(json!({"balances": [
+        {"id": "node", "force": 1, "moment": 1, "actions": actions},
+        {"id": "loose", "force": 5.1e3, "actions": actions},
+        {"id": "free", "actions": actions}]}));
+    let node = &found["balances"][0];
+    for (i, own) in [0.0, 0.0, 5e3].into_iter().enumerate() {
+        near(number(&node["actions"][0]["force"][i]), own);
+        near(number(&node["actions"][0]["moment"][i]), moment[i]);
+        assert!(number(&node["actions"][1]["moment"][i]).abs() < 1e-9);
+    }
+    assert_eq!(node["unmet"], json!(["open"]));
+    assert_eq!(found["unmet"], json!(["node"]));
+    assert!(found.get("governing").is_none());
+
+    // A K joint has the same sums along its chord and across it.
+    let (s, c) = engine_core::math::sin_cos(0.8);
+    let branch = json!({"size": [0.1, 0.1], "angle": 0.8});
+    let mut other = branch.clone();
+    other["angle"] = json!(std::f64::consts::PI - 0.8);
+    let found = solved(json!({
+        "tube_joints": [{"id": "K", "width": 0.2, "thickness": 0.01, "stress": 300e6, "gap": 0.05,
+            "branches": [branch, other], "actions": [{"id": "wind", "forces": [-200e3, 150e3]}]}],
+        "balances": [{"id": "node", "actions": [{"id": "wind", "forces": [
+            {"force": [-200e3 * c, -200e3 * s, 0]}, {"force": [-150e3 * c, 150e3 * s, 0]}]}]}]}));
+    let (joint, node) = (
+        &found["tube_joints"][0],
+        &found["balances"][0]["actions"][0],
+    );
+    near(
+        number(&node["force"][0]).abs(),
+        number(&joint["actions"][0]["along"]).abs(),
+    );
+    near(
+        number(&node["force"][1]),
+        number(&joint["actions"][0]["out_of_balance"]),
+    );
+}

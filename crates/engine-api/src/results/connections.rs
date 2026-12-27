@@ -57,11 +57,13 @@ pub struct Connections {
     pub round_joints: Vec<RoundJoint>,
     /// Sizes of bolts and welds.
     pub layouts: Vec<Layout>,
+    /// Sums of the forces at a node.
+    pub balances: Vec<Balance>,
     /// The worst of all the pieces that give a strength.
     pub governing: Option<Limit>,
     /// Pieces with some action that nothing balances: `governing` does not count it.
     pub unstable: Vec<String>,
-    /// Layouts that pass a limit: `governing` does not count them.
+    /// Layouts and balances that pass a limit: `governing` does not count them.
     pub unmet: Vec<String>,
 }
 
@@ -1141,6 +1143,29 @@ pub struct LayoutSize {
     pub edge: Option<usize>,
 }
 
+/// Sum of the forces at a node.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Balance {
+    /// ID.
+    pub id: String,
+    /// In the order given.
+    pub actions: Vec<BalanceState>,
+    /// Actions that leave more than the input allows.
+    #[serde(default)]
+    pub unmet: Vec<String>,
+}
+
+/// What the forces of an action leave at a node.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BalanceState {
+    /// ID of the action.
+    pub action: String,
+    /// Along x, y, and z.
+    pub force: [f64; 3],
+    /// About x, y, and z through the node.
+    pub moment: [f64; 3],
+}
+
 /// Beam with a hinge near each column.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct BeamHinge {
@@ -1555,6 +1580,10 @@ impl Scale {
         for size in found.layouts.iter_mut().flat_map(|l| &mut l.sizes) {
             size.value = self.length.from_si(size.value);
             size.limit = size.limit.map(|v| self.length.from_si(v));
+        }
+        for s in found.balances.iter_mut().flat_map(|b| &mut b.actions) {
+            s.force.iter_mut().for_each(force);
+            s.moment.iter_mut().for_each(moment);
         }
         for hinge in &mut found.beam_hinges {
             hinge.modulus = self.area.from_si(self.length.from_si(hinge.modulus));
