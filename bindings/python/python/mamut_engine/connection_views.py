@@ -9,7 +9,7 @@ from typing import Any, Iterable, Literal, Mapping, Sequence, TypeVar
 
 from .types import (
     ResultConnection_base_plate, ResultConnection_base_plate_action, ResultConnection_block_shear,
-    ResultConnection_check, ResultConnection_check_use, ResultConnection_double_angle,
+    ResultConnection_check, ResultConnection_body, ResultConnection_double_angle,
     ResultConnection_gusset, ResultConnection_group,
     ResultConnection_group_state, ResultConnection_joint, ResultConnection_joint_state,
     ResultConnection_limit, ResultConnection_motion, ResultConnection_panel,
@@ -41,6 +41,50 @@ class ConnectionLimit:
     utilization: float
     index: int | None = None
     piece: str | None = None
+
+
+# Unidad del documento de cada límite, por su magnitud; None es sin unidad.
+_QUANTITY: dict[str, Quantity | None] = {
+    "1": None, "N": "force", "N/m": "force_per_length", "N·m": "moment", "Pa": "stress"}
+
+
+@dataclass(frozen=True)
+class ConcreteBody:
+    """Cuerpo de hormigón que arranca un grupo. Resiste single × area / full_area por los cuatro
+    factores. reach: profundidad, o distancia al borde, que cuenta."""
+
+    area: float
+    full_area: float
+    single: float
+    reach: float
+    eccentricity: Point
+    eccentricity_factor: float
+    edge_factor: float
+    splitting_factor: float
+    thickness_factor: float
+
+
+@dataclass(frozen=True)
+class ConnectionStrength:
+    """Un límite bajo una acción, con all_limits: utilization es demand entre strength.
+
+    quantity: magnitud de demand y strength; None si suma varios efectos, y entonces demand es la
+    parte de la resistencia en uso y strength es 1. index: lugar, desde 0, del perno, soldadura,
+    anclaje, lado, sección, rama o fila. plate: el de la placa de un perno o del metal de una
+    soldadura. piece: en un grupo, la pieza que manda la acción; en connection_design, el grupo que
+    tiene el límite. anchors: los que arrancan juntos el hormigón, y body, lo que arrancan."""
+
+    action: str
+    limit: str
+    demand: float
+    strength: float
+    utilization: float
+    quantity: Quantity | None = None
+    index: int | None = None
+    plate: int | None = None
+    piece: str | None = None
+    anchors: tuple[int, ...] = ()
+    body: ConcreteBody | None = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +120,27 @@ class _Own(_View[_D]):
     def governing(self) -> ConnectionLimit | None:
         return _limit(self.data.get("governing"))
 
+    def _strengths(self, rows: Iterable[Any], action: str | None = None,
+                   piece: str | None = None) -> list[ConnectionStrength]:
+        found = []
+        for row in rows:
+            quantity = _QUANTITY[row["unit"]]
+            demand, strength = ((v if quantity is None else self._value(v, quantity))
+                                for v in (row["demand"], row["strength"]))
+            found.append(ConnectionStrength(
+                row["from"] if action is None else action, row["limit"], demand, strength,
+                row["utilization"], quantity, row.get("index"), row.get("plate"),
+                row.get("piece", piece), tuple(row.get("anchors", [])),
+                self._body(row.get("body"))))
+        return found
+
+    def _body(self, body: ResultConnection_body | None) -> ConcreteBody | None:
+        return None if body is None else ConcreteBody(
+            self._value(body["area"], "area"), self._value(body["full_area"], "area"),
+            self._value(body["single"], "force"), self._value(body["reach"], "length"),
+            self._point(body["eccentricity"]), body["eccentricity_factor"],
+            body["edge_factor"], body["splitting_factor"], body["thickness_factor"])
+
     def _maybe(self, value: float | None, quantity: Quantity) -> float | None:
         return None if value is None else self._value(value, quantity)
 
@@ -102,6 +167,12 @@ class _Piece(_Own[_D]):
     def id(self) -> str:
         found: str = self.data["id"]
         return found
+
+    @property
+    def limits(self) -> list[ConnectionStrength]:
+        """Todos los límites de todas las acciones, con all_limits."""
+        return [limit for row in self.data["actions"]
+                for limit in self._strengths(row.get("limits", []), row["action"], row.get("piece"))]
 
 
 class _Action(_Own[_D]):
@@ -210,43 +281,6 @@ class AnchorForce:
     prying: float | None
 
 
-@dataclass(frozen=True)
-class ConcreteBody:
-    """Cuerpo de hormigón que arranca un grupo. Resiste single × area / full_area por los cuatro
-    factores. reach: profundidad, o distancia al borde, que cuenta."""
-
-    area: float
-    full_area: float
-    single: float
-    reach: float
-    eccentricity: Point
-    eccentricity_factor: float
-    edge_factor: float
-    splitting_factor: float
-    thickness_factor: float
-
-
-@dataclass(frozen=True)
-class LimitUse:
-    """Peor caso de un límite bajo una acción. quantity: qué son demand y strength. index: lugar,
-    desde 0, del anclaje, lado del pilar, llave o lado del hormigón. anchors: los del grupo.
-    piece: grupo de soldaduras donde está."""
-
-    limit: str
-    quantity: Literal["force", "moment", "stress", "moment_per_length", "ratio"]
-    demand: float
-    strength: float
-    utilization: float
-    index: int | None
-    piece: str | None
-    anchors: tuple[int, ...]
-    body: ConcreteBody | None
-
-
-_QUANTITIES: Mapping[str, Quantity] = {
-    "force": "force", "moment": "moment", "stress": "stress", "moment_per_length": "force"}
-
-
 class BasePlateAction(_Action[ResultConnection_base_plate_action]):
     """Placa base bajo una acción."""
 
@@ -292,34 +326,13 @@ class BasePlateAction(_Action[ResultConnection_base_plate_action]):
 
     @property
     def anchor_forces(self) -> list[AnchorForce]:
-        """De cada anclaje, en las mismas acciones que tienen checks."""
+        """De cada anclaje, con rozamiento, llaves, anclaje en hormigón, o cortante o palanca."""
         return [AnchorForce(self._value(a["tension"], "force"), self._pair(a["shear"]),
                             self._maybe(a.get("prying"), "force"))
                 for a in self.data.get("anchor_forces", [])]
 
-    @property
-    def checks(self) -> list[LimitUse]:
-        """Todos los límites, cada uno en su peor caso, si la entrada da rozamiento, llaves,
-        anclaje en hormigón, o cortante o palanca de los anclajes."""
-        return [self._use(c) for c in self.data.get("checks", [])]
-
     def _pair(self, value: Sequence[float]) -> Point:
         return self._value(value[0], "force"), self._value(value[1], "force")
-
-    def _use(self, found: ResultConnection_check_use) -> LimitUse:
-        quantity = _QUANTITIES.get(found["quantity"])
-        values = found["demand"], found["strength"]
-        demand, strength = values if quantity is None else (
-            self._value(values[0], quantity), self._value(values[1], quantity))
-        body = found.get("body")
-        return LimitUse(
-            found["limit"], found["quantity"], demand, strength, found["utilization"],
-            found.get("index"), found.get("piece"), tuple(found.get("anchors", [])),
-            None if body is None else ConcreteBody(
-                self._value(body["area"], "area"), self._value(body["full_area"], "area"),
-                self._value(body["single"], "force"), self._value(body["reach"], "length"),
-                self._point(body["eccentricity"]), body["eccentricity_factor"],
-                body["edge_factor"], body["splitting_factor"], body["thickness_factor"]))
 
 
 class BasePlate(_Piece[ResultConnection_base_plate]):
@@ -819,10 +832,16 @@ class SemiRigidEnd:
     rotation_capacity: float | None = None
 
 
-class JoinedConnection(_View[ResultConnection_check]):
+class JoinedConnection(_Own[ResultConnection_check]):
     """Pieza de Structure.connection_design en un nudo."""
 
     __slots__ = ()
+
+    @property
+    def limits(self) -> list[ConnectionStrength]:
+        """El peor valor de cada límite en cada caso o combinación, que es su action, con
+        all_limits."""
+        return self._strengths(self.data.get("limits", []))
 
     @property
     def id(self) -> str:

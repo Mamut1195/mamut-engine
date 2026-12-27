@@ -43,6 +43,11 @@ impl BoltStrength {
 /// `ENG-E-0008` or `ENG-E-0010` for a stress that is not positive.
 pub fn weld_used(weld: &Weld, ends: &[[Real; 3]; 2], stress: Real) -> EResult<Real> {
     let strength = positive(stress, "weld strength (Pa)")? * weld.throat;
+    Ok(weld_peak(ends) / strength)
+}
+
+/// Largest force per length of a weld, N/m, from those at both ends.
+pub fn weld_peak(ends: &[[Real; 3]; 2]) -> Real {
     let peak = ends.iter().map(|f| crate::search::norm(*f));
-    Ok(peak.fold(0.0, Real::max) / strength)
+    peak.fold(0.0, Real::max)
 }

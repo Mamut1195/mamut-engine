@@ -3059,6 +3059,9 @@ class InputConnections(TypedDict, total=False):
     double_angles: list[InputConnection_double_angle]
     panels: list[InputConnection_panel]
     joints: list[InputConnection_joint]
+    # Whether every action also lists each limit with its demand and its strength, and not only the
+    # one that governs; false unless given.
+    all_limits: bool
 
 class InputCable_nodeRequired(TypedDict):
     id: str
@@ -7189,6 +7192,7 @@ class ResultConnection_check(ResultConnection_checkRequired, total=False):
     # Stiffness of the joint in the analysis. from, moment, and rotation are those that set it; the
     # moment is positive when it pulls the rows above, as in joints.
     semi_rigid: ResultConnection_check_semi_rigid
+    limits: list[ResultConnection_check_limit]
 
 ResultEnvelope_peaksRequired = TypedDict("ResultEnvelope_peaksRequired", {
     "rows": "list[list[float | None]]",
@@ -8458,23 +8462,6 @@ class ResultConnection_body(TypedDict):
     splitting_factor: float
     thickness_factor: float
 
-class ResultConnection_check_useRequired(TypedDict):
-    limit: Literal['bolt', 'weld', 'bearing', 'tearing', 'pressure', 'anchor', 'plastic', 'plate', 'flange', 'flange_and_bolt', 'block', 'section', 'top_flange', 'bottom_flange', 'panel', 'joint', 'prying', 'anchor_shear', 'anchor_bending', 'anchor_combined', 'anchor_concrete_breakout_tension', 'anchor_pullout', 'anchor_side_blowout', 'anchor_bond', 'anchor_concrete_breakout_shear', 'anchor_pryout', 'anchor_interaction', 'friction', 'lug_bearing', 'lug_bending', 'lug_shear', 'lug_combined', 'lug_breakout']
-    quantity: Literal['force', 'moment', 'stress', 'moment_per_length', 'ratio']
-    demand: float
-    strength: float
-    utilization: float
-
-class ResultConnection_check_use(ResultConnection_check_useRequired, total=False):
-    """The worst case of a limit under an action. quantity is that of demand and strength: N, N·m,
-    Pa, N·m/m, or a part of 1. index is the place, from 0, of the anchor, side of the column, lug,
-    or side of the concrete in a side blowout and in the breakouts by shear; anchors, those of the
-    group; and piece, the group of welds where it is."""
-    index: int
-    piece: str
-    anchors: list[int]
-    body: ResultConnection_body
-
 class ResultConnection_anchor_forceRequired(TypedDict):
     tension: float
     shear: list[float]
@@ -8490,6 +8477,44 @@ class ResultConnection_base_shear(TypedDict):
     friction: float
     friction_strength: float
     lugs: list[list[float]]
+
+class ResultConnection_limit_stateRequired(TypedDict):
+    limit: str
+    demand: float
+    strength: float
+    unit: Literal['1', 'N', 'N/m', 'N·m', 'Pa']
+    utilization: float
+
+class ResultConnection_limit_state(ResultConnection_limit_stateRequired, total=False):
+    """One limit under an action, with all_limits: utilization is demand over strength, up to 1. A
+    limit of several effects at once has unit 1: its demand is the part of the strength in use,
+    and its strength is 1. The parts of a limit are also here, as bolt_shear and bolt_tension of
+    bolt, and do not govern alone; a row of a joint can use all its strength before the joint
+    does. index is the place, from 0, of the bolt, weld, anchor, lug, side of the column or of the
+    concrete, section, branch, or row, and plate that of the plate at a bolt or of the metal at a
+    weld. anchors are those that tear the concrete together, and body what they tear."""
+    index: int
+    plate: int
+    anchors: list[int]
+    body: ResultConnection_body
+
+ResultConnection_check_limitRequired = TypedDict("ResultConnection_check_limitRequired", {
+    "from": "str",
+    "limit": "str",
+    "demand": "float",
+    "strength": "float",
+    "unit": "Literal['1', 'N', 'N/m', 'N·m', 'Pa']",
+    "utilization": "float",
+})
+
+class ResultConnection_check_limit(ResultConnection_check_limitRequired, total=False):
+    """Worst of a limit in a case or combination, as in connection_limit_state. piece is the group
+    that has it, when it is not the piece of the check."""
+    index: int
+    plate: int
+    anchors: list[int]
+    body: ResultConnection_body
+    piece: str
 
 class ResultConnection_motion(TypedDict):
     """Movement of the loaded part at the origin, m and rad."""
@@ -8516,6 +8541,7 @@ class ResultConnection_group_state(ResultConnection_group_stateRequired, total=F
     motion: ResultConnection_motion
     center: list[float]
     governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
 
 class ResultConnection_groupRequired(TypedDict):
     id: str
@@ -8555,15 +8581,16 @@ class ResultConnection_base_plate_actionRequired(TypedDict):
     action: str
 
 class ResultConnection_base_plate_action(ResultConnection_base_plate_actionRequired, total=False):
-    """Without state, nothing balances the action or it passes the plastic limit. base_shear,
-    anchor_forces, and checks come with friction, lugs, anchorage, or the shear or prying of the
-    anchors; checks has every limit that the input lets compare."""
+    """Without state, nothing balances the action or it passes the plastic limit. base_shear comes
+    when something takes shear, and anchor_forces with friction, lugs, anchorage, or the shear or
+    prying of the anchors."""
     state: ResultConnection_base_plate_state
     bending: list[ResultConnection_plate_side]
     governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
+    unstable: Literal[True]
     base_shear: ResultConnection_base_shear
     anchor_forces: list[ResultConnection_anchor_force]
-    checks: list[ResultConnection_check_use]
 
 class ResultConnection_base_plateRequired(TypedDict):
     id: str
@@ -8593,6 +8620,7 @@ class ResultConnection_tee_state(ResultConnection_tee_stateRequired, total=False
     elastic: ResultConnection_prying
     opening: float
     governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
 
 class ResultConnection_teeRequired(TypedDict):
     id: str
@@ -8613,6 +8641,7 @@ class ResultConnection_useRequired(TypedDict):
 
 class ResultConnection_use(ResultConnection_useRequired, total=False):
     governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
 
 class ResultConnection_yield_plateRequired(TypedDict):
     id: str
@@ -8674,6 +8703,7 @@ class ResultConnection_gusset_state(ResultConnection_gusset_stateRequired, total
     """Forces of the gusset on the beam and on the column, of the beam on the column, only from the
     brace, and the largest moment that they leave in the column, N·m."""
     governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
 
 class ResultConnection_gussetRequired(TypedDict):
     id: str
@@ -8701,6 +8731,7 @@ class ResultConnection_splice_state(ResultConnection_splice_stateRequired, total
     """Forces in the plates of both flanges, N, tension positive, and in those of the web at the
     joint."""
     governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
 
 class ResultConnection_spliceRequired(TypedDict):
     id: str
@@ -8724,6 +8755,7 @@ class ResultConnection_shear_plate_stateRequired(TypedDict):
 
 class ResultConnection_shear_plate_state(ResultConnection_shear_plate_stateRequired, total=False):
     governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
 
 class ResultConnection_shear_plateRequired(TypedDict):
     id: str
@@ -8740,6 +8772,7 @@ class ResultConnection_double_angle_stateRequired(TypedDict):
 class ResultConnection_double_angle_state(ResultConnection_double_angle_stateRequired, total=False):
     """Actions on the group in the web, for both angles, and on that of one leg at the support."""
     governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
 
 class ResultConnection_double_angleRequired(TypedDict):
     id: str
@@ -8755,6 +8788,7 @@ class ResultConnection_panel_stateRequired(TypedDict):
 class ResultConnection_panel_state(ResultConnection_panel_stateRequired, total=False):
     """Shear of the panel, N."""
     governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
 
 class ResultConnection_panelRequired(TypedDict):
     id: str
@@ -8784,6 +8818,8 @@ class ResultConnection_joint_state(ResultConnection_joint_stateRequired, total=F
     forces: list[float]
     curve: list[list[float]]
     governing: ResultConnection_limit
+    limits: list[ResultConnection_limit_state]
+    unstable: Literal[True]
 
 class ResultConnection_jointRequired(TypedDict):
     id: str

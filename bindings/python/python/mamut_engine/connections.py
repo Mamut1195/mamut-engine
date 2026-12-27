@@ -7,6 +7,7 @@ sistema.
 from ._areas import connections as run
 from .connection_views import (
     ConnectionLimit as ConnectionLimit,
+    ConnectionStrength as ConnectionStrength,
     ConnectionForce as ConnectionForce,
     ConnectionMotion as ConnectionMotion,
     GroupState as GroupState,
@@ -16,7 +17,6 @@ from .connection_views import (
     BaseShear as BaseShear,
     AnchorForce as AnchorForce,
     ConcreteBody as ConcreteBody,
-    LimitUse as LimitUse,
     BasePlateAction as BasePlateAction,
     BasePlate as BasePlate,
     Prying as Prying,
@@ -42,9 +42,9 @@ from .connection_views import (
     Connections as Connections,
 )
 
-__all__ = ["run", "ConnectionLimit", "ConnectionForce", "ConnectionMotion", "GroupState",
-           "ConnectionGroup", "PlateSide", "BasePlateState", "BaseShear", "AnchorForce",
-           "ConcreteBody", "LimitUse", "BasePlateAction", "BasePlate",
+__all__ = ["run", "ConnectionLimit", "ConnectionStrength", "ConnectionForce", "ConnectionMotion",
+           "GroupState", "ConnectionGroup", "PlateSide", "BasePlateState", "BaseShear", "AnchorForce",
+           "ConcreteBody", "BasePlateAction", "BasePlate",
            "Prying", "TeeState", "Tee", "YieldPlate", "TubeFace", "BlockShear",
            "WhitmoreSection", "GussetState", "Gusset", "SpliceState", "Splice", "PlateSection",
            "ShearPlateState", "ShearPlate", "DoubleAngleState", "DoubleAngle", "PanelState",

@@ -2,8 +2,11 @@
 use super::*;
 use crate::connections::{Connectors, Group, GroupMethod, Stiffness};
 use engine_connections::bearing::{bearing, BearingStress};
-use engine_connections::group::{self, weld_used, BoltStrength, Elastic, ElasticState, Ultimate};
+use engine_connections::group::{
+    self, weld_peak, weld_used, BoltStrength, Elastic, ElasticState, Ultimate,
+};
 use engine_connections::{Action, Bolt, Motion, Point};
+use engine_core::math;
 
 pub(super) struct Groups<'a> {
     options: &'a Options,
@@ -26,7 +29,7 @@ impl<'a> Groups<'a> {
         let mut solvers = Vec::with_capacity(options.groups.len());
         for Object(group) in &options.groups {
             let place = within(format!("group {}", group.id));
-            let mut solver = Solver::new(group).map_err(&place)?;
+            let mut solver = Solver::new(group, options.all_limits).map_err(&place)?;
             for Object(load) in &group.actions {
                 solver
                     .solve(None, &load.id, &load.action(), searches)
@@ -49,12 +52,12 @@ impl<'a> Groups<'a> {
         piece: &str,
         action: &str,
         load: &Action,
-    ) -> Result<Worst, EngineError> {
+    ) -> Result<Option<Limit>, EngineError> {
         let solver = &mut self.solvers[self.options.group(id)?];
         let found = solver.solve(Some(piece), action, load, self.searches);
         let mut found = found.map_err(within(format!("group {id}")))?;
-        if let Some((_, limit)) = &mut found.0 {
-            limit["piece"] = json!(id);
+        if let Some(limit) = &mut found {
+            limit.piece = Some(id.into());
         }
         Ok(found)
     }
@@ -77,7 +80,7 @@ impl<'a> Groups<'a> {
 }
 
 impl<'a> Solver<'a> {
-    fn new(group: &'a Group) -> Result<Self, EngineError> {
+    fn new(group: &'a Group, every: bool) -> Result<Self, EngineError> {
         let connectors = group.connectors()?;
         // Equal connectors share the load in the same way with any stiffness.
         let stiffness = |given: &Option<Object<Stiffness>>| match given {
@@ -106,7 +109,7 @@ impl<'a> Solver<'a> {
             connectors,
             elastic,
             curves,
-            rows: Rows::default(),
+            rows: Rows::new(every),
         })
     }
 
@@ -117,7 +120,7 @@ impl<'a> Solver<'a> {
         action: &str,
         load: &Action,
         searches: bool,
-    ) -> Result<Worst, EngineError> {
+    ) -> Result<Option<Limit>, EngineError> {
         let mut row = json!({"action": action});
         if let Some(piece) = piece {
             row["piece"] = json!(piece);
@@ -127,7 +130,7 @@ impl<'a> Solver<'a> {
             GroupMethod::InstantaneousCenter if searches => self.turn(&mut row, action, load)?,
             GroupMethod::InstantaneousCenter => Worst::default(),
         };
-        let copy = Worst(governing.0.clone());
+        let copy = governing.most.clone();
         self.rows.add(row, governing);
         Ok(copy)
     }
@@ -151,7 +154,16 @@ impl<'a> Solver<'a> {
                 };
                 for (i, force) in state.bolts[index..index + bolts.len()].iter().enumerate() {
                     let used = strength.used(*force)?;
-                    worst.add(used, || limit(action, "bolt", Some(index + i), used));
+                    let at = Some(index + i);
+                    worst.add(used, || limit(action, "bolt", at, used));
+                    let [x, y, z] = *force;
+                    if let Some(shear) = s.shear {
+                        let force = math::hypot(x, y);
+                        worst.part(action, "bolt_shear", at, (force, shear, "N"));
+                    }
+                    if let Some(tension) = s.tension {
+                        worst.part(action, "bolt_tension", at, (z.max(0.0), tension, "N"));
+                    }
                 }
             }
             index += bolts.len();
@@ -160,8 +172,13 @@ impl<'a> Solver<'a> {
         for (Object(set), welds) in self.group.welds.iter().zip(&self.connectors.welds) {
             if let Some(stress) = set.strength {
                 for (i, weld) in welds.iter().enumerate() {
-                    let used = weld_used(weld, &state.welds[index + i], stress)?;
-                    worst.add(used, || limit(action, "weld", Some(index + i), used));
+                    let ends = &state.welds[index + i];
+                    let used = weld_used(weld, ends, stress)?;
+                    let strength = stress * weld.throat;
+                    worst.add(used, || {
+                        let own = limit(action, "weld", Some(index + i), used);
+                        own.of(weld_peak(ends), strength, "N/m")
+                    });
                 }
             }
             index += welds.len();
@@ -194,13 +211,14 @@ impl<'a> Solver<'a> {
             let found = found.map_err(within(format!("plates {i}")))?;
             for (bolt, at) in found.iter().enumerate() {
                 let Some(at) = at else { continue };
-                let name = if at.crushing <= at.tearing {
-                    "bearing"
-                } else {
-                    "tearing"
-                };
-                let used = at.force / at.strength();
-                worst.add(used, || limit(action, name, Some(bolt), used));
+                // Of equal ones, crushing governs.
+                for (name, strength) in [("bearing", at.crushing), ("tearing", at.tearing)] {
+                    let used = at.force / strength;
+                    worst.add(used, || {
+                        let own = limit(action, name, Some(bolt), used);
+                        own.of(at.force, strength, "N").on_plate(i)
+                    });
+                }
             }
         }
         Ok(())

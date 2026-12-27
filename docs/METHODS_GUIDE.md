@@ -1465,6 +1465,15 @@ its own, and `connections.governing` is the worst of all. Without a strength the
 `governing`. Look at `unstable` first: it names the actions that nothing balances, which `governing`
 does not count.
 
+**All the limits.** With `all_limits = true`, each action also has `limits`: every limit that the engine
+compared, with its `demand`, `strength`, `unit` in SI, and `utilization`, which is always demand over
+strength. The name of a limit and its `index` stay the same from one run to another. A limit of several
+effects at once has unit `1`: its demand is the part of the strength in use, its strength is 1, and its
+parts come behind, as `bolt_shear` and `bolt_tension` behind `bolt`. A part does not govern alone, and a
+`row` of a joint can use all its strength before the joint does. The limits of a group are in the rows of
+that group. An action that nothing balances has `unstable`. In `connection_design`, put it in `pieces`:
+each check then gives the worst of each limit in each combination.
+
 **Defaults on the safe side.** `interaction` is the exponent of shear and tension, or of normal and
 shear stress; without it, both parts add up. `stiffness` is needed only when the connectors are not
 equal. `anchor_width` is needed to compare the bending of a plate with anchors.
@@ -1483,15 +1492,14 @@ equal. `anchor_width` is needed to compare the bending of a plate with anchors.
 [Example](../crates/engine-api/fixtures/input/valid/connections.json) with every list. Derivation and
 limits: [ENG-CNX-001](../provenance/ENG-CNX-001.md).
 
-**Anchors in concrete and shear of a base plate.** These fields of `base_plates` are optional, and any of
-them adds `checks` to the results: the worst case of every limit, with `demand`, `strength`, and
-`utilization`.
+**Anchors in concrete and shear of a base plate.** These fields of `base_plates` are optional. With
+`all_limits`, `limits` has the worst case of each of their limits.
 
-| Field | What it adds | `limit` in `checks` |
+| Field | What it adds | `limit` in `limits` |
 | --- | --- | --- |
 | `friction` | Shear that the compression resists, by `coefficient`, up to a `stress` over the contact | `friction`, only when nothing else takes shear |
-| `lugs` | Flat lugs, each with its `share` of the shear across its face that friction leaves | `lug_bearing`, `lug_bending`, `lug_shear`, `lug_combined`, `lug_breakout`; its welds, in `group` |
-| `anchors[].shear` | The rest of the shear and the moment about z, shared by stiffness | `anchor_shear`, `anchor_combined`; the welds of a washer, in `washer_group` |
+| `lugs` | Flat lugs, each with its `share` of the shear across its face that friction leaves | `lug_bearing`, `lug_bending`, `lug_shear`, `lug_combined`, `lug_breakout`; its welds are in the limits of `group` |
+| `anchors[].shear` | The rest of the shear and the moment about z, shared by stiffness | `anchor_shear`, `anchor_combined`; the welds of a washer are in those of `washer_group` |
 | `anchors[].shear.bending` | Gap or welded washer: `shear × arm / restraint` | `anchor_bending`, and inside `anchor_combined` |
 | `anchors[].prying` | The plate around an anchor as half a T-stub | `prying`; the prying goes into the tension of every other limit |
 | `anchorage.tension_breakout` | Cone in tension | `anchor_concrete_breakout_tension` |
@@ -1503,7 +1511,7 @@ them adds `checks` to the results: the worst case of every limit, with `demand`,
 lug, and `anchor_forces` the tension, prying, and shear of each anchor.
 
 - The strength of a body of concrete is `single × area / full_area` times the factors of eccentricity,
-  edge, splitting, and thickness, and `body` gives all of them. The areas are exact for any outline and any
+  edge, splitting, and thickness, and `body` gives all of them, with the `anchors` of the group. The areas are exact for any outline and any
   place of the anchors. Anchors with force whose bodies overlap are one group; the others go apart.
 - Every coefficient, exponent, and edge factor is yours. `coefficient` goes with N, m, and Pa in any system
   of units. For a law `k √f h^1.5` in N, mm, and MPa, `coefficient` is `k × 10^1.5`, with
@@ -1516,8 +1524,8 @@ lug, and `anchor_forces` the tension, prying, and shear of each anchor.
 - The concrete pushes a lug below the plate. That couple changes the pressure and the tensions, and the
   results have it.
 - `unstable` also names the actions with shear that nothing takes, as one along the face of the only lug.
-- A limit of the concrete without force under an action is not in its `checks`.
-- With the method `plastic`, pressure and tensions stay at their strengths: `checks` leaves out `pressure`,
+- A limit of the concrete without force under an action is not in its `limits`.
+- With the method `plastic`, pressure and tensions stay at their strengths: `limits` leaves out `pressure`,
   and `anchor` unless it has `prying`, and `governing` has `plastic`.
 
 Not covered: reinforcement for the anchors, minimum distances, compression in anchors over a gap without

@@ -1660,6 +1660,7 @@ pub(super) const CONNECTIONS: &[Field] = &[
     may("double_angles", Tables(CONNECTION_DOUBLE_ANGLE)),
     may("panels", Tables(CONNECTION_PANEL)),
     may("joints", Tables(CONNECTION_JOINT)),
+    may("all_limits", Flag),
 ];
 
 const CABLE_NODE: &[Field] = &[

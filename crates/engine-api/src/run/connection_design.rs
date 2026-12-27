@@ -60,7 +60,10 @@ pub(super) fn execute(
                 push_warning(document, "API-W-CONNECTION-STIFFNESS", warning.clone());
             }
         }
-        let (worst, unstable) = search(options, check, &states, cancel).map_err(place)?;
+        let (worst, unstable, limits) = search(options, check, &states, cancel).map_err(place)?;
+        if !limits.is_empty() {
+            record["limits"] = json!(limits);
+        }
         let mut keep = |state: &State, id: &str| {
             let mut action = state.action.clone();
             action["id"] = json!(id);
@@ -125,8 +128,9 @@ pub(super) fn located(mut failure: Failure, id: &str) -> Failure {
     failure
 }
 
-/// The state that governs with its limit, and the first one that nothing balances.
-type Search = (Option<(usize, Value)>, Option<usize>);
+/// The state that governs with its limit, the first one that nothing balances, and with
+/// `all_limits` the worst of each limit in each case.
+type Search = (Option<(usize, Value)>, Option<usize>, Vec<Value>);
 
 fn search(
     options: &Options,
@@ -163,6 +167,8 @@ fn search(
         .collect();
     pieces.insert("groups".into(), json!(groups));
     pieces.insert(list.to_owned(), json!([piece]));
+    let every = options.pieces.get("all_limits") == Some(&json!(true));
+    pieces.insert("all_limits".into(), json!(every));
     let solved = connections::solve(&Options::read(pieces)?, cancel)?;
     let own = &solved[list][0];
     let place = |action: &Value| action.as_str().and_then(|a| a.parse::<usize>().ok());
@@ -173,7 +179,50 @@ fn search(
         let index = place(&limit["action"])?;
         Some((index, limit.clone()))
     });
-    Ok((governing, unstable))
+    let mut limits = Vec::new();
+    if every {
+        let sent = solved["groups"].as_array().into_iter().flatten();
+        let sent = sent.filter(|g| g["id"] != own["id"]);
+        for part in std::iter::once(own).chain(sent) {
+            for (from, name) in check.strength.iter().enumerate() {
+                worst_limits(&mut limits, own, part, name, |action| {
+                    place(action).is_some_and(|i| states[i].from == from)
+                });
+            }
+        }
+    }
+    Ok((governing, unstable, limits))
+}
+
+/// Adds the worst of each limit of a piece, or of a group that it loads, among the states of a
+/// case.
+fn worst_limits(
+    limits: &mut Vec<Value>,
+    own: &Value,
+    part: &Value,
+    from: &str,
+    mine: impl Fn(&Value) -> bool,
+) {
+    let start = limits.len();
+    let rows = part["actions"].as_array().into_iter().flatten();
+    for row in rows.filter(|row| mine(&row["action"])) {
+        for limit in row["limits"].as_array().into_iter().flatten() {
+            let used = number(&limit["utilization"]);
+            let mut limit = limit.clone();
+            limit["from"] = json!(from);
+            if part["id"] != own["id"] {
+                limit["piece"] = part["id"].clone();
+            }
+            let same = limits[start..]
+                .iter_mut()
+                .find(|l| l["limit"] == limit["limit"]);
+            match same {
+                Some(old) if used > number(&old["utilization"]) => *old = limit,
+                Some(_) => {}
+                None => limits.push(limit),
+            }
+        }
+    }
 }
 
 /// Every state of some cases of a check, in their order.

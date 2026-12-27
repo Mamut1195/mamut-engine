@@ -69,6 +69,9 @@ pub struct ConnectionCheck {
     /// Stiffness that the joint gives to the end of the member, if its check asks for it.
     #[serde(default)]
     pub semi_rigid: Option<SemiRigidEnd>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
 }
 
 /// Stiffness of a joint in the analysis of its structure.
@@ -135,6 +138,7 @@ pub struct ConnectionGoverning {
 
 impl ConnectionCheck {
     pub(super) fn scale(&mut self, to: &Scale) {
+        to.limits(&mut self.limits);
         let governing = self.governing.as_mut().map(|g| &mut g.state.forces);
         let unstable = self.unstable.as_mut().map(|s| &mut s.forces);
         let all = [governing, unstable, self.left_out.as_mut()];
@@ -165,6 +169,41 @@ pub struct Limit {
     pub index: Option<usize>,
     /// Part of the strength in use when the whole action grows: up to 1 it resists.
     pub utilization: f64,
+}
+
+/// One limit under an action, with `all_limits`. A limit of several effects at once has unit
+/// `1`: its demand is the part of the strength in use, and its strength is 1.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LimitState {
+    /// Its name, as in [`Limit::limit`].
+    pub limit: String,
+    /// Place of the bolt, weld, anchor, side, section, branch, or row, from 0.
+    #[serde(default)]
+    pub index: Option<usize>,
+    /// Place in `plates` of a group, or of the metal at a weld, from 0.
+    #[serde(default)]
+    pub plate: Option<usize>,
+    /// What reaches the piece.
+    pub demand: f64,
+    /// What it resists.
+    pub strength: f64,
+    /// SI unit of both, which says what quantity they are: `1`, `N`, `N/m`, `N·m`, or `Pa`.
+    /// The values are in the units of the results.
+    pub unit: String,
+    /// Demand over strength: up to 1 it resists.
+    pub utilization: f64,
+    /// Only in a [`ConnectionCheck`]: the case or combination.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// Anchors that tear the concrete together, from 0.
+    #[serde(default)]
+    pub anchors: Vec<usize>,
+    /// How the strength of the concrete that they tear is made.
+    #[serde(default)]
+    pub body: Option<ConcreteBody>,
+    /// Only in a [`ConnectionCheck`]: the group that has it, when it is not the piece.
+    #[serde(default)]
+    pub piece: Option<String>,
 }
 
 /// Movement of a loaded part.
@@ -226,6 +265,9 @@ pub struct GroupState {
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
 }
 
 /// Base plate.
@@ -257,16 +299,16 @@ pub struct BasePlateAction {
     /// Shear that does not reach the anchors, if something takes shear.
     #[serde(default)]
     pub base_shear: Option<BaseShear>,
-    /// Of each anchor, with prying and shear, if the input gives any of `checks`.
+    /// Of each anchor, with prying and shear, if the input has friction, lugs, `anchorage`, or the shear
+    /// or prying of the anchors.
     #[serde(default)]
     pub anchor_forces: Vec<AnchorForce>,
-    /// The worst case of every limit, with friction, lugs, anchors in concrete, or the shear or
-    /// prying of anchors.
-    #[serde(default)]
-    pub checks: Vec<LimitUse>,
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
 }
 
 /// Shear of a [`BasePlate`] that friction and lugs take.
@@ -290,49 +332,6 @@ pub struct AnchorForce {
     /// Part of the tension, if the input asks for it.
     #[serde(default)]
     pub prying: Option<f64>,
-}
-
-/// What the demand and the strength of a [`LimitUse`] are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LimitQuantity {
-    /// A force.
-    Force,
-    /// A moment.
-    Moment,
-    /// A pressure or a stress.
-    Stress,
-    /// A moment per width of plate.
-    MomentPerLength,
-    /// A part of the strength, which is 1.
-    Ratio,
-}
-
-/// Demand and strength of a limit under an action, in its worst case.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct LimitUse {
-    /// Name, as in [`Limit::limit`].
-    pub limit: String,
-    /// Of `demand` and `strength`.
-    pub quantity: LimitQuantity,
-    /// What acts.
-    pub demand: f64,
-    /// What resists.
-    pub strength: f64,
-    /// Demand over strength: up to 1 it resists.
-    pub utilization: f64,
-    /// Place of the anchor, side of the column, lug, or side of the concrete, from 0.
-    #[serde(default)]
-    pub index: Option<usize>,
-    /// Group of welds where it is.
-    #[serde(default)]
-    pub piece: Option<String>,
-    /// Anchors of the group that tears the concrete, from 0.
-    #[serde(default)]
-    pub anchors: Vec<usize>,
-    /// How the strength of the concrete is made.
-    #[serde(default)]
-    pub body: Option<ConcreteBody>,
 }
 
 /// Body of concrete that anchors or a lug tear out. Its strength is `single × area / full_area`
@@ -438,6 +437,9 @@ pub struct TeeState {
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
 }
 
 /// Forces in a [`Tee`].
@@ -461,6 +463,9 @@ pub struct ActionUse {
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
 }
 
 /// Plate that fails by yield lines.
@@ -577,6 +582,9 @@ pub struct GussetState {
     /// What governs in its groups.
     #[serde(default)]
     pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
 }
 
 /// Splice of a flanged member.
@@ -605,6 +613,9 @@ pub struct SpliceState {
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
 }
 
 /// Forces of a section about its center.
@@ -640,6 +651,9 @@ pub struct ShearPlateState {
     /// What governs, in its sections or in its groups.
     #[serde(default)]
     pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
 }
 
 /// Forces and elastic stresses in a section of a [`ShearPlate`].
@@ -681,6 +695,9 @@ pub struct DoubleAngleState {
     /// What governs in its groups.
     #[serde(default)]
     pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
 }
 
 /// Panel zone.
@@ -711,6 +728,9 @@ pub struct PanelState {
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
 }
 
 /// Joint by components.
@@ -757,11 +777,35 @@ pub struct JointState {
     /// What governs.
     #[serde(default)]
     pub governing: Option<Limit>,
+    /// Every limit, with `all_limits`.
+    #[serde(default)]
+    pub limits: Vec<LimitState>,
 }
 
 impl Scale {
     fn lengths<const M: usize>(&self, values: &mut [f64; M]) {
         *values = values.map(|v| self.length.from_si(v));
+    }
+
+    fn limits(&self, limits: &mut [LimitState]) {
+        for limit in limits {
+            let unit = match limit.unit.as_str() {
+                "N" => self.force,
+                "N/m" => self.per_length,
+                "N·m" => self.moment,
+                "Pa" => self.stress,
+                _ => continue,
+            };
+            limit.demand = unit.from_si(limit.demand);
+            limit.strength = unit.from_si(limit.strength);
+            if let Some(body) = &mut limit.body {
+                body.area = self.area.from_si(body.area);
+                body.full_area = self.area.from_si(body.full_area);
+                body.single = self.force.from_si(body.single);
+                body.reach = self.length.from_si(body.reach);
+                self.lengths(&mut body.eccentricity);
+            }
+        }
     }
 
     fn motion(&self, motion: &mut Motion) {
@@ -825,30 +869,6 @@ impl Scale {
             for force in shear.chain(anchors) {
                 *force = self.force.from_si(*force);
             }
-            for check in &mut action.checks {
-                self.limit_use(check);
-            }
-        }
-    }
-
-    fn limit_use(&self, check: &mut LimitUse) {
-        let unit = match check.quantity {
-            // A moment per length is a force.
-            LimitQuantity::Force | LimitQuantity::MomentPerLength => Some(self.force),
-            LimitQuantity::Moment => Some(self.moment),
-            LimitQuantity::Stress => Some(self.stress),
-            LimitQuantity::Ratio => None,
-        };
-        if let Some(unit) = unit {
-            check.demand = unit.from_si(check.demand);
-            check.strength = unit.from_si(check.strength);
-        }
-        if let Some(body) = &mut check.body {
-            body.area = self.area.from_si(body.area);
-            body.full_area = self.area.from_si(body.full_area);
-            body.single = self.force.from_si(body.single);
-            body.reach = self.length.from_si(body.reach);
-            self.lengths(&mut body.eccentricity);
         }
     }
 
@@ -868,7 +888,22 @@ impl Scale {
         }
     }
 
+    fn all_limits(&self, found: &mut Connections) {
+        macro_rules! each {
+            ($($list:ident)+) => {$(
+                for piece in &mut found.$list {
+                    for action in &mut piece.actions {
+                        self.limits(&mut action.limits);
+                    }
+                }
+            )+};
+        }
+        each!(groups base_plates tees held_bolts end_plates tube_faces yield_lines block_shears);
+        each!(whitmore_sections gussets splices shear_plates double_angles panels joints);
+    }
+
     pub(super) fn connections(&self, found: &mut Connections) {
+        self.all_limits(found);
         let force = |value: &mut f64| *value = self.force.from_si(*value);
         let moment = |value: &mut f64| *value = self.moment.from_si(*value);
         for group in &mut found.groups {

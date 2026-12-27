@@ -140,6 +140,7 @@ def connections(
         double_angles: list[InputConnection_double_angle] | None = None,
         panels: list[InputConnection_panel] | None = None,
         joints: list[InputConnection_joint] | None = None,
+        all_limits: bool | None = None,
         units: UnitSystem = "SI",
         cancel: CancelToken | None = None) -> Results:
     """Experimental. Pieces of steel connections and base plates, SI, each with its own actions.
@@ -181,6 +182,9 @@ def connections(
 
     joints: Joint of a member by components: rows of springs between two rigid faces.
 
+    all_limits: Whether every action also lists each limit with its demand and its strength,
+    and not only the one that governs; false unless given.
+
     The numbers go in units, and so do the results; an SI unit in these texts says which
     quantity a number is.
     """
@@ -190,7 +194,7 @@ def connections(
          yield_lines, "block_shears": block_shears, "whitmore_sections":
          whitmore_sections, "gussets": gussets, "splices": splices, "shear_plates":
          shear_plates, "double_angles": double_angles, "panels": panels, "joints":
-         joints}, units, cancel)
+         joints, "all_limits": all_limits}, units, cancel)
 
 
 def cable_network(

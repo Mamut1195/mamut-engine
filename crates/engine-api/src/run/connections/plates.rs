@@ -18,19 +18,27 @@ pub(super) fn execute(
     let mut list = Vec::new();
     for Object(plate) in &options.base_plates {
         let place = within(format!("base plate {}", plate.id));
-        list.push(base_plate(plate, groups, &place, cancel)?);
+        list.push(base_plate(
+            plate,
+            groups,
+            options.all_limits,
+            &place,
+            cancel,
+        )?);
     }
     found.insert("base_plates".into(), json!(list));
     let mut list = Vec::new();
     for Object(own) in &options.tees {
         cancel.check()?;
-        list.push(tee(own).map_err(within(format!("tee {}", own.id)))?);
+        list.push(tee(own, options.all_limits).map_err(within(format!("tee {}", own.id)))?);
     }
     found.insert("tees".into(), json!(list));
     let mut list = Vec::new();
     for Object(own) in &options.held_bolts {
         cancel.check()?;
-        list.push(held_bolt(own).map_err(within(format!("held bolt {}", own.id)))?);
+        list.push(
+            held_bolt(own, options.all_limits).map_err(within(format!("held bolt {}", own.id)))?,
+        );
     }
     found.insert("held_bolts".into(), json!(list));
     let mut list = Vec::new();
@@ -39,9 +47,9 @@ pub(super) fn execute(
         let place = within(format!("end plate {}", own.id));
         let work = own.plate().moment().map_err(&place)?.work;
         let strength = work * own.plastic().map_err(&place)?;
-        let mut rows = Rows::default();
+        let mut rows = Rows::new(options.all_limits);
         for Object(action) in &own.actions {
-            rows.compare(&action.id, "plate", action.moment / strength);
+            rows.compare(&action.id, "plate", (action.moment, strength, "N·m"));
         }
         let mut piece = json!({"id": own.id, "strength": strength});
         rows.write(&mut piece);
@@ -51,7 +59,9 @@ pub(super) fn execute(
     let mut list = Vec::new();
     for Object(own) in &options.tube_faces {
         cancel.check()?;
-        list.push(tube_face(own).map_err(within(format!("tube face {}", own.id)))?);
+        list.push(
+            tube_face(own, options.all_limits).map_err(within(format!("tube face {}", own.id)))?,
+        );
     }
     found.insert("tube_faces".into(), json!(list));
     let mut list = Vec::new();
@@ -60,7 +70,7 @@ pub(super) fn execute(
         let strength = own.strength();
         let strength = strength.map_err(within(format!("yield line {}", own.id)))?;
         let mut piece = json!({"id": own.id, "strength": strength});
-        pulls(&own.actions, "plate", strength).write(&mut piece);
+        pulls(&own.actions, "plate", strength, options.all_limits).write(&mut piece);
         list.push(piece);
     }
     found.insert("yield_lines".into(), json!(list));
@@ -72,7 +82,7 @@ pub(super) fn execute(
         let mut piece = json!({"id": own.id, "strength": block.strength,
             "tension_area": block.tension_area, "shear_gross": block.shear_gross,
             "shear_net": block.shear_net, "torn": block.torn});
-        pulls(&own.actions, "block", block.strength).write(&mut piece);
+        pulls(&own.actions, "block", block.strength, options.all_limits).write(&mut piece);
         list.push(piece);
     }
     found.insert("block_shears".into(), json!(list));
@@ -80,16 +90,21 @@ pub(super) fn execute(
     for Object(own) in &options.whitmore_sections {
         cancel.check()?;
         let place = within(format!("whitmore section {}", own.id));
-        list.push(whitmore_section(own).map_err(place)?);
+        list.push(whitmore_section(own, options.all_limits).map_err(place)?);
     }
     found.insert("whitmore_sections".into(), json!(list));
     Ok(())
 }
 
-fn pulls(actions: &[Object<crate::connections::Pull>], name: &str, strength: f64) -> Rows {
-    let mut rows = Rows::default();
+fn pulls(
+    actions: &[Object<crate::connections::Pull>],
+    name: &'static str,
+    strength: f64,
+    every: bool,
+) -> Rows {
+    let mut rows = Rows::new(every);
     for Object(action) in actions {
-        rows.compare(&action.id, name, action.force / strength);
+        rows.compare(&action.id, name, (action.force, strength, "N"));
     }
     rows
 }
@@ -97,17 +112,18 @@ fn pulls(actions: &[Object<crate::connections::Pull>], name: &str, strength: f64
 fn base_plate(
     plate: &BasePlate,
     groups: &mut Groups<'_>,
+    every: bool,
     place: &impl Fn(EngineError) -> EngineError,
     cancel: &CancelToken,
 ) -> Result<Value, Failure> {
     let contact = plate.contact().map_err(place)?;
-    let strengths = plate.anchor_strengths();
-    let holding = if plate.holds() {
-        Some(plate.holding().map_err(place)?)
+    // With a holding, its own limits have the rods.
+    let (holding, strengths) = if plate.holds() {
+        (Some(plate.holding().map_err(place)?), vec![])
     } else {
-        None
+        (None, plate.anchor_strengths())
     };
-    let mut rows = Rows::default();
+    let mut rows = Rows::new(every);
     for Object(load) in &plate.actions {
         cancel.check()?;
         let given = load.action();
@@ -154,14 +170,12 @@ fn base_plate(
             if plate.method == PlateMethod::Elastic {
                 press(&mut worst, plate, &strengths, &state, &load.id);
             }
-            let bent = bend(&mut row, &mut worst, plate, &contact, &state, &load.id);
-            let bent = bent.map_err(place)?;
+            bend(&mut row, &mut worst, plate, &contact, &state, &load.id).map_err(place)?;
             if let (Some(holding), Some(held)) = (&holding, &held) {
                 let own = anchorage::Case {
                     plate,
                     holding,
                     held,
-                    bent,
                     given: &given,
                     action: &load.id,
                 };
@@ -180,7 +194,7 @@ fn base_plate(
                 row["state"]["compression_at"] = json!(at);
             }
         } else if plate.method == PlateMethod::Elastic
-            || holding.is_some() && worst.0.as_ref().is_none_or(|(used, _)| *used <= 1.0)
+            || holding.is_some() && worst.most.as_ref().is_none_or(|m| m.utilization <= 1.0)
         {
             rows.unstable.push(load.id.clone());
         }
@@ -201,18 +215,21 @@ fn press(
 ) {
     if let Some(strength) = plate.strength {
         let used = state.peak_pressure / strength;
-        worst.add(used, || limit(action, "pressure", None, used));
+        worst.add(used, || {
+            limit(action, "pressure", None, used).of(state.peak_pressure, strength, "Pa")
+        });
     }
     for (i, (tension, strength)) in state.anchors.iter().zip(strengths).enumerate() {
         if let Some(strength) = strength {
             let used = tension / strength;
-            worst.add(used, || limit(action, "anchor", Some(i), used));
+            worst.add(used, || {
+                limit(action, "anchor", Some(i), used).of(*tension, *strength, "N")
+            });
         }
     }
 }
 
-/// Bending at the four sides of the column. It returns the largest moment per width that `stress`
-/// compares, with its side.
+/// Bending at the four sides of the column, against the strength of the plate.
 fn bend(
     row: &mut Value,
     worst: &mut Worst,
@@ -220,9 +237,9 @@ fn bend(
     contact: &engine_connections::contact::Contact,
     state: &ContactState,
     action: &str,
-) -> Result<Option<(usize, f64)>, EngineError> {
+) -> Result<(), EngineError> {
     let Some(Object(asked)) = &plate.bending else {
-        return Ok(None);
+        return Ok(());
     };
     // Anchors with prying bend their own part of the plate, compared apart.
     let mut whole = state.clone();
@@ -231,25 +248,25 @@ fn bend(
             *tension = 0.0;
         }
     }
-    let mut largest: Option<(usize, f64)> = None;
     let mut sides = Vec::new();
     for (i, line) in asked.lines().into_iter().enumerate() {
         let found = bending(contact, state, line)?;
         let most = bending(contact, &whole, line)?.most_per_width(asked.anchor_width)?;
-        if largest.is_none_or(|(_, m)| most > m) {
-            largest = Some((i, most));
-        }
         sides.push(
             json!({"side": SIDES[i], "width": found.width, "pressure": found.pressure,
             "anchors": found.anchors, "shear": found.shear, "moment_per_width": most}),
         );
         if let Some(stress) = asked.stress {
-            let used = most / plastic_moment(plate.thickness(), stress)?;
-            worst.add(used, || limit(action, "plate", Some(i), used));
+            let strength = plastic_moment(plate.thickness(), stress)?;
+            let used = most / strength;
+            // N·m per m.
+            worst.add(used, || {
+                limit(action, "plate", Some(i), used).of(most, strength, "N")
+            });
         }
     }
     row["bending"] = json!(sides);
-    Ok(largest)
+    Ok(())
 }
 
 fn prying(state: &Prying) -> Value {
@@ -257,7 +274,7 @@ fn prying(state: &Prying) -> Value {
         "bolt_line": state.bolt_line})
 }
 
-fn tee(own: &Tee) -> Result<Value, EngineError> {
+fn tee(own: &Tee, every: bool) -> Result<Value, EngineError> {
     let flange = own.flange()?;
     let elastic = own.elastic()?;
     let strength = flange.strength()?;
@@ -272,7 +289,7 @@ fn tee(own: &Tee) -> Result<Value, EngineError> {
     if let Some(elastic) = &elastic {
         piece["stiffness"] = json!(elastic.stiffness()?);
     }
-    let mut rows = Rows::default();
+    let mut rows = Rows::new(every);
     for Object(action) in &own.actions {
         let used = action.force / strength.total;
         let mut row = json!({"action": action.id});
@@ -285,24 +302,39 @@ fn tee(own: &Tee) -> Result<Value, EngineError> {
             row["opening"] = json!(opening);
         }
         let mut worst = Worst::default();
-        worst.add(used, || limit(&action.id, failure, None, used));
+        // The one that governs first, and then the other mechanisms.
+        worst.compare(
+            &action.id,
+            failure,
+            None,
+            (action.force, strength.total, "N"),
+        );
+        for (name, load) in [
+            ("flange", strength.flange),
+            ("flange_and_bolt", strength.flange_and_bolt),
+            ("bolt", strength.bolt),
+        ] {
+            if name != failure {
+                worst.part(&action.id, name, None, (action.force, load, "N"));
+            }
+        }
         rows.add(row, worst);
     }
     rows.write(&mut piece);
     Ok(piece)
 }
 
-fn held_bolt(own: &HeldBolt) -> Result<Value, EngineError> {
+fn held_bolt(own: &HeldBolt, every: bool) -> Result<Value, EngineError> {
     let plastic = own.plastic()?;
     let (strength, fan) = own.plate().strength(plastic)?;
     let mut piece = json!({"id": own.id, "strength": strength,
         "mechanism": if fan { "fan" } else { "straight" },
         "effective_length": strength / plastic * own.arm / 2.0});
-    pulls(&own.actions, "plate", strength).write(&mut piece);
+    pulls(&own.actions, "plate", strength, every).write(&mut piece);
     Ok(piece)
 }
 
-fn tube_face(own: &TubeFace) -> Result<Value, EngineError> {
+fn tube_face(own: &TubeFace, every: bool) -> Result<Value, EngineError> {
     let strength = own.face().strength(own.plastic()?)?;
     let mut piece = json!({"id": own.id, "force": strength.force});
     for (name, moment) in [
@@ -313,27 +345,36 @@ fn tube_face(own: &TubeFace) -> Result<Value, EngineError> {
             piece[name] = json!(moment);
         }
     }
-    let mut rows = Rows::default();
+    let mut rows = Rows::new(every);
     for Object(action) in &own.actions {
-        rows.compare(
-            &action.id,
-            "plate",
-            strength.used(action.force, action.moments)?,
-        );
+        let used = strength.used(action.force, action.moments)?;
+        let mut worst = Worst::default();
+        worst.add(used, || limit(&action.id, "plate", None, used));
+        let [along, across] = action.moments.map(f64::abs);
+        for (name, demand, strength, unit) in [
+            ("plate_force", action.force.abs(), Some(strength.force), "N"),
+            ("plate_moment_along", along, strength.moment_along, "N·m"),
+            ("plate_moment_across", across, strength.moment_across, "N·m"),
+        ] {
+            if let Some(strength) = strength {
+                worst.part(&action.id, name, None, (demand, strength, unit));
+            }
+        }
+        rows.add(json!({"action": action.id}), worst);
     }
     rows.write(&mut piece);
     Ok(piece)
 }
 
-fn whitmore_section(own: &Whitmore) -> Result<Value, EngineError> {
+fn whitmore_section(own: &Whitmore, every: bool) -> Result<Value, EngineError> {
     let (section, strength) = own.section()?;
     let mut piece = json!({"id": own.id, "width": section.width, "spread": section.spread,
         "ends": section.ends});
     if let Some(strength) = strength {
         piece["strength"] = json!(strength);
-        pulls(&own.actions, "section", strength).write(&mut piece);
+        pulls(&own.actions, "section", strength, every).write(&mut piece);
     } else {
-        Rows::default().write(&mut piece);
+        Rows::new(every).write(&mut piece);
     }
     Ok(piece)
 }

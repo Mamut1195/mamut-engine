@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, anclajes en hormigón y cortante de la placa base. Sin PR.
 - Autor: Amp, subagente · 2026-12-27.
 - Rol: implementador.
-- Contrato implementado: módulo `anchorage` de `engine-connections` y `Tee::under`; en `engine-input/1`, `friction`, `lugs`, `concrete` y `anchorage` de `connections.base_plates`, y `shear` y `prying` de sus `anchors`; en `results/1`, `base_shear`, `anchor_forces` y `checks`. `connection_design` los usa igual. El contacto, los grupos y la T son los de ENG-CNX-001, sin cambios.
+- Contrato implementado: módulo `anchorage` de `engine-connections` y `Tee::under`; en `engine-input/1`, `friction`, `lugs`, `concrete` y `anchorage` de `connections.base_plates`, y `shear` y `prying` de sus `anchors`; en `results/1`, `base_shear`, `anchor_forces`, y `anchors` y `body` de `limits`. `connection_design` los usa igual. El contacto, los grupos y la T son los de ENG-CNX-001, sin cambios.
 - Fuentes permitidas usadas: las de la tabla.
 - Derivaciones propias: las de las secciones 1 a 5.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.

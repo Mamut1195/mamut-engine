@@ -5,7 +5,6 @@ mod groups;
 mod joints;
 mod plates;
 
-use super::concrete_members::Worst;
 use super::*;
 use crate::analysis_input::Analysis;
 use crate::concrete_sections::within;
@@ -45,7 +44,7 @@ pub(super) fn solve(options: &Options, cancel: &CancelToken) -> Result<Value, Fa
     found.insert("groups".into(), json!(groups.finish()));
     found.extend(joints);
     found.retain(|_, list| list.as_array().is_some_and(|list| !list.is_empty()));
-    let mut worst = Worst::default();
+    let mut worst: Option<(f64, Value)> = None;
     let mut unstable = Vec::new();
     for piece in found.values().filter_map(Value::as_array).flatten() {
         if let Some(limit) = piece.get("governing") {
@@ -54,14 +53,19 @@ pub(super) fn solve(options: &Options, cancel: &CancelToken) -> Result<Value, Fa
             if limit.get("piece").is_none() {
                 limit["piece"] = piece["id"].clone();
             }
-            worst.add(used(&limit), || limit);
+            let used = limit["utilization"].as_f64().unwrap_or(0.0);
+            if worst.as_ref().is_none_or(|(most, _)| used > *most) {
+                worst = Some((used, limit));
+            }
         }
         if piece.get("unstable").is_some() {
             unstable.push(piece["id"].clone());
         }
     }
     let mut found = Value::Object(found);
-    worst.write(&mut found, "governing");
+    if let Some((_, limit)) = worst {
+        found["governing"] = limit;
+    }
     if !unstable.is_empty() {
         found["unstable"] = json!(unstable);
     }
@@ -76,47 +80,202 @@ pub(crate) fn rehearse(options: &Options) -> Result<(), Failure> {
     Ok(())
 }
 
-fn used(limit: &Value) -> f64 {
-    limit["utilization"].as_f64().unwrap_or(0.0)
+/// One strength of a piece, and what an action uses of it.
+#[derive(Clone)]
+struct Limit {
+    action: String,
+    name: &'static str,
+    /// Place of the connector, side, or section.
+    index: Option<usize>,
+    /// Place of the plate, when each connector has several.
+    plate: Option<usize>,
+    /// Another piece that has it.
+    piece: Option<String>,
+    demand: f64,
+    strength: f64,
+    unit: &'static str,
+    utilization: f64,
+    /// Anchors that tear the concrete together, and the body that they tear.
+    anchors: Vec<usize>,
+    body: Option<Value>,
 }
 
-/// What governs under an action. `index` is the place of the connector, side, or section.
-fn limit(action: &str, name: &str, index: Option<usize>, utilization: f64) -> Value {
-    let mut limit = json!({"action": action, "limit": name, "utilization": utilization});
-    if let Some(index) = index {
-        limit["index"] = json!(index);
+/// A limit by the part of the strength in use, as that of several effects at once.
+fn limit(action: &str, name: &'static str, index: Option<usize>, utilization: f64) -> Limit {
+    Limit {
+        action: action.into(),
+        name,
+        index,
+        plate: None,
+        piece: None,
+        demand: utilization,
+        strength: 1.0,
+        unit: "1",
+        utilization,
+        anchors: vec![],
+        body: None,
     }
-    limit
+}
+
+impl Limit {
+    /// The same limit as a demand and a strength in some unit.
+    fn of(mut self, demand: f64, strength: f64, unit: &'static str) -> Self {
+        (self.demand, self.strength, self.unit) = (demand, strength, unit);
+        self
+    }
+
+    fn on_plate(mut self, plate: usize) -> Self {
+        self.plate = Some(plate);
+        self
+    }
+
+    fn governing(&self) -> Value {
+        let mut found = json!({"action": self.action, "limit": self.name,
+            "utilization": self.utilization});
+        if let Some(index) = self.index {
+            found["index"] = json!(index);
+        }
+        if let Some(piece) = &self.piece {
+            found["piece"] = json!(piece);
+        }
+        found
+    }
+
+    fn listed(&self) -> Value {
+        let mut found = json!({"limit": self.name, "demand": self.demand,
+            "strength": self.strength, "unit": self.unit, "utilization": self.utilization});
+        for (key, place) in [("index", self.index), ("plate", self.plate)] {
+            if let Some(place) = place {
+                found[key] = json!(place);
+            }
+        }
+        if !self.anchors.is_empty() {
+            found["anchors"] = json!(self.anchors);
+        }
+        if let Some(body) = &self.body {
+            found["body"] = body.clone();
+        }
+        found
+    }
+}
+
+/// The limits of a piece under an action, and the worst of them.
+#[derive(Default)]
+struct Worst {
+    most: Option<Limit>,
+    all: Vec<Limit>,
+}
+
+impl Worst {
+    /// A limit that can govern. Of equal ones, the first does.
+    fn add(&mut self, utilization: f64, record: impl FnOnce() -> Limit) {
+        let limit = record();
+        if self
+            .most
+            .as_ref()
+            .is_none_or(|most| utilization > most.utilization)
+        {
+            self.most = Some(limit.clone());
+        }
+        self.all.push(limit);
+    }
+
+    /// A demand against its strength.
+    fn compare(
+        &mut self,
+        action: &str,
+        name: &'static str,
+        index: Option<usize>,
+        (demand, strength, unit): (f64, f64, &'static str),
+    ) {
+        let used = demand / strength;
+        self.add(used, || {
+            limit(action, name, index, used).of(demand, strength, unit)
+        });
+    }
+
+    /// A part of a limit that is already there, which governs with it and not alone.
+    fn part(
+        &mut self,
+        action: &str,
+        name: &'static str,
+        index: Option<usize>,
+        (demand, strength, unit): (f64, f64, &'static str),
+    ) {
+        let used = demand / strength;
+        self.all
+            .push(limit(action, name, index, used).of(demand, strength, unit));
+    }
+
+    /// Keeps the worse of what governs a connection and one of its groups, which lists its own
+    /// limits.
+    fn merge(&mut self, other: Option<Limit>) {
+        let Some(limit) = other else { return };
+        if self
+            .most
+            .as_ref()
+            .is_none_or(|most| limit.utilization > most.utilization)
+        {
+            self.most = Some(limit);
+        }
+    }
 }
 
 /// The rows of the actions of a piece, and the worst of them.
 #[derive(Default)]
 struct Rows {
     rows: Vec<Value>,
-    worst: Worst,
+    worst: Option<Limit>,
     unstable: Vec<String>,
+    /// Whether the rows list every limit.
+    every: bool,
 }
 
 impl Rows {
+    fn new(every: bool) -> Self {
+        Self {
+            every,
+            ..Self::default()
+        }
+    }
+
     /// Adds a row with what governs it.
-    fn add(&mut self, mut row: Value, governing: Worst) {
-        if let Some((value, limit)) = governing.0 {
-            self.worst.add(value, || limit.clone());
-            row["governing"] = limit;
+    fn add(&mut self, mut row: Value, found: Worst) {
+        if self.every {
+            row["limits"] = found.all.iter().map(Limit::listed).collect();
+        }
+        if let Some(limit) = found.most {
+            row["governing"] = limit.governing();
+            if self
+                .worst
+                .as_ref()
+                .is_none_or(|most| limit.utilization > most.utilization)
+            {
+                self.worst = Some(limit);
+            }
         }
         self.rows.push(row);
     }
 
-    /// Adds a row that only says how much of one strength its action uses.
-    fn compare(&mut self, action: &str, name: &str, utilization: f64) {
-        let mut governing = Worst::default();
-        governing.add(utilization, || limit(action, name, None, utilization));
-        self.add(json!({"action": action}), governing);
+    /// Adds a row that only has one strength.
+    fn compare(&mut self, action: &str, name: &'static str, compared: (f64, f64, &'static str)) {
+        let mut worst = Worst::default();
+        worst.compare(action, name, None, compared);
+        self.add(json!({"action": action}), worst);
     }
 
-    fn write(self, piece: &mut Value) {
+    fn write(mut self, piece: &mut Value) {
+        if self.every {
+            for row in &mut self.rows {
+                if self.unstable.iter().any(|a| row["action"] == **a) {
+                    row["unstable"] = json!(true);
+                }
+            }
+        }
         piece["actions"] = json!(self.rows);
-        self.worst.write(piece, "governing");
+        if let Some(limit) = self.worst {
+            piece["governing"] = limit.governing();
+        }
         if !self.unstable.is_empty() {
             piece["unstable"] = json!(self.unstable);
         }

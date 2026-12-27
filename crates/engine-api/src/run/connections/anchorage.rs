@@ -3,7 +3,6 @@ use super::*;
 use crate::connections::{BasePlate, Holding, PlateMethod};
 use engine_connections::anchorage::transfer::Transferred;
 use engine_connections::anchorage::{worst, Body, Check, Limit, Quantity};
-use engine_connections::yield_line::plastic_moment;
 use engine_connections::Action;
 use engine_core::math;
 
@@ -12,8 +11,6 @@ pub(super) struct Case<'a> {
     pub plate: &'a BasePlate,
     pub holding: &'a Holding<'a>,
     pub held: &'a Transferred,
-    /// Side of the column with the largest moment per width, and that moment.
-    pub bent: Option<(usize, f64)>,
     pub given: &'a Action,
     pub action: &'a str,
 }
@@ -40,11 +37,11 @@ fn name(limit: Limit) -> &'static str {
     }
 }
 
-fn quantity(quantity: Quantity) -> &'static str {
+fn unit(quantity: Quantity) -> &'static str {
     match quantity {
-        Quantity::Force => "force",
-        Quantity::Moment => "moment",
-        Quantity::Ratio => "ratio",
+        Quantity::Force => "N",
+        Quantity::Moment => "N·m",
+        Quantity::Ratio => "1",
     }
 }
 
@@ -55,49 +52,8 @@ fn body(body: &Body) -> Value {
         "splitting_factor": body.splitting_factor, "thickness_factor": body.thickness_factor})
 }
 
-/// Checks of an action, as they go to the results.
-struct Checks<'a> {
-    action: &'a str,
-    list: Vec<Value>,
-}
-
-impl Checks<'_> {
-    fn add(
-        &mut self,
-        most: &mut Worst,
-        name: &str,
-        index: Option<usize>,
-        quantity: &str,
-        [demand, strength]: [f64; 2],
-    ) -> &mut Value {
-        let used = demand / strength;
-        most.add(used, || limit(self.action, name, index, used));
-        let mut own = json!({"limit": name, "quantity": quantity, "demand": demand,
-            "strength": strength, "utilization": used});
-        if let Some(index) = index {
-            own["index"] = json!(index);
-        }
-        let last = self.list.len();
-        self.list.push(own);
-        &mut self.list[last]
-    }
-
-    /// What governs in a group, as a part of its strength.
-    fn sent(&mut self, most: &mut Worst, found: Worst) {
-        if let Some((used, limit)) = found.0 {
-            let mut own = json!({"limit": limit["limit"], "piece": limit["piece"],
-                "quantity": "ratio", "demand": used, "strength": 1.0, "utilization": used});
-            if let Some(index) = limit.get("index") {
-                own["index"] = index.clone();
-            }
-            self.list.push(own);
-            most.add(used, || limit);
-        }
-    }
-}
-
 impl Case<'_> {
-    /// Adds the forces and `checks` to the row. It returns false when some shear has nothing
+    /// Adds the forces to the row, and the limits to the worst. It returns false when some shear has nothing
     /// that takes it.
     pub fn compare(
         &self,
@@ -106,20 +62,6 @@ impl Case<'_> {
         groups: &mut Groups<'_>,
     ) -> Result<bool, EngineError> {
         let (holding, held, plate) = (self.holding, self.held, self.plate);
-        let elastic = plate.method == PlateMethod::Elastic;
-        let mut checks = Checks {
-            action: self.action,
-            list: vec![],
-        };
-        if let Some(strength) = plate.strength.filter(|_| elastic) {
-            let of = [held.state.peak_pressure, strength];
-            checks.add(most, "pressure", None, "stress", of);
-        }
-        if let (Some((side, moment)), Some(stress)) = (self.bent, plate.stress()) {
-            let of = [moment, plastic_moment(plate.thickness(), stress)?];
-            checks.add(most, "plate", Some(side), "moment_per_length", of);
-        }
-
         let mut tensions = held.state.anchors.clone();
         let mut forces = Vec::with_capacity(tensions.len());
         let mut pried: Option<(usize, [f64; 2])> = None;
@@ -139,7 +81,7 @@ impl Case<'_> {
             forces.push(own);
         }
         if let Some((i, of)) = pried {
-            checks.add(most, "prying", Some(i), "force", of);
+            most.compare(self.action, "prying", Some(i), (of[0], of[1], "N"));
         }
         row["anchor_forces"] = json!(forces);
 
@@ -150,18 +92,18 @@ impl Case<'_> {
                 }
                 _ => i,
             });
-            let of = [check.demand, check.strength];
-            let own = checks.add(most, name(check.limit), index, quantity(check.quantity), of);
-            if !check.anchors.is_empty() {
-                own["anchors"] = json!(check.anchors);
-            }
-            if let Some(found) = &check.body {
-                own["body"] = body(found);
-            }
+            let used = check.utilization();
+            let mut own = limit(self.action, name(check.limit), index, used).of(
+                check.demand,
+                check.strength,
+                unit(check.quantity),
+            );
+            own.body = check.body.as_ref().map(body);
+            own.anchors = check.anchors;
+            most.add(used, || own);
         }
 
-        self.send(&mut checks, most, groups)?;
-        row["checks"] = json!(checks.list);
+        self.send(most, groups)?;
         if plate.takes_shear() {
             row["base_shear"] = json!({"friction": held.friction,
                 "friction_strength": held.friction_strength, "lugs": held.lugs});
@@ -249,18 +191,13 @@ impl Case<'_> {
     }
 
     /// Sends to the groups of welds the force of each lug and of the washer with most shear.
-    fn send(
-        &self,
-        checks: &mut Checks<'_>,
-        most: &mut Worst,
-        groups: &mut Groups<'_>,
-    ) -> Result<(), EngineError> {
+    fn send(&self, most: &mut Worst, groups: &mut Groups<'_>) -> Result<(), EngineError> {
         let (holding, held) = (self.holding, self.held);
         for (lug, force) in holding.lugs.iter().zip(&held.lugs) {
             if let Some(id) = lug.group {
                 let load = lug.plate.action(*force);
                 let found = groups.send(id, &self.plate.id, self.action, &load)?;
-                checks.sent(most, found);
+                most.merge(found);
             }
         }
         let mut washers: Vec<(&str, [f64; 2])> = Vec::new();
@@ -278,7 +215,7 @@ impl Case<'_> {
         for (id, shear) in washers {
             let load = Action::in_plane(shear, [0.0; 2]);
             let found = groups.send(id, &self.plate.id, self.action, &load)?;
-            checks.sent(most, found);
+            most.merge(found);
         }
         Ok(())
     }

@@ -30,6 +30,8 @@ const WELD_PIECES: usize = 20;
 #[serde(deny_unknown_fields, default)]
 #[derive(Default)]
 pub(crate) struct Options {
+    /// Whether every action lists all the limits, and not only the one that governs.
+    pub all_limits: bool,
     pub groups: Vec<Object<Group>>,
     pub base_plates: Vec<Object<BasePlate>>,
     pub tees: Vec<Object<Tee>>,
@@ -541,7 +543,13 @@ impl Options {
                 "gusset" | "splice" | "shear plate" | "double angle" => 2 * (1 + widest / 4),
                 _ => piece.sends().saturating_mul(1 + widest / 4),
             };
-            (1 + piece.width() / 4 + sent).saturating_mul(piece.actions().len())
+            // A list of limits has a few for each connector, side, or section.
+            let listed = if self.all_limits {
+                2 + 2 * (piece.width() + if sent > 0 { widest } else { 0 })
+            } else {
+                0
+            };
+            (1 + piece.width() / 4 + sent + listed).saturating_mul(piece.actions().len())
         });
         rows.fold(0, usize::saturating_add)
     }

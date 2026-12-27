@@ -16,6 +16,7 @@
     {
       "method": "connections",
       "options": {
+        "all_limits": true,
         "groups": [
           {
             "id": "washer weld",

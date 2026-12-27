@@ -13,6 +13,7 @@ fn fixture() -> Value {
 fn document(options: &Value) -> Value {
     let mut input = fixture();
     input["analyses"][0]["options"] = options.clone();
+    input["analyses"][0]["options"]["all_limits"] = json!(true);
     input
 }
 
@@ -36,9 +37,9 @@ fn near(actual: &Value, expected: f64, tolerance: f64) {
 }
 
 fn check<'a>(action: &'a Value, limit: &str) -> &'a Value {
-    let mut all = action["checks"].as_array().unwrap().iter();
+    let mut all = action["limits"].as_array().unwrap().iter();
     let found = all.find(|c| c["limit"] == limit);
-    found.unwrap_or_else(|| panic!("{limit} is missing: {}", action["checks"]))
+    found.unwrap_or_else(|| panic!("{limit} is missing: {}", action["limits"]))
 }
 
 /// Four anchors at 0.15 m from the center, 0.2 m deep, near the right side of the concrete.
@@ -125,7 +126,7 @@ fn uplift_with_shear_toward_an_edge() {
     let both = check(action, "anchor_interaction");
     near(&both["utilization"], sum / 1.2, 1e-9);
     // What governs is the worst of the list.
-    let all = action["checks"].as_array().unwrap().iter();
+    let all = action["limits"].as_array().unwrap().iter();
     let most = all.fold(0.0, |m: f64, c| m.max(c["utilization"].as_f64().unwrap()));
     near(&action["governing"]["utilization"], most, 1e-12);
 
@@ -195,11 +196,15 @@ fn shear_by_friction_and_by_a_lug() {
         1e-9,
     );
     // Two lines 40 mm apart: a couple of 120 kN, and half of the shear.
-    let weld = check(action, "weld");
-    assert_eq!(weld["piece"], "W");
+    let sent = &found["groups"][0]["actions"][0];
+    check(sent, "weld");
     let force = math::hypot(60e3 * 0.08 / 0.04, 30e3) / 0.2;
-    near(&weld["utilization"], force / (0.01 * 200e6), 1e-9);
-    assert_eq!(found["groups"][0]["actions"][0]["piece"], "S");
+    near(
+        &sent["governing"]["utilization"],
+        force / (0.01 * 200e6),
+        1e-9,
+    );
+    assert_eq!(sent["piece"], "S");
     // Along its face, the lug takes nothing.
     let mut own = shoe([0.0, 100e3, -100e3]);
     own["lugs"] = json!([{"direction": [1, 0], "width": 0.2, "thickness": 0.04, "top": 0.03,
@@ -275,9 +280,10 @@ fn every_limit_in_other_units() {
     let input = fixture();
     let si = outcome(&input, Status::Ok)["connections"].take();
     let mut names = std::collections::BTreeSet::new();
-    for plate in si["base_plates"].as_array().unwrap() {
-        for action in plate["actions"].as_array().unwrap() {
-            for own in action["checks"].as_array().unwrap() {
+    let pieces = ["base_plates", "groups"].map(|list| si[list].as_array().unwrap());
+    for piece in pieces.into_iter().flatten() {
+        for action in piece["actions"].as_array().unwrap() {
+            for own in action["limits"].as_array().unwrap() {
                 names.insert(own["limit"].as_str().unwrap().to_owned());
             }
         }
@@ -312,9 +318,9 @@ fn every_limit_in_other_units() {
     let found = structure.run(input["analyses"][0].clone()).unwrap();
     let own = &found.connections.base_plates[0].actions[1];
     let bare = &si["base_plates"][0]["actions"][1];
-    assert_eq!(own.checks.len(), bare["checks"].as_array().unwrap().len());
-    for (a, b) in own.checks.iter().zip(bare["checks"].as_array().unwrap()) {
-        let scale = if b["quantity"] == "ratio" { 1.0 } else { 1e-3 };
+    assert_eq!(own.limits.len(), bare["limits"].as_array().unwrap().len());
+    for (a, b) in own.limits.iter().zip(bare["limits"].as_array().unwrap()) {
+        let scale = if b["unit"] == "1" { 1.0 } else { 1e-3 };
         near(
             &json!(a.demand),
             b["demand"].as_f64().unwrap() * scale,
