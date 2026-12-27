@@ -51,6 +51,7 @@
 //! ```
 #![deny(missing_docs)]
 
+pub mod condensed;
 mod divided;
 mod elastic_ends;
 mod factory;
@@ -287,6 +288,10 @@ impl Element for EulerFrame2D {
         vector(committed, 0, "Historia")?;
         recover::output(self, &geometry::Geometry::new(ctx)?, u_e, loads, stations)
     }
+}
+/// Entries of the vectors of a member of two nodes, with those that its parts share.
+fn size(element: &dyn Element) -> usize {
+    2 * (element.dofs_per_node().len() + element.shared_unknowns())
 }
 fn invalid(message: &str) -> EngineError {
     EngineError::new("ENG-E-0010", message)

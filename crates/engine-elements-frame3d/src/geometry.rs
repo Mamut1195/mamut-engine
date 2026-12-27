@@ -1,5 +1,5 @@
 //! Explicit right-handed triad; T global→local, Kglobal=Tᵀ Klocal T.
-use crate::{finite, invalid, vector, Matrix};
+use crate::{finite, invalid, vector};
 use engine_contracts::ElementCtx;
 use engine_core::math;
 use engine_core::{Dim, EResult, EngineError, Real};
@@ -73,8 +73,12 @@ impl Geometry {
             axes: [x, y, z],
         })
     }
-    fn transform(&self) -> Matrix {
-        let mut t = [[0.0; 12]; 12];
+    /// Of the nodes; what follows them has no direction.
+    fn transform<const N: usize>(&self) -> [[Real; N]; N] {
+        let mut t = [[0.0; N]; N];
+        for (i, row) in t.iter_mut().enumerate().skip(12) {
+            row[i] = 1.0;
+        }
         for start in [0, 3, 6, 9] {
             for (i, axis) in self.axes.iter().enumerate() {
                 t[start + i][start..start + 3].copy_from_slice(axis);
@@ -104,20 +108,20 @@ impl Geometry {
         }
         Ok(out)
     }
-    pub fn local_vector(&self, u: &[Real]) -> EResult<[Real; 12]> {
-        vector(u, 12, "u_e (m/rad)")?;
+    pub fn local_vector<const N: usize>(&self, u: &[Real]) -> EResult<[Real; N]> {
+        vector(u, N, "u_e (m/rad)")?;
         multiply(&self.transform(), u)
     }
-    pub fn global_vector(&self, f: &[Real; 12]) -> EResult<[Real; 12]> {
+    pub fn global_vector<const N: usize>(&self, f: &[Real; N]) -> EResult<[Real; N]> {
         crate::release::force(f, &self.transform())
     }
-    pub fn global_matrix(&self, m: &Matrix) -> EResult<DMat> {
+    pub fn global_matrix<const N: usize>(&self, m: &[[Real; N]; N]) -> EResult<DMat> {
         let global = crate::release::project(m, &self.transform())?;
-        DMat::new(12, 12, global.into_iter().flatten().collect())
+        DMat::new(N, N, global.into_iter().flatten().collect())
     }
 }
-pub(crate) fn multiply(m: &Matrix, u: &[Real]) -> EResult<[Real; 12]> {
-    let mut f = [0.0; 12];
+pub(crate) fn multiply<const N: usize>(m: &[[Real; N]; N], u: &[Real]) -> EResult<[Real; N]> {
+    let mut f = [0.0; N];
     for (v, row) in f.iter_mut().zip(m) {
         *v = finite(
             row.iter().zip(u).map(|(k, u)| k * u).sum(),

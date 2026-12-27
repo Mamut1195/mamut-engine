@@ -2,6 +2,7 @@
 use crate::{
     finite,
     geometry::{multiply, Geometry},
+    lateral,
     loads::Loads,
     release,
     stiffness::{self, block},
@@ -41,6 +42,20 @@ impl Reference {
             phi,
             loads: varying,
         })
+    }
+
+    /// Pieces x/L in which N(x) does not change its expression.
+    pub fn pieces(&self) -> Vec<[Real; 2]> {
+        lateral::pieces(&self.loads)
+    }
+
+    /// N at x/L.
+    pub fn axial(&self, l: Real, r: Real) -> EResult<Real> {
+        let mut n = self.n;
+        for load in &self.loads {
+            n += load.before(l, r)?[0];
+        }
+        finite(n, "Axial force (N)")
     }
 
     /// Kg in local axes, with the releases condensed.

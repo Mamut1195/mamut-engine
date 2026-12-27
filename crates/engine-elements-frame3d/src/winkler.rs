@@ -1,5 +1,5 @@
 //! Euler–Bernoulli + consistent Hermite subgrade composition.
-use crate::{finite, geometry, invalid, lateral, EulerFrame3D, Matrix};
+use crate::{finite, geometry, invalid, lateral, lateral::Plain, EulerFrame3D, Matrix};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
     SectionReference,
@@ -84,7 +84,8 @@ impl Element for WinklerFrame3D {
         let mut response = self.beam.respond(ctx, u_e, committed)?;
         let g = geometry::Geometry::new(ctx, self.beam.orientation)?;
         let bed = self.local_matrix(g.length)?;
-        let force = g.global_vector(&geometry::multiply(&bed, &g.local_vector(u_e)?)?)?;
+        let u: [Real; 12] = g.local_vector(u_e)?;
+        let force = g.global_vector(&geometry::multiply(&bed, &u)?)?;
         let global = g.global_matrix(&bed)?;
         let values = response
             .tangent
@@ -141,9 +142,14 @@ impl Element for WinklerFrame3D {
         reference: &SectionReference<'_>,
     ) -> EResult<Option<DMat>> {
         let g = geometry::Geometry::new(ctx, self.beam.orientation)?;
-        lateral::of(&self.beam, self, ctx, &g, reference, |l| {
-            g.global_matrix(&l.stiffness()?).map(Some)
-        })
+        lateral::of(
+            &Plain::new(&self.beam, g.length)?,
+            self,
+            ctx,
+            &g,
+            reference,
+            |l| g.global_matrix(&l.stiffness()?).map(Some),
+        )
     }
     fn lateral_recover(
         &self,
@@ -153,9 +159,14 @@ impl Element for WinklerFrame3D {
         stations: &[Real],
     ) -> EResult<Option<ElementOutput>> {
         let g = geometry::Geometry::new(ctx, self.beam.orientation)?;
-        lateral::of(&self.beam, self, ctx, &g, reference, |l| {
-            l.output(&g.local_vector(u_e)?, stations).map(Some)
-        })
+        lateral::of(
+            &Plain::new(&self.beam, g.length)?,
+            self,
+            ctx,
+            &g,
+            reference,
+            |l| l.output(&g.local_vector(u_e)?, stations).map(Some),
+        )
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         self.beam.load_vector(ctx, load)
@@ -170,7 +181,7 @@ impl Element for WinklerFrame3D {
     ) -> EResult<ElementOutput> {
         let mut out = self.beam.recover(ctx, u, committed, loads, stations)?;
         let g = geometry::Geometry::new(ctx, self.beam.orientation)?;
-        let u = g.local_vector(u)?;
+        let u: [Real; 12] = g.local_vector(u)?;
         let bed = geometry::multiply(&self.local_matrix(g.length)?, &u)?;
         for (f, b) in out.end_forces_local.iter_mut().zip(bed) {
             *f = finite(*f + b, "Winkler end")?;

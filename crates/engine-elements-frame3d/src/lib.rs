@@ -66,6 +66,7 @@ mod producer;
 mod recover;
 mod release;
 mod stiffness;
+mod thin_walled;
 mod winkler;
 
 use engine_contracts::{
@@ -79,6 +80,7 @@ pub use factory::{build_frame, FrameFactory, WinklerFactory};
 pub use plastic::PlasticFrame3D;
 pub use producer::geometric_producer;
 pub use release::MomentReleases;
+pub use thin_walled::{ThinWalledFrame3D, ThinWalls};
 pub use winkler::WinklerFrame3D;
 type Matrix = [[Real; 12]; 12];
 // Hermite pairs: v′=rz and w′=−ry.
@@ -269,7 +271,7 @@ impl Element for EulerFrame3D {
     ) -> EResult<ElementResponse> {
         vector(committed, 0, "Historia")?;
         let g = geometry::Geometry::new(ctx, self.orientation)?;
-        let u = g.local_vector(u_e)?;
+        let u: [Real; 12] = g.local_vector(u_e)?;
         let k = stiffness::condensed(self, &g)?;
         Ok(ElementResponse {
             internal_force: g.global_vector(&geometry::multiply(&k, &u)?)?.to_vec(),
@@ -323,9 +325,14 @@ impl Element for EulerFrame3D {
         reference: &SectionReference<'_>,
     ) -> EResult<Option<DMat>> {
         let g = geometry::Geometry::new(ctx, self.orientation)?;
-        lateral::of(self, self, ctx, &g, reference, |l| {
-            g.global_matrix(&l.stiffness()?).map(Some)
-        })
+        lateral::of(
+            &lateral::Plain::new(self, g.length)?,
+            self,
+            ctx,
+            &g,
+            reference,
+            |l| g.global_matrix(&l.stiffness()?).map(Some),
+        )
     }
     fn lateral_recover(
         &self,
@@ -335,9 +342,14 @@ impl Element for EulerFrame3D {
         stations: &[Real],
     ) -> EResult<Option<ElementOutput>> {
         let g = geometry::Geometry::new(ctx, self.orientation)?;
-        lateral::of(self, self, ctx, &g, reference, |l| {
-            l.output(&g.local_vector(u_e)?, stations).map(Some)
-        })
+        lateral::of(
+            &lateral::Plain::new(self, g.length)?,
+            self,
+            ctx,
+            &g,
+            reference,
+            |l| l.output(&g.local_vector(u_e)?, stations).map(Some),
+        )
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
         let g = geometry::Geometry::new(ctx, self.orientation)?;

@@ -9,11 +9,17 @@ use engine_elements_frame::span::LocalLoad;
 pub(crate) struct Loads {
     pub uniform: [Real; 6],
     pub others: Vec<LocalLoad>,
+    /// Forces that `others` has beside the axis, as if on it, and their arms.
+    pub beside: Vec<(LocalLoad, [Real; 3])>,
 }
 impl Loads {
     pub fn new(g: &Geometry, loads: &[MemberLoad]) -> EResult<Self> {
         let mut out = Self::default();
         for load in loads {
+            if let MemberLoad::Eccentric { arm, load } = load {
+                out.add_beside(g, load, *arm)?;
+                continue;
+            }
             match LocalLoad::new(load, |v| g.local_triplet(v))? {
                 Some(other) => out.others.push(other),
                 None => {
@@ -24,6 +30,23 @@ impl Loads {
             }
         }
         Ok(out)
+    }
+    fn add_beside(&mut self, g: &Geometry, load: &MemberLoad, arm: [Real; 3]) -> EResult<()> {
+        let arm = g.local_triplet(arm)?;
+        let on_axis = match LocalLoad::new(load, |v| g.local_triplet(v))? {
+            Some(other) => other,
+            None => {
+                let [x, y, z, mx, my, mz] = components(g, load)?;
+                LocalLoad::Linear {
+                    range: [0.0, 1.0],
+                    q: [[x, y, z]; 2],
+                    m: [[mx, my, mz]; 2],
+                }
+            }
+        };
+        self.others.push(on_axis.beside(arm));
+        self.beside.push((on_axis, arm));
+        Ok(())
     }
     /// Equivalent nodal forces of all the loads, before releases.
     /// `rigidity` is `[EA, EIy, EIz]`.

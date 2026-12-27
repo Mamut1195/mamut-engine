@@ -1,5 +1,6 @@
 //! Rotational springs between the nodes and the ends of a two-node frame member.
-use crate::{finite, invalid, vector};
+use crate::condensed::{projected, Condensed};
+use crate::{finite, invalid, size, vector};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
     SectionReference,
@@ -35,36 +36,6 @@ impl Spring {
     fn along(&self, values: impl Fn(usize) -> Real) -> Real {
         let axis = self.axis.iter().enumerate();
         axis.map(|(k, a)| a * values(self.start + k)).sum()
-    }
-}
-
-/// What the slips take out of an element at rest.
-struct Condensed {
-    /// `PᵀK`, one row per spring.
-    coupling: Vec<Vec<Real>>,
-    /// Lower Cholesky factor of `PᵀKP + k`.
-    factor: Vec<Vec<Real>>,
-}
-
-impl Condensed {
-    /// `L⁻¹ b`.
-    fn forward(&self, b: &[Real]) -> Vec<Real> {
-        let mut y: Vec<Real> = Vec::with_capacity(b.len());
-        for (row, value) in self.factor.iter().zip(b) {
-            let known: Real = row.iter().zip(&y).map(|(l, y)| l * y).sum();
-            y.push((value - known) / row[y.len()]);
-        }
-        y
-    }
-
-    /// Slips that balance some moments on the springs.
-    fn slips(&self, moments: &[Real]) -> Vec<Real> {
-        let mut s = self.forward(moments);
-        for i in (0..s.len()).rev() {
-            let known: Real = (i + 1..s.len()).map(|j| self.factor[j][i] * s[j]).sum();
-            s[i] = (s[i] - known) / self.factor[i][i];
-        }
-        s
     }
 }
 
@@ -125,32 +96,18 @@ impl ElasticEnds {
             .iter()
             .map(|s| (0..n).map(|c| s.along(|r| k.values()[n * r + c])).collect())
             .collect();
-        let mut factor: Vec<Vec<Real>> = Vec::with_capacity(self.springs.len());
-        for (i, own) in self.springs.iter().enumerate() {
-            let mut row = Vec::with_capacity(i + 1);
-            for (j, other) in self.springs[..=i].iter().enumerate() {
-                let mut value = other.along(|c| coupling[i][c]);
-                if i == j {
-                    value += own.stiffness;
-                }
-                let known: Real = match factor.get(j) {
-                    Some(done) => row.iter().zip(done).map(|(a, b): (&Real, _)| a * b).sum(),
-                    None => row.iter().map(|a| a * a).sum(),
-                };
-                let rest = finite(value - known, "Stiffness of the ends")?;
-                row.push(match factor.get(j) {
-                    Some(done) => rest / done[j],
-                    None if rest > 0.0 => math::sqrt(rest),
-                    None => return Err(invalid("The ends of a member have no stiffness.")),
-                });
+        let own = |coupling: &[Vec<Real>], i: usize, j: usize| {
+            let mut value = self.springs[j].along(|c| coupling[i][c]);
+            if i == j {
+                value += self.springs[i].stiffness;
             }
-            factor.push(row);
-        }
-        Ok(Condensed { coupling, factor })
+            value
+        };
+        Condensed::new(coupling, own, "The ends of a member have no stiffness.")
     }
 
     fn at_rest(&self, ctx: &ElementCtx<'_>) -> EResult<(DMat, Condensed)> {
-        let size = 2 * self.inner.dofs_per_node().len();
+        let size = size(self.inner.as_ref());
         let k = self.inner.respond(ctx, &vec![0.0; size], &[])?.tangent;
         let condensed = self.condensed(&k)?;
         Ok((k, condensed))
@@ -180,12 +137,8 @@ impl ElasticEnds {
         u: &[Real],
         loads: &[MemberLoad],
     ) -> EResult<Vec<Real>> {
-        vector(u, 2 * self.inner.dofs_per_node().len(), "u_e (m/rad)")?;
-        let mut moments: Vec<Real> = condensed
-            .coupling
-            .iter()
-            .map(|row| row.iter().zip(u).map(|(k, u)| k * u).sum())
-            .collect();
+        vector(u, size(self.inner.as_ref()), "u_e (m/rad)")?;
+        let mut moments = condensed.forces(u);
         for load in loads {
             let own = self.moments(&self.inner.load_vector(ctx, load)?);
             for (moment, own) in moments.iter_mut().zip(own) {
@@ -203,7 +156,7 @@ impl ElasticEnds {
         stations: &[Real],
         added: &mut ElementOutput,
     ) -> EResult<()> {
-        let still = vec![0.0; 2 * self.inner.dofs_per_node().len()];
+        let still = vec![0.0; size(self.inner.as_ref())];
         let turned = self.turned(&still, &condensed.slips(moments))?;
         let more = self.inner.recover(ctx, &turned, &[], &[], stations)?;
         for (value, more) in added.end_forces_local.iter_mut().zip(more.end_forces_local) {
@@ -237,33 +190,11 @@ impl ElasticEnds {
         for j in 0..n {
             let mut unit = vec![0.0; n];
             unit[j] = 1.0;
-            let moments: Vec<_> = condensed.coupling.iter().map(|row| row[j]).collect();
-            columns.push(self.turned(&unit, &condensed.slips(&moments))?);
+            let slips = condensed.slips(&condensed.column(j));
+            columns.push(self.turned(&unit, &slips)?);
         }
-        let times: Vec<Vec<Real>> = columns
-            .iter()
-            .map(|t| {
-                let rows = m.values().chunks_exact(n);
-                rows.map(|row| row.iter().zip(t).map(|(a, b)| a * b).sum())
-                    .collect()
-            })
-            .collect();
-        symmetric(n, |i, j| {
-            columns[i].iter().zip(&times[j]).map(|(a, b)| a * b).sum()
-        })
+        projected(m, &columns)
     }
-}
-
-fn symmetric(n: usize, value: impl Fn(usize, usize) -> Real) -> EResult<DMat> {
-    let mut out = vec![0.0; n * n];
-    for i in 0..n {
-        for j in 0..=i {
-            let v = finite(value(i, j), "Matrix with elastic ends")?;
-            out[n * i + j] = v;
-            out[n * j + i] = v;
-        }
-    }
-    DMat::new(n, n, out)
 }
 
 impl Element for ElasticEnds {
@@ -279,6 +210,9 @@ impl Element for ElasticEnds {
     fn dofs_per_node(&self) -> &'static [Dof] {
         self.inner.dofs_per_node()
     }
+    fn shared_unknowns(&self) -> usize {
+        self.inner.shared_unknowns()
+    }
     fn span(&self, ctx: &ElementCtx<'_>) -> EResult<Vec<[Real; 3]>> {
         self.inner.span(ctx)
     }
@@ -288,23 +222,13 @@ impl Element for ElasticEnds {
         u_e: &[Real],
         committed: &[Real],
     ) -> EResult<ElementResponse> {
-        vector(u_e, 2 * self.inner.dofs_per_node().len(), "u_e (m/rad)")?;
+        vector(u_e, size(self.inner.as_ref()), "u_e (m/rad)")?;
         if !committed.is_empty() {
             return Err(invalid("Elastic ends have no history."));
         }
         let (k, condensed) = self.at_rest(ctx)?;
         let n = k.rows();
-        // K − WᵀW, with W = L⁻¹ PᵀK.
-        let w: Vec<Vec<Real>> = (0..n)
-            .map(|j| {
-                let column: Vec<_> = condensed.coupling.iter().map(|row| row[j]).collect();
-                condensed.forward(&column)
-            })
-            .collect();
-        let tangent = symmetric(n, |i, j| {
-            let taken: Real = w[i].iter().zip(&w[j]).map(|(a, b)| a * b).sum();
-            k.values()[n * i + j] - taken
-        })?;
+        let tangent = condensed.stiffness(&k, n)?;
         let mut internal_force = Vec::with_capacity(n);
         for row in tangent.values().chunks_exact(n) {
             let force = row.iter().zip(u_e).map(|(k, u)| k * u).sum();

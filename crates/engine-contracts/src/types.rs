@@ -137,6 +137,14 @@ pub enum MemberLoad {
         /// `[ry′, rz′]`, rotation per length about local y and z, 1/m.
         curvature: [Real; 2],
     },
+    /// Load of a member whose forces act beside its axis and move with the section, such as
+    /// those on the top flange of a beam. [`Self::beside`] builds it.
+    Eccentric {
+        /// Global vector from the axis to the point where the forces act, m.
+        arm: [Real; 3],
+        /// The load; never another eccentric one.
+        load: Box<Self>,
+    },
     /// Constant force over the area of a surface element.
     Surface {
         /// Global `[px, py, pz]` in N/m².
@@ -181,6 +189,31 @@ impl MemberLoad {
             )),
         }
     }
+    /// The same load with its forces at `arm` from the axis, in global axes, m.
+    /// ENG-E-0010 unless it is uniform, trapezoidal, or concentrated; ENG-E-0008 for a
+    /// nonfinite arm.
+    pub fn beside(self, arm: [Real; 3]) -> EResult<Self> {
+        finite(&arm)?;
+        match self {
+            Self::Uniform { .. } | Self::Trapezoidal { .. } | Self::Point { .. } => {
+                Ok(Self::Eccentric {
+                    arm,
+                    load: Box::new(self),
+                })
+            }
+            _ => Err(EngineError::new(
+                "ENG-E-0010",
+                "Only the forces along a member can act beside its axis.",
+            )),
+        }
+    }
+    /// The load as if on the axis, and the arm from there to its forces.
+    pub fn on_axis(&self) -> (&Self, [Real; 3]) {
+        match self {
+            Self::Eccentric { arm, load } => (load, *arm),
+            _ => (self, [0.0; 3]),
+        }
+    }
     /// Checks that the positions are finite and in the range of each variant.
     /// ENG-E-0008 for nonfinite, ENG-E-0010 for out of range.
     pub fn check_positions(&self) -> EResult<()> {
@@ -195,6 +228,10 @@ impl MemberLoad {
                 0.0 < position && position < 1.0,
                 "Point load: requires 0 < position < 1; at an end use a nodal load.",
             ),
+            Self::Eccentric { arm, ref load } => {
+                finite(&arm)?;
+                return load.check_positions();
+            }
             Self::Uniform { .. }
             | Self::Weight { .. }
             | Self::InitialStrain { .. }
@@ -214,6 +251,10 @@ impl MemberLoad {
     pub fn scaled(&self, factor: Real) -> EResult<Self> {
         let mut out = self.clone();
         let values: Vec<&mut Real> = match &mut out {
+            Self::Eccentric { load, .. } => {
+                **load = load.scaled(factor)?;
+                vec![]
+            }
             Self::Uniform {
                 force_per_length: a,
                 moment_per_length: b,

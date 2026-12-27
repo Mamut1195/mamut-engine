@@ -1,5 +1,5 @@
 //! Rigid arms between the nodes and the ends of a two-node frame member.
-use crate::{finite, invalid, vector};
+use crate::{finite, invalid, size, vector};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, HingeState, MassKind,
     MemberLoad, SectionReference, SectionState,
@@ -72,7 +72,7 @@ impl RigidOffsets {
     }
 
     fn at_ends(&self, u: &[Real]) -> EResult<Vec<Real>> {
-        vector(u, 2 * self.inner.dofs_per_node().len(), "u_e (m/rad)")?;
+        vector(u, size(self.inner.as_ref()), "u_e (m/rad)")?;
         let mut out = u.to_vec();
         for (r, c, v) in self.couplings() {
             out[r] = finite(out[r] + v * u[c], "End displacement")?;
@@ -151,6 +151,9 @@ impl Element for RigidOffsets {
     }
     fn initial_state(&self) -> Vec<Real> {
         self.inner.initial_state()
+    }
+    fn shared_unknowns(&self) -> usize {
+        self.inner.shared_unknowns()
     }
     fn span(&self, ctx: &ElementCtx<'_>) -> EResult<Vec<[Real; 3]>> {
         self.ends(ctx)
@@ -260,7 +263,7 @@ impl Element for RigidOffsets {
                     if n == 6 {
                         value += along * (axis[i] * axis[j]);
                     }
-                    let cell = &mut values[2 * n * (start + i) + start + j];
+                    let cell = &mut values[m.cols() * (start + i) + start + j];
                     *cell = finite(*cell + value, "Kg of the rigid arm")?;
                 }
             }
@@ -322,7 +325,7 @@ impl Element for RigidOffsets {
             let start = end * n + 3;
             for i in 0..3 {
                 for j in 0..3 {
-                    let cell = &mut values[2 * n * (start + i) + start + j];
+                    let cell = &mut values[m.cols() * (start + i) + start + j];
                     let value = (across[i] * d[j] + d[i] * across[j]) / 2.0;
                     *cell = finite(*cell + value, "Kg of the rigid arm")?;
                 }

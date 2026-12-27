@@ -1,5 +1,6 @@
 //! A frame member divided into equal parts by interior nodes, seen from outside as one.
-use crate::{invalid, vector};
+use crate::condensed::{projected, Condensed};
+use crate::{finite, invalid, vector};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, MassKind, MemberLoad,
     SectionReference,
@@ -17,6 +18,8 @@ pub const MEMBER_PARTS: [usize; 4] = [1, 2, 4, 8];
 /// force acting on it: the error of Kg falls 16 times when the member is halved. The
 /// nodes are both ends and then the joints from i to j. Loads, stations, and end actions
 /// are those of the whole member, so nothing outside needs to know the parts.
+/// What the parts share besides the nodes ([`Element::shared_unknowns`]) is one between
+/// neighbors, free at both ends, and condensed with the elastic stiffness.
 /// Derivation in provenance/ENG-ELM-011.md.
 pub struct DividedMember {
     whole: Box<dyn Element>,
@@ -32,10 +35,14 @@ impl DividedMember {
         let fits = |e: &dyn Element| {
             e.n_nodes() == 2 && e.state_len() == 0 && e.dofs_per_node() == whole.dofs_per_node()
         };
+        let shared = parts.first().map_or(0, |p| p.shared_unknowns());
         if parts.len() < 2
             || !MEMBER_PARTS.contains(&parts.len())
             || !fits(whole.as_ref())
-            || !parts.iter().all(|p| fits(p.as_ref()))
+            || whole.shared_unknowns() != 0
+            || !parts
+                .iter()
+                .all(|p| fits(p.as_ref()) && p.shared_unknowns() == shared)
         {
             return Err(invalid(
                 "Divided member: requires 2, 4, or 8 frame parts without history.",
@@ -76,9 +83,12 @@ impl DividedMember {
     /// Entries of a part in the vectors of the member.
     fn entries(&self, part: usize) -> Vec<usize> {
         let n = self.dofs_per_node().len();
-        self.ends(part)
-            .into_iter()
+        let nodes = self.ends(part).into_iter();
+        let shared = self.parts[part].shared_unknowns();
+        let first = self.size() + part * shared;
+        nodes
             .flat_map(|node| node * n..(node + 1) * n)
+            .chain(first..first + 2 * shared)
             .collect()
     }
 
@@ -107,13 +117,13 @@ impl DividedMember {
         Ok(())
     }
 
-    /// Adds up one matrix per part; None if a part has none.
-    fn matrix(
+    /// Adds up one matrix per part, with what they share; None if a part has none.
+    fn sum(
         &self,
         ctx: &ElementCtx<'_>,
         mut of: impl FnMut(usize, &dyn Element, &ElementCtx<'_>, &[usize]) -> EResult<Option<DMat>>,
     ) -> EResult<Option<DMat>> {
-        let size = self.size();
+        let size = self.size() + self.shared();
         let mut sum = vec![0.0; size * size];
         let mut complete = true;
         self.each(ctx, |index, part, ctx, entries| {
@@ -131,8 +141,119 @@ impl DividedMember {
         complete.then(|| DMat::new(size, size, sum)).transpose()
     }
 
+    /// Entries of the vectors of the member.
     fn size(&self) -> usize {
         self.n_nodes() * self.dofs_per_node().len()
+    }
+
+    /// Unknowns that the parts share.
+    fn shared(&self) -> usize {
+        (self.parts.len() + 1) * self.parts[0].shared_unknowns()
+    }
+
+    /// Stiffness with what the parts share, and its condensation; None if they share nothing.
+    fn at_rest(&self, ctx: &ElementCtx<'_>) -> EResult<Rest> {
+        if self.shared() == 0 {
+            return Ok(None);
+        }
+        let k = self.sum(ctx, |_, part, ctx, entries| {
+            let still = vec![0.0; entries.len()];
+            Ok(Some(part.respond(ctx, &still, &[])?.tangent))
+        })?;
+        let k = k.ok_or_else(|| invalid("Divided member: no stiffness."))?;
+        let n = self.size();
+        let row = |r: usize| &k.values()[k.cols() * r..k.cols() * (r + 1)];
+        let coupling = (n..k.rows()).map(|r| row(r)[..n].to_vec()).collect();
+        let own = |_: &[Vec<Real>], i: usize, j: usize| row(n + i)[n + j];
+        let loose = "Divided member: what its parts share has no stiffness.";
+        let condensed = Condensed::new(coupling, own, loose)?;
+        Ok(Some((k, condensed)))
+    }
+
+    /// Displacements with what the parts share under some loads.
+    fn complete(
+        &self,
+        ctx: &ElementCtx<'_>,
+        rest: &Rest,
+        u: &[Real],
+        loads: &[MemberLoad],
+    ) -> EResult<Vec<Real>> {
+        let mut all = u.to_vec();
+        if let Some((_, condensed)) = rest {
+            let mut forces = condensed.forces(u);
+            for load in loads {
+                let own = self.nodal(ctx, load)?;
+                for (force, own) in forces.iter_mut().zip(&own[self.size()..]) {
+                    *force -= own;
+                }
+            }
+            all.extend(condensed.slips(&forces).iter().map(|v| -v));
+            vector(&all, all.len(), "Displacements between parts")?;
+        }
+        Ok(all)
+    }
+
+    /// One matrix per part, for the entries of the member alone.
+    fn matrix(
+        &self,
+        ctx: &ElementCtx<'_>,
+        rest: &Rest,
+        of: impl FnMut(usize, &dyn Element, &ElementCtx<'_>, &[usize]) -> EResult<Option<DMat>>,
+    ) -> EResult<Option<DMat>> {
+        self.condense(rest, self.sum(ctx, of)?)
+    }
+
+    /// Takes out of a matrix what the parts share.
+    fn condense(&self, rest: &Rest, sum: Option<DMat>) -> EResult<Option<DMat>> {
+        let Some(sum) = sum else {
+            return Ok(None);
+        };
+        let Some((_, condensed)) = rest else {
+            return Ok(Some(sum));
+        };
+        let columns: Vec<_> = (0..self.size())
+            .map(|j| {
+                let mut column = vec![0.0; self.size()];
+                column[j] = 1.0;
+                let shared = condensed.slips(&condensed.column(j));
+                column.extend(shared.iter().map(|v| -v));
+                column
+            })
+            .collect();
+        projected(&sum, &columns).map(Some)
+    }
+
+    /// Adds what some forces of Kg on what the parts share do to them.
+    fn settle(
+        &self,
+        ctx: &ElementCtx<'_>,
+        rest: &Rest,
+        (kg, u): (Option<DMat>, &[Real]),
+        stations: &[Real],
+        added: &mut ElementOutput,
+    ) -> EResult<()> {
+        let (Some(kg), Some((_, condensed))) = (kg, rest) else {
+            return Ok(());
+        };
+        let rows = kg.values().chunks_exact(kg.cols()).skip(self.size());
+        let forces: Vec<Real> = rows
+            .map(|row| row.iter().zip(u).map(|(k, u)| k * u).sum())
+            .collect();
+        let mut turned = vec![0.0; self.size()];
+        turned.extend(condensed.slips(&forces).iter().map(|v| -v));
+        let (more, _) = self.join(ctx, stations, |_, part, ctx, entries, stations| {
+            let found = part.recover(ctx, &pick(&turned, entries), &[], &[], stations)?;
+            Ok((found, vec![(); stations.len()]))
+        })?;
+        for (value, more) in added.end_forces_local.iter_mut().zip(more.end_forces_local) {
+            *value = finite(*value + more, "End action of Kg")?;
+        }
+        for (station, more) in added.stations.iter_mut().zip(more.stations) {
+            for (value, more) in station.forces_local.iter_mut().zip(more.forces_local) {
+                *value = finite(*value + more, "Station of Kg")?;
+            }
+        }
+        Ok(())
     }
 
     /// Part of the span loads that acts inside a part, with its own positions.
@@ -176,6 +297,11 @@ impl DividedMember {
                             force,
                             moment,
                         });
+                    }
+                }
+                MemberLoad::Eccentric { arm, ref load } => {
+                    for load in self.loads_on(part, std::slice::from_ref(load))? {
+                        out.push(load.beside(arm)?);
                     }
                 }
                 // The same intensity, or a load that the part itself rejects.
@@ -232,6 +358,101 @@ impl DividedMember {
             });
         }
         Ok(out)
+    }
+
+    /// Loads of the nodes, and of what the parts share, equivalent to a span load.
+    fn nodal(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
+        let mut out = vec![0.0; self.size() + self.shared()];
+        self.each(ctx, |index, part, ctx, entries| {
+            for load in self.loads_on(index, std::slice::from_ref(load))? {
+                for (&i, value) in entries.iter().zip(part.load_vector(ctx, &load)?) {
+                    out[i] += value;
+                }
+            }
+            Ok(())
+        })?;
+        let (load, arm) = load.on_axis();
+        if let MemberLoad::Point {
+            position,
+            force,
+            mut moment,
+        } = *load
+        {
+            if arm != [0.0; 3] {
+                for (i, m) in moment.iter_mut().enumerate() {
+                    let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+                    *m += arm[j] * force[k] - arm[k] * force[j];
+                }
+            }
+            if let Some(joint) = self.joints().iter().position(|&joint| joint == position) {
+                let dofs = self.dofs_per_node();
+                for (value, dof) in out[(joint + 2) * dofs.len()..].iter_mut().zip(dofs) {
+                    let i = dof.index();
+                    *value += if i < 3 { force[i] } else { moment[i - 3] };
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Displacements of a reference, with what the parts share.
+    fn under(
+        &self,
+        ctx: &ElementCtx<'_>,
+        rest: &Rest,
+        reference: &SectionReference<'_>,
+    ) -> EResult<Vec<Real>> {
+        let loads = [reference.loads, reference.inside].concat();
+        self.complete(ctx, rest, reference.displacements, &loads)
+    }
+
+    /// Adds the turn of the arms of the forces at the joints, which no part has:
+    /// `(a·F) I − ½(a Fᵀ + F aᵀ)` on the rotations of the joint.
+    fn at_joints(&self, m: DMat, loads: &[MemberLoad]) -> EResult<DMat> {
+        let n = self.dofs_per_node().len();
+        let mut values = m.values().to_vec();
+        for (load, arm) in loads.iter().map(MemberLoad::on_axis) {
+            let MemberLoad::Point {
+                position, force, ..
+            } = load
+            else {
+                continue;
+            };
+            let joint = self.joints().iter().position(|joint| joint == position);
+            let (Some(joint), true, 6) = (joint, arm != [0.0; 3], n) else {
+                continue;
+            };
+            let first = (joint + 2) * n + 3;
+            let height: Real = arm.iter().zip(force).map(|(a, f)| a * f).sum();
+            for i in 0..3 {
+                for j in 0..3 {
+                    let turned = (arm[i] * force[j] + force[i] * arm[j]) / 2.0;
+                    let own = if i == j { height } else { 0.0 };
+                    values[m.cols() * (first + i) + first + j] += own - turned;
+                }
+            }
+        }
+        DMat::new(m.rows(), m.cols(), values)
+    }
+
+    /// Lateral Kg of each part, for [`Self::sum`].
+    fn each_lateral<'r>(
+        &'r self,
+        span: [Real; 3],
+        u: &'r [Real],
+        reference: &'r SectionReference<'_>,
+    ) -> impl FnMut(usize, &dyn Element, &ElementCtx<'_>, &[usize]) -> EResult<Option<DMat>> + 'r
+    {
+        move |index, part, ctx, entries| {
+            let loads = self.loads_on(index, reference.loads)?;
+            let inside = self.inside_on(index, span, reference.inside)?;
+            let own = SectionReference {
+                displacements: &pick(u, entries),
+                loads: &loads,
+                inside: &inside,
+            };
+            part.lateral_stiffness(ctx, &own)
+        }
     }
 
     /// Part of each station; the one before a joint owns it, as a load at the joint acts
@@ -293,6 +514,9 @@ impl DividedMember {
     }
 }
 
+/// Stiffness of a member with what its parts share, and its condensation, if they share any.
+type Rest = Option<(DMat, Condensed)>;
+
 fn pick(u: &[Real], entries: &[usize]) -> Vec<Real> {
     entries.iter().map(|&i| u[i]).collect()
 }
@@ -327,8 +551,21 @@ impl Element for DividedMember {
         committed: &[Real],
     ) -> EResult<ElementResponse> {
         vector(u_e, self.size(), "u_e (m/rad)")?;
+        if let Some((k, condensed)) = self.at_rest(ctx)? {
+            vector(committed, 0, "History")?;
+            let tangent = condensed.stiffness(&k, self.size())?;
+            let rows = tangent.values().chunks_exact(self.size());
+            let force = |row: &[Real]| row.iter().zip(u_e).map(|(k, u)| k * u).sum();
+            let internal_force: Vec<Real> = rows.map(force).collect();
+            vector(&internal_force, self.size(), "Internal force")?;
+            return Ok(ElementResponse {
+                internal_force,
+                tangent,
+                trial_state: vec![],
+            });
+        }
         let mut internal_force = vec![0.0; self.size()];
-        let tangent = self.matrix(ctx, |_, part, ctx, entries| {
+        let tangent = self.sum(ctx, |_, part, ctx, entries| {
             let response = part.respond(ctx, &pick(u_e, entries), committed)?;
             for (&i, value) in entries.iter().zip(response.internal_force) {
                 internal_force[i] += value;
@@ -342,7 +579,8 @@ impl Element for DividedMember {
         })
     }
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
-        self.matrix(ctx, |_, part, ctx, _| part.mass(ctx, kind))
+        let rest = self.at_rest(ctx)?;
+        self.matrix(ctx, &rest, |_, part, ctx, _| part.mass(ctx, kind))
     }
     fn self_weight(&self, acceleration: [Real; 3]) -> EResult<MemberLoad> {
         self.whole.self_weight(acceleration)
@@ -363,9 +601,11 @@ impl Element for DividedMember {
         loads: &[MemberLoad],
     ) -> EResult<Option<DMat>> {
         vector(u_e, self.size(), "u_e (m/rad)")?;
-        self.matrix(ctx, |index, part, ctx, entries| {
+        let rest = self.at_rest(ctx)?;
+        let u = self.complete(ctx, &rest, u_e, loads)?;
+        self.matrix(ctx, &rest, |index, part, ctx, entries| {
             let loads = self.loads_on(index, loads)?;
-            part.loaded_geometric_stiffness(ctx, &pick(u_e, entries), committed, &loads)
+            part.loaded_geometric_stiffness(ctx, &pick(&u, entries), committed, &loads)
         })
     }
     fn geometric_recover(
@@ -378,7 +618,11 @@ impl Element for DividedMember {
     ) -> EResult<Option<GeometricOutput>> {
         vector(u_e, self.size(), "u_e (m/rad)")?;
         vector(reference, self.size(), "Reference u_e (m/rad)")?;
-        let (added, inclined_axial) =
+        let rest = self.at_rest(ctx)?;
+        let reference = &self.complete(ctx, &rest, reference, loads)?;
+        // As the condensed matrix, without what the loads do to the shared unknowns.
+        let u_e = &self.complete(ctx, &rest, u_e, &[])?;
+        let (mut added, inclined_axial) =
             self.join(ctx, stations, |index, part, ctx, entries, stations| {
                 let loads = self.loads_on(index, loads)?;
                 let reference = pick(reference, entries);
@@ -388,6 +632,13 @@ impl Element for DividedMember {
                     .ok_or_else(|| crate::unsupported("A part does not recover its Kg."))?;
                 Ok((found.added, found.inclined_axial))
             })?;
+        if rest.is_some() {
+            let kg = self.sum(ctx, |index, part, ctx, entries| {
+                let loads = self.loads_on(index, loads)?;
+                part.loaded_geometric_stiffness(ctx, &pick(reference, entries), committed, &loads)
+            })?;
+            self.settle(ctx, &rest, (kg, u_e), stations, &mut added)?;
+        }
         Ok(Some(GeometricOutput {
             added,
             inclined_axial,
@@ -398,18 +649,11 @@ impl Element for DividedMember {
         ctx: &ElementCtx<'_>,
         reference: &SectionReference<'_>,
     ) -> EResult<Option<DMat>> {
-        let first = self.whole_span(ctx)?;
-        self.matrix(ctx, |index, part, ctx, entries| {
-            let u = pick(reference.displacements, entries);
-            let loads = self.loads_on(index, reference.loads)?;
-            let inside = self.inside_on(index, first, reference.inside)?;
-            let own = SectionReference {
-                displacements: &u,
-                loads: &loads,
-                inside: &inside,
-            };
-            part.lateral_stiffness(ctx, &own)
-        })
+        let rest = self.at_rest(ctx)?;
+        let u = self.under(ctx, &rest, reference)?;
+        let sum = self.sum(ctx, self.each_lateral(self.whole_span(ctx)?, &u, reference))?;
+        let sum = sum.map(|m| self.at_joints(m, reference.loads));
+        self.condense(&rest, sum.transpose()?)
     }
     fn lateral_recover(
         &self,
@@ -419,25 +663,31 @@ impl Element for DividedMember {
         stations: &[Real],
     ) -> EResult<Option<ElementOutput>> {
         vector(u_e, self.size(), "u_e (m/rad)")?;
+        let rest = self.at_rest(ctx)?;
         let first = self.whole_span(ctx)?;
+        let own_u = self.under(ctx, &rest, reference)?;
+        let u_e = &self.complete(ctx, &rest, u_e, &[])?;
         let mut complete = true;
-        let (found, _) = self.join(ctx, stations, |index, part, ctx, entries, stations| {
-            let u = pick(reference.displacements, entries);
+        let (mut found, _) = self.join(ctx, stations, |index, part, ctx, entries, stations| {
             let loads = self.loads_on(index, reference.loads)?;
             let inside = self.inside_on(index, first, reference.inside)?;
             let own = SectionReference {
-                displacements: &u,
+                displacements: &pick(&own_u, entries),
                 loads: &loads,
                 inside: &inside,
             };
             let found = part.lateral_recover(ctx, &own, &pick(u_e, entries), stations)?;
             complete &= found.is_some();
             let none = ElementOutput {
-                end_forces_local: vec![0.0; entries.len()],
+                end_forces_local: vec![0.0; 2 * self.dofs_per_node().len()],
                 stations: vec![],
             };
             Ok((found.unwrap_or(none), vec![(); stations.len()]))
         })?;
+        if rest.is_some() && complete {
+            let kg = self.sum(ctx, self.each_lateral(first, &own_u, reference))?;
+            self.settle(ctx, &rest, (kg, u_e), stations, &mut found)?;
+        }
         Ok(complete.then_some(found))
     }
     fn load_vector(&self, ctx: &ElementCtx<'_>, load: &MemberLoad) -> EResult<Vec<Real>> {
@@ -450,26 +700,12 @@ impl Element for DividedMember {
             },
             load,
         )?;
-        let mut out = vec![0.0; self.size()];
-        self.each(ctx, |index, part, ctx, entries| {
-            for load in self.loads_on(index, std::slice::from_ref(load))? {
-                for (&i, value) in entries.iter().zip(part.load_vector(ctx, &load)?) {
-                    out[i] += value;
-                }
-            }
-            Ok(())
-        })?;
-        if let MemberLoad::Point {
-            position,
-            force,
-            moment,
-        } = *load
-        {
-            if let Some(joint) = self.joints().iter().position(|&joint| joint == position) {
-                let dofs = self.dofs_per_node();
-                for (value, dof) in out[(joint + 2) * dofs.len()..].iter_mut().zip(dofs) {
-                    let i = dof.index();
-                    *value += if i < 3 { force[i] } else { moment[i - 3] };
+        let mut out = self.nodal(ctx, load)?;
+        if let Some((_, condensed)) = self.at_rest(ctx)? {
+            let slips = condensed.slips(&out.split_off(self.size()));
+            for (row, slip) in condensed.coupling.iter().zip(slips) {
+                for (out, k) in out.iter_mut().zip(row) {
+                    *out = finite(*out - k * slip, "Load of the nodes")?;
                 }
             }
         }
@@ -484,6 +720,7 @@ impl Element for DividedMember {
         stations: &[Real],
     ) -> EResult<ElementOutput> {
         vector(u_e, self.size(), "u_e (m/rad)")?;
+        let u_e = &self.complete(ctx, &self.at_rest(ctx)?, u_e, loads)?;
         let (output, _) = self.join(ctx, stations, |index, part, ctx, entries, stations| {
             let loads = self.loads_on(index, loads)?;
             let output = part.recover(ctx, &pick(u_e, entries), committed, &loads, stations)?;

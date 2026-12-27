@@ -56,7 +56,11 @@ impl MomentReleases {
         Ok(h)
     }
 }
-fn torsion_equilibrium(beam: &EulerFrame3D, length: Real, f: &[Real; 12]) -> EResult<()> {
+pub(crate) fn torsion_equilibrium(
+    beam: &EulerFrame3D,
+    length: Real,
+    f: &[Real; 12],
+) -> EResult<()> {
     let net = finite(f[3] + f[9], "Net torque")?.abs();
     // The scale is used only with torsion released at both ends; its guard
     // must not reject finite loads on elements without that double release.
@@ -151,24 +155,27 @@ pub(crate) fn displacements(
     }
     Ok(d)
 }
-pub(crate) fn force(f: &[Real; 12], h: &Matrix) -> EResult<[Real; 12]> {
-    let mut out = [0.0; 12];
+pub(crate) fn force<const N: usize>(f: &[Real; N], h: &[[Real; N]; N]) -> EResult<[Real; N]> {
+    let mut out = [0.0; N];
     for (i, v) in out.iter_mut().enumerate() {
-        *v = finite((0..12).map(|r| h[r][i] * f[r]).sum(), "Transformed load")?;
+        *v = finite((0..N).map(|r| h[r][i] * f[r]).sum(), "Transformed load")?;
     }
     Ok(out)
 }
-pub(crate) fn project(m: &Matrix, h: &Matrix) -> EResult<Matrix> {
-    let mut mh = [[0.0; 12]; 12];
+pub(crate) fn project<const N: usize>(
+    m: &[[Real; N]; N],
+    h: &[[Real; N]; N],
+) -> EResult<[[Real; N]; N]> {
+    let mut mh = [[0.0; N]; N];
     for (r, row) in mh.iter_mut().enumerate() {
         for (j, v) in row.iter_mut().enumerate() {
-            *v = finite((0..12).map(|a| m[r][a] * h[a][j]).sum(), "M H")?;
+            *v = finite((0..N).map(|a| m[r][a] * h[a][j]).sum(), "M H")?;
         }
     }
-    let mut out = [[0.0; 12]; 12];
-    for i in 0..12 {
+    let mut out = [[0.0; N]; N];
+    for i in 0..N {
         for j in 0..=i {
-            let v = finite((0..12).map(|a| h[a][i] * mh[a][j]).sum(), "Hᵀ M H")?;
+            let v = finite((0..N).map(|a| h[a][i] * mh[a][j]).sum(), "Hᵀ M H")?;
             out[i][j] = v;
             out[j][i] = v;
         }

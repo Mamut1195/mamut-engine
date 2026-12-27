@@ -1220,8 +1220,9 @@ pub(crate) fn turning_stations(
     // The deflection that the axial force acts on changes its expression at the joints.
     let mut breaks = element.joints();
     for load in loads {
-        match *load {
+        match *load.on_axis().0 {
             MemberLoad::Uniform { .. }
+            | MemberLoad::Eccentric { .. }
             | MemberLoad::Weight { .. }
             | MemberLoad::InitialStrain { .. }
             | MemberLoad::Surface { .. }

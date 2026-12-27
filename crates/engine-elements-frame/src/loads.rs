@@ -67,6 +67,7 @@ fn plane(g: &Geometry, load: &MemberLoad) -> EResult<Option<LocalLoad>> {
         }
         MemberLoad::InitialStrain { curvature, .. } => curvature[0] != 0.0,
         // Rejected by LocalLoad::new.
+        MemberLoad::Eccentric { .. } => return Err(beside_axis()),
         MemberLoad::Weight { .. }
         | MemberLoad::Surface { .. }
         | MemberLoad::Pressure { .. }
@@ -84,6 +85,9 @@ fn plane(g: &Geometry, load: &MemberLoad) -> EResult<Option<LocalLoad>> {
             v[2],
         ])
     })
+}
+fn beside_axis() -> engine_core::EngineError {
+    unsupported("D2 beam: its loads act on its axis.")
 }
 fn out_of_plane() -> engine_core::EngineError {
     unsupported("D2 beam: out-of-plane loads are not supported.")

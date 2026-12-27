@@ -7,6 +7,21 @@ use engine_core::EResult;
 use engine_linalg::DMat;
 
 pub(crate) fn matrix(beam: &EulerFrame3D, g: &Geometry, kind: MassKind) -> EResult<Option<DMat>> {
+    let Some(m) = local(beam, g, kind)? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        g.global_matrix(&release::project(
+            &m,
+            &beam
+                .releases
+                .transform(g.length, beam.shear_ratios(g.length)?)?,
+        )?)?,
+    ))
+}
+
+/// In local axes and before the releases.
+pub(crate) fn local(beam: &EulerFrame3D, g: &Geometry, kind: MassKind) -> EResult<Option<Matrix>> {
     if beam.density == 0.0 {
         return Ok(None);
     }
@@ -59,12 +74,5 @@ pub(crate) fn matrix(beam: &EulerFrame3D, g: &Geometry, kind: MassKind) -> EResu
             }
         }
     }
-    Ok(Some(
-        g.global_matrix(&release::project(
-            &m,
-            &beam
-                .releases
-                .transform(g.length, beam.shear_ratios(g.length)?)?,
-        )?)?,
-    ))
+    Ok(Some(m))
 }

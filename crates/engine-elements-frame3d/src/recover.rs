@@ -16,7 +16,7 @@ pub(crate) fn output(
     member_loads: &[MemberLoad],
     stations: &[Real],
 ) -> EResult<ElementOutput> {
-    let u = g.local_vector(u)?;
+    let u: [Real; 12] = g.local_vector(u)?;
     let loads = Loads::new(g, member_loads)?;
     let f = release::load(
         beam,

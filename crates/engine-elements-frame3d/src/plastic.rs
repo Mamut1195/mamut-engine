@@ -388,6 +388,13 @@ impl PlasticFrame3D {
                 "Nonlinear spatial bar: temperature is not supported.",
             ));
         }
+        let beside = |load: &MemberLoad| matches!(load, MemberLoad::Eccentric { .. });
+        if loads.iter().any(beside) {
+            return Err(EngineError::new(
+                "ENG-E-0013",
+                "Nonlinear spatial bar: its loads act on its axis.",
+            ));
+        }
         if loads.is_empty() {
             return Ok(Span {
                 ends: [0.0; 12],

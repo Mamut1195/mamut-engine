@@ -11,12 +11,14 @@ use engine_core::{EResult, Real};
 /// Nonuniform load resolved in local axes; positions are x/L.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LocalLoad {
-    /// Force that varies linearly between two sections.
+    /// Force and moment that vary linearly between two sections.
     Linear {
         /// Start and end x/L.
         range: [Real; 2],
         /// Intensity at each of them, N/m.
         q: [[Real; 3]; 2],
+        /// Moment per length at each of them, N·m/m.
+        m: [[Real; 3]; 2],
     },
     /// Concentrated force (N) and moment (N·m).
     Point {
@@ -42,6 +44,7 @@ impl LocalLoad {
         Self::Linear {
             range: [0.0, 1.0],
             q: [[qx, 0.0, 0.0]; 2],
+            m: [[0.0; 3]; 2],
         }
     }
 
@@ -58,6 +61,11 @@ impl LocalLoad {
             MemberLoad::Weight { .. } => {
                 return Err(crate::unsupported(
                     "A beam takes its weight as a uniform load.",
+                ))
+            }
+            MemberLoad::Eccentric { .. } => {
+                return Err(crate::unsupported(
+                    "This member takes its loads only on its axis.",
                 ))
             }
             MemberLoad::Surface { .. }
@@ -77,6 +85,7 @@ impl LocalLoad {
                     to_local(force_per_length_start)?,
                     to_local(force_per_length_end)?,
                 ],
+                m: [[0.0; 3]; 2],
             },
             MemberLoad::Point {
                 position,
@@ -94,6 +103,62 @@ impl LocalLoad {
                 Self::Strain { axial, curvature }
             }
         }))
+    }
+
+    /// The same load with its forces at `arm` from the axis: they add their moment to it.
+    pub fn beside(self, arm: [Real; 3]) -> Self {
+        let moved = |m: [Real; 3], f: [Real; 3]| {
+            [0, 1, 2].map(|i| {
+                let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+                m[i] + (arm[j] * f[k] - arm[k] * f[j])
+            })
+        };
+        match self {
+            Self::Linear { range, q, m } => Self::Linear {
+                range,
+                q,
+                m: [moved(m[0], q[0]), moved(m[1], q[1])],
+            },
+            Self::Point {
+                position,
+                force,
+                moment,
+            } => Self::Point {
+                position,
+                force,
+                moment: moved(moment, force),
+            },
+            Self::Strain { .. } => self,
+        }
+    }
+
+    /// Sections x/L before `end`, each with its share of the force and of the moment, that
+    /// integrate the load with any shape up to degree 6. None for a strain.
+    pub fn shares(&self, l: Real, end: Real) -> Vec<(Real, [Real; 3], [Real; 3])> {
+        match *self {
+            Self::Point {
+                position,
+                force,
+                moment,
+            } if end > position => vec![(position, force, moment)],
+            Self::Linear {
+                range: [a, b],
+                q,
+                m,
+            } if end > a => {
+                let last = end.min(b);
+                let share = |(t, w): (Real, Real)| {
+                    let r = a + (last - a) * t;
+                    let (s, dx) = ((r - a) / (b - a), (last - a) * l * w);
+                    let at = |v: [[Real; 3]; 2]| {
+                        [0, 1, 2].map(|i| (v[0][i] * (1.0 - s) + v[1][i] * s) * dx)
+                    };
+                    (r, at(q), at(m))
+                };
+                gauss4().map(share).to_vec()
+            }
+            _ => vec![],
+        }
     }
 
     /// Sections x/L where the resultants of the load change their expression.
@@ -119,8 +184,12 @@ impl LocalLoad {
             Self::Linear {
                 range: [a, b],
                 q: [qa, qb],
+                m: [ma, mb],
             } => {
                 // Three Gauss points integrate degree 5: cubic shapes by a linear load.
+                let at = |v: [Real; 3], w: [Real; 3], t: Real, dx: Real| {
+                    std::array::from_fn(|i| (v[i] * (1.0 - t) + w[i] * t) * dx)
+                };
                 let d = math::sqrt(0.6);
                 for (t, weight) in [
                     (0.5 * (1.0 - d), 5.0 / 18.0),
@@ -128,8 +197,8 @@ impl LocalLoad {
                     (0.5 * (1.0 + d), 5.0 / 18.0),
                 ] {
                     let dx = (b - a) * l * weight;
-                    let force = std::array::from_fn(|i| (qa[i] * (1.0 - t) + qb[i] * t) * dx);
-                    add_point(&mut out, l, a * (1.0 - t) + b * t, phi, force, [0.0; 3]);
+                    let (force, moment) = (at(qa, qb, t, dx), at(ma, mb, t, dx));
+                    add_point(&mut out, l, a * (1.0 - t) + b * t, phi, force, moment);
                 }
             }
             Self::Strain { axial, curvature } => {
@@ -165,6 +234,7 @@ impl LocalLoad {
             Self::Linear {
                 range: [a, b],
                 q: [qa, qb],
+                m: [ma, mb],
             } if station > a => {
                 let end = station.min(b);
                 let t = (end - a) / (b - a);
@@ -177,7 +247,11 @@ impl LocalLoad {
                     force[i] = (qa[i] + q) * (d / 2.0);
                     first[i] = force[i] * arm + (2.0 * qa[i] + q) * (d / 6.0) * d;
                 }
-                (force, first, [0.0; 3])
+                let moment = [0, 1, 2].map(|i| {
+                    let m = ma[i] * (1.0 - t) + mb[i] * t;
+                    (ma[i] + m) * (d / 2.0)
+                });
+                (force, first, moment)
             }
             _ => return Ok([0.0; 6]),
         };
@@ -286,7 +360,7 @@ pub fn shear_ratio(ei: Real, shear_rigidity: Option<Real>, l: Real) -> EResult<R
 }
 
 /// Exact static deflection for unit `[v_i, θ_i, v_j, θ_j]`; Hermite when Φ = 0.
-fn deflection(l: Real, r: Real, phi: Real) -> [Real; 4] {
+pub fn deflection(l: Real, r: Real, phi: Real) -> [Real; 4] {
     let (t, s) = (1.0 - r, 1.0 + phi);
     [
         t * (t * (1.0 + 2.0 * r) + phi) / s,

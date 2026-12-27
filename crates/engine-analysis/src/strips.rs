@@ -401,8 +401,13 @@ impl Plane {
         let mut total = [0.0; 6];
         let span = minus(b, a);
         let length = math::sqrt(dot(&span, &span));
+        let (load, beside) = load.on_axis();
+        // The plane cuts the axis, and the forces push where they act.
         let at = |s: Real| std::array::from_fn(|i| a[i] + s * span[i]);
-        let arm = |s: Real| minus(at(s), self.point);
+        let arm = |s: Real| {
+            let place = minus(at(s), self.point);
+            [0, 1, 2].map(|i| place[i] + beside[i])
+        };
         let (start, end) = (self.beyond(a), self.beyond(b));
         // x/L of the part beyond.
         let [from, to] = match (start >= 0.0, end >= 0.0) {

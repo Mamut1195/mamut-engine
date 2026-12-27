@@ -134,6 +134,13 @@ pub trait Element: Send + Sync {
     fn joints(&self) -> Vec<Real> {
         Vec::new()
     }
+    /// Unknowns at each end, besides those of its node, that the parts of a divided member
+    /// share with their neighbors, such as the rate of twist. In every vector they go after
+    /// all the nodes, first those of i and then those of j. An element that has them is only a
+    /// part: the divided member condenses them. None by default.
+    fn shared_unknowns(&self) -> usize {
+        0
+    }
     /// Evaluates TOTAL u_e and COMMITTED state; returns force, tangent, and trial.
     fn respond(
         &self,
