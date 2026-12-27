@@ -61,7 +61,9 @@ fn a_path_that_the_engine_lost_or_gained_is_found() {
         closed(json!([{"id": "a", "uses": ["method:modal", "input:model.members"]}]));
     declaration["features"] = json!([
         {"id": "a", "uses": ["method:modal", "method:Modal", "input:model.member",
-            "input:model.members.element=I", "results:steel_profiles.no_such_field", "law:steel"]},
+            "input:model.members.element=I", "results:steel_profiles.no_such_field", "law:steel",
+            "method:connections.base_plates.method=elastic", "method:buckling.linear.mode_count",
+            "method:retainingWalls.base_plates", "method:modal=x"]},
         {"id": "b", "own": ["b.ts"], "missing": ["results:no_such_block", "method:pushover"]}
     ]);
     use UsageProblem::{AlreadyAvailable, UnknownPath};
@@ -73,9 +75,16 @@ fn a_path_that_the_engine_lost_or_gained_is_found() {
             (UnknownPath, "a", "input:model.members.element=I"),
             (UnknownPath, "a", "results:steel_profiles.no_such_field"),
             (UnknownPath, "a", "law:steel"),
+            (UnknownPath, "a", "method:retainingWalls.base_plates"),
+            (UnknownPath, "a", "method:modal=x"),
             (AlreadyAvailable, "b", "method:pushover"),
         ]
     );
+    // `sections` of one method is not that of another.
+    let vague = json!({"schema": "engine-usage/1", "app": "a", "features": [
+        {"id": "a", "uses": ["input:analyses.options.sections"]}]});
+    let error = check_usage(&vague.to_string(), &[]).unwrap_err();
+    assert!(error.to_string().contains("which method"), "{error}");
 }
 
 #[test]

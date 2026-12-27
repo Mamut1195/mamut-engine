@@ -97,7 +97,8 @@ pub struct UsageReport {
 
 /// Compares an engine-usage/1 declaration with this engine.
 ///
-/// A path is `method:`, `element:`, or `law:` and a name of [`crate::capabilities`], or `input:` or
+/// A path is `method:`, `element:`, or `law:` and a name of [`crate::capabilities`], which in a
+/// method can go on with the fields of its options, such as `method:pushover.angle`, or `input:` or
 /// `results:` and the names of the fields from the root of that contract, joined by dots, such as
 /// `input:model.members.load_point`. Arrays have no name of their own, `*` is any key of a map,
 /// and `=value` at the end asks for one of the values of a field.
@@ -288,12 +289,31 @@ impl Engine {
     }
 
     fn has(&self, path: &str) -> Result<bool, ApiError> {
-        let (root, rest) = match path.split_once(':') {
-            Some(("method" | "element" | "law", _)) => {
-                return Ok(self.areas.iter().any(|area| area == path))
+        let (root, start, rest) = match path.split_once(':') {
+            Some(("element" | "law", _)) => return Ok(self.areas.iter().any(|area| area == path)),
+            Some(("method", _)) => {
+                // The names of some methods have dots.
+                let Some(area) = self.areas.iter().find(|area| within(path, area)) else {
+                    return Ok(false);
+                };
+                let Some(rest) = path[area.len()..].strip_prefix('.') else {
+                    return Ok(path == area);
+                };
+                let analyses = step(&self.input, &[&self.input], "analyses");
+                let own = alternatives(&self.input, &analyses)
+                    .into_iter()
+                    .filter(|a| a["properties"]["method"]["const"] == area["method:".len()..])
+                    .collect::<Vec<_>>();
+                (&self.input, step(&self.input, &own, "options"), rest)
             }
-            Some(("input", rest)) => (&self.input, rest),
-            Some(("results", rest)) => (&self.results, rest),
+            // Any method would answer for the others.
+            Some(("input", rest)) if within(rest, "analyses.options") => {
+                return Err(ApiError::InvalidInput(format!(
+                    "{DECLARATION}: {path:?} does not say of which method: write method:NAME and the field."
+                )))
+            }
+            Some(("input", rest)) => (&self.input, vec![&self.input], rest),
+            Some(("results", rest)) => (&self.results, vec![&self.results], rest),
             _ => {
                 return Err(ApiError::InvalidInput(format!(
                     "{DECLARATION}: {path:?} must start with method:, element:, law:, input:, or results:."
@@ -304,7 +324,7 @@ impl Engine {
             Some((fields, value)) => (fields, Some(value)),
             None => (rest, None),
         };
-        let mut found = vec![root];
+        let mut found = start;
         for name in fields.split('.') {
             found = step(root, &found, name);
         }

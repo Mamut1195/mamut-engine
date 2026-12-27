@@ -23,7 +23,8 @@ usa su registro de métodos, elementos y leyes, y los esquemas `engine-input/1` 
 
 ## Qué es una ruta
 
-- `method:`, `element:` o `law:`, y un nombre de `capabilities/1`.
+- `method:`, `element:` o `law:`, y un nombre de `capabilities/1`. Un método puede seguir con los campos de
+  sus opciones: `method:connections.base_plates.anchorage`.
 - `input:` o `results:`, y los nombres de los campos desde la raíz del contrato, unidos por puntos:
   `input:model.members.load_point`. Las listas no llevan nombre, `*` es cualquier clave de un mapa y
   `=valor`, al final, pide uno de los valores de un campo.
