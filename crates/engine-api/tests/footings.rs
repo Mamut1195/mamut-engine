@@ -323,6 +323,84 @@ fn a_strip_has_no_ends() {
     near(&bending[0]["moment"], moment, 1e-9);
 }
 
+/// A strip settles as the whole footing that it is a slice of, also beside another one.
+#[test]
+fn a_strip_settles_with_its_whole_length() {
+    let run = |slice: bool| {
+        let (length, share) = if slice { (1.0, 1.0) } else { (12.0, 12.0) };
+        let mut wall = json!({"id": "W", "node": 1, "size": [1.4, length], "thickness": 0.4,
+            "weight": 14e3 * share, "overburden": 18e3, "along": [0, 1, 0]});
+        if slice {
+            wall["strip"] = json!(true);
+            wall["strip_length"] = json!(12);
+        }
+        let options = json!({"columns": [{"node": 1, "at": [0, 0]}, {"node": 2, "at": [0, 5]}],
+            "cases": [{"id": "D", "forces": [{"node": 1, "force": [0, 0, -180e3 * share]},
+                {"node": 2, "force": [0, 0, -500e3]}]}],
+            "footings": [wall, {"id": "P", "node": 2, "size": [2, 2], "thickness": 0.5,
+                "overburden": 18e3}],
+            "settlement": {"service": ["D"], "layers": [{"thickness": 6, "modulus": 20e6,
+                "poisson": 0.3, "unit_weight": 18e3}]}});
+        found(&document(&options))["footings"].clone()
+    };
+    let (slice, whole) = (run(true), run(false));
+    for path in [
+        "/0/settlement/total",
+        "/1/settlement/total",
+        "/0/distortion/slope",
+    ] {
+        let expected = whole.pointer(path).unwrap().as_f64().unwrap();
+        assert!(expected > 0.0);
+        near(slice.pointer(path).unwrap(), expected, 1e-12);
+    }
+}
+
+/// Groups of piles take the same forces: those given, as loads of the method `piles`, and those
+/// that swing, as every combination of their signs.
+#[test]
+fn groups_of_piles_take_given_forces() {
+    let pile = |id: &str, x: f64, y: f64| json!({"id": id, "head": "h", "at": [x, y, -0.6]});
+    let group = json!({"id": "G", "columns": [{"id": "C", "at": [0, 0, 0]}],
+        "heads": [{"id": "h", "axial": 200e6, "lateral": [{"displacement": 10e6}],
+            "tension": "same", "resisted": {"compression": 800e3, "tension": 300e3}}],
+        "piles": [pile("1", 1.0, 0.8), pile("2", -1.0, 0.8), pile("3", -1.0, -0.8),
+            pile("4", 1.0, -0.8)]});
+    let run = |cases: Vec<Value>| {
+        let names: Vec<Value> = cases.iter().map(|c| c["id"].clone()).collect();
+        let options = json!({"columns": [{"node": 7, "at": [3, 2]}], "cases": cases,
+            "piles": {"groups": [group], "group_supports": [{"group": "G",
+                "columns": [{"node": 7}], "loads": names}]}});
+        found(&document(&options))["pile_groups"][0].clone()
+    };
+    let (center, swing) = (
+        [12e3, -5e3, -900e3, 8e3, 20e3],
+        [40e3, 30e3, 90e3, 25e3, 60e3],
+    );
+    let forces = |v: [f64; 5]| json!({"node": 7, "force": &v[..3], "moment": &v[3..]});
+    let still = run(vec![json!({"id": "D", "forces": [forces(center)]})]);
+    let mut alone = document(&json!({"groups": [group], "group_loads": [{"group": "G",
+        "loads": [{"id": "D", "forces": [{"column": "C",
+            "force": [12e3, -5e3, -900e3], "moment": [8e3, 20e3, 0]}]}]}]}));
+    alone["analyses"][0]["method"] = json!("piles");
+    assert_eq!(still, found(&alone)["pile_groups"][0]);
+
+    let mut one = forces(center);
+    one["force_swing"] = json!(&swing[..3]);
+    one["moment_swing"] = json!(&swing[3..]);
+    let swung = run(vec![json!({"id": "E", "forces": [one]})]);
+    let corners = (0..32u32).map(|signs| {
+        let side = |i: usize| if signs >> i & 1 == 1 { 1.0 } else { -1.0 };
+        let values = std::array::from_fn(|i| center[i] + side(i) * swing[i]);
+        json!({"id": signs.to_string(), "forces": [forces(values)]})
+    });
+    let each = run(corners.collect());
+    for i in 0..4 {
+        let path = format!("/piles/{i}/compression/utilization");
+        let worst = each.pointer(&path).unwrap().as_f64().unwrap();
+        near(swung.pointer(&path).unwrap(), worst, 1e-12);
+    }
+}
+
 #[test]
 fn wrong_forces_and_strips_say_what_to_change() {
     let input: Value = serde_json::from_str(FIXTURE).unwrap();
@@ -333,8 +411,9 @@ fn wrong_forces_and_strips_say_what_to_change() {
         options.pointer_mut(block).unwrap()[field] = value;
         options
     };
-    let mut hidden = base.clone();
-    hidden["piles"] = json!({});
+    let mut bare = base.clone();
+    bare["footings"] = json!([]);
+    bare.as_object_mut().unwrap().remove("concrete_design");
     for (options, text) in [
         (
             change("/cases/0/forces/2/node", json!(9)),
@@ -354,7 +433,8 @@ fn wrong_forces_and_strips_say_what_to_change() {
             change("/cases/1/forces/2/moment", json!([5e3, 0])),
             "moment along its wall",
         ),
-        (hidden, "method piles"),
+        (bare, "at least one of `footings`, or `piles`"),
+        (change("/footings/0/strip_length", json!(9)), "of a `strip`"),
     ] {
         let (status, document) = outcome(&document(&options));
         let found = document["diagnostics"].to_string();

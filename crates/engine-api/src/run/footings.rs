@@ -42,6 +42,8 @@ pub(crate) fn execute(
         "concrete_footings",
         "concrete_sections",
         "concrete_straps",
+        "piles",
+        "pile_groups",
     ] {
         if let Some(part) = found.get_mut(name) {
             document[name] = part.take();

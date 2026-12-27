@@ -103,6 +103,9 @@ pub(crate) struct Footing {
     /// Slice of the footing of a long wall, across it: nothing happens at its ends.
     #[serde(default)]
     pub strip: bool,
+    /// Of the whole footing that a `strip` is a slice of, for its settlement, m.
+    #[serde(default, deserialize_with = "optional")]
+    pub strip_length: Option<f64>,
     /// Asks for each case apart, not only for the worst.
     #[serde(default)]
     pub results_by_case: bool,
@@ -592,7 +595,8 @@ impl Footing {
     /// Sides along global X and Y, for the settlement; `None` if they are not parallel to them.
     pub fn sides(&self) -> EResult<Option<[f64; 2]>> {
         let [along, ..] = self.axes()?;
-        let [a, b] = self.size;
+        let [a, slice] = self.size;
+        let b = self.strip_length.unwrap_or(slice);
         Ok(if along[1].abs() <= STRAIGHT {
             Some([a, b])
         } else if along[0].abs() <= STRAIGHT {
@@ -681,6 +685,13 @@ impl Footing {
             return Err(invalid(
                 "a `strip` is a slice of a longer footing: its second `offset` must be 0.",
             ));
+        }
+        if let Some(length) = self.strip_length {
+            if !self.strip || !length.is_finite() || length < self.size[1] {
+                return Err(invalid(
+                    "`strip_length` is that of the whole footing of a `strip`: at least its slice.",
+                ));
+            }
         }
         named(known, &self.strength).map_err(missing)?;
         let Some(soil) = self.soil(options)? else {
@@ -879,9 +890,9 @@ impl Options {
             if footing.overburden.is_none() {
                 return Err(place(invalid("it needs `overburden`.")));
             }
-            if footing.strip {
+            if footing.strip && footing.strip_length.is_none() {
                 return Err(place(invalid(
-                    "a `strip` has no length, and its settlement depends on it: give the whole footing, without `strip`.",
+                    "a `strip` has no length, and its settlement depends on it: give `strip_length`.",
                 )));
             }
             if footing.sides().map_err(&place)?.is_none() {

@@ -1804,7 +1804,8 @@ class InputFoundation_footing(InputFoundation_footingRequired, total=False):
     the contact with the ground, and what tips the footing about each edge. strip says that it is
     a slice, across, of the long footing of a wall: size has the width along along and the length
     of the slice, and the node gives the forces of the wall on it. Its ends are no edges, and the
-    ground works as under an endless footing."""
+    ground works as under an endless footing. strip_length is that of the whole footing, with the
+    slice at its middle, and only its settlement takes it."""
     more_nodes: list[InputId]
     along: list[float]
     offset: list[float]  # m
@@ -1816,6 +1817,7 @@ class InputFoundation_footing(InputFoundation_footingRequired, total=False):
     soil: str
     strength: list[str]
     strip: bool
+    strip_length: float  # m
     results_by_case: bool
 
 class InputFoundation_slidingRequired(TypedDict):
@@ -2056,14 +2058,15 @@ class InputFootings_design(TypedDict, total=False):
 class InputFootings_optionsRequired(TypedDict):
     columns: list[InputLoaded_column]
     cases: list[InputFooting_load_case]
-    footings: list[InputFoundation_footing]
 
 class InputFootings_options(InputFootings_optionsRequired, total=False):
     """Experimental. Footings with the forces of their columns given, compared with their ground and
     their concrete as foundations and concrete_design do beside an analysis: the fields are the
     same, and so are footings, concrete_footings, and concrete_straps of the results. columns
     places the nodes that the footings name, and strength, service, weight_factors, and the rest
-    name cases. The structural model, cases, and combinations must be empty."""
+    name cases. The structural model, cases, and combinations must be empty. It needs footings or
+    piles, whose group_supports name the nodes of the columns."""
+    footings: list[InputFoundation_footing]
     straps: list[InputFoundation_strap]
     soils: list[InputFoundation_soil]
     weight_factors: list[InputFoundation_weight_factor]
@@ -2071,6 +2074,7 @@ class InputFootings_options(InputFootings_optionsRequired, total=False):
     settlement: InputFoundation_settlement
     base_springs: list[InputFoundation_base_springs]
     pullouts: list[InputFoundation_pullout]
+    piles: InputFoundation_piles
     concrete_design: InputFootings_design
 
 class InputStrap_column(TypedDict, total=False):

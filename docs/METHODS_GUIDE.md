@@ -1544,10 +1544,14 @@ worst case of each check:
 - `strip = true` in a footing says that it is a slice, across, of the long footing of a wall. `size` has
   its width, along `along`, and the length of the slice, and the node, the forces of the wall on it. Its
   ends are not edges to tip about, and the capacity of the ground is that of an endless footing. It
-  cannot take a moment along the wall, punching, a settlement, springs, or a pull-out, which depend on
+  cannot take a moment along the wall, punching, springs, or a pull-out, which depend on
   the whole length; the lever of a push along the wall down to the base goes to its ends, and is not
   counted. In
   `concrete_design` its `size` is the thickness of the wall and the length of the slice.
+  For a wall that bends in its plane, give the whole footing, without `strip`: `size` is then its width
+  and its length, also in `concrete_design`.
+- `strip_length = 12.0` is the length of that whole footing, m, with the slice at its middle. Only
+  `settlement` needs it: the footing settles with all its length, and the others count it.
 - Footings do not change the stiffness of the supports. For that, use springs.
 - `more_nodes = [2]` puts more columns on the same footing. `[[foundations.straps]]`, with an `id` and
   two `footings`, joins them with a rigid beam that centers the ground under each one, as for a column at
@@ -1624,7 +1628,7 @@ Derivation and limits: [ENG-GEO-010](../provenance/ENG-GEO-010.md),
 ### Footings with given forces
 
 The method `footings` does the same checks without a structure. The model, `cases`, and `combinations`
-are empty, and `options` has the forces; the rest of its fields are those of `foundations`, except
+are empty, and `options` has the forces; the rest of its fields are those of `foundations`, also
 `piles`, with `concrete_design` for the concrete:
 
 ```toml
@@ -1668,8 +1672,11 @@ are empty, and `options` has the forces; the rest of its fields are those of `fo
   happen at once, such as those of each mode or instant, give each one as a case without swings.
 - When some state of a case has no equilibrium, `unstable` names it. The footing fails there, and its other
   values are not the worst ones of that case: the search stops at the failure.
-- The results are in `footings`, `concrete_footings`, and `concrete_straps`, the same as beside an
-  analysis, to the last digit.
+- `piles` puts groups of piles under the columns, with `group_supports`, as under a structure: footings
+  and pile caps go in one document. A case with a swing is a spectrum for them, with the same conditions:
+  one column in the group, and heads whose stiffnesses are numbers.
+- The results are in `footings`, `concrete_footings`, `concrete_straps`, `piles`, and `pile_groups`, the
+  same as beside an analysis, to the last digit.
 
 [Example](../crates/engine-api/fixtures/input/valid/footings.json). Derivation and limits:
 [ENG-GEO-020](../provenance/ENG-GEO-020.md) and [ENG-GEO-021](../provenance/ENG-GEO-021.md).

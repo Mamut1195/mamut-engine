@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, límites de las zapatas con fuerzas dadas. Sin PR.
 - Autor: Amp, subagente · 2026-12-27.
 - Rol: implementador.
-- Contrato implementado: extremos escritos en `footings` con varias columnas y con vigas de enlace.
+- Contrato implementado: extremos escritos en `footings` con varias columnas y con vigas de enlace; `piles` en `footings`; `strip_length` en las zapatas.
 - Fuentes permitidas usadas: ninguna nueva. Equilibrio y la búsqueda de [ENG-GEO-015](ENG-GEO-015.md) y [ENG-GEO-019](ENG-GEO-019.md).
 - Derivaciones propias: las de este documento.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -30,3 +30,15 @@
 Se compararon presión, contacto, vuelco, deslizamiento, capacidad, flexión, cortante, punzonamiento, cortes y viga. El peor caso de `unstable` coincidió en todos. La búsqueda tarda hasta 0,45 s por documento en release, con la máquina compartida.
 
 **Límite.** Es una búsqueda local, no una cota, en lo que no es lineal. En un caso sin equilibrio se para en el fallo, así que los demás valores de ese caso no son los peores; `unstable` lo nombra.
+
+## 2. Grupos de pilotes en `footings`
+
+`footings` rechazaba `piles`, aunque `foundations.piles` ya lee las reacciones de un documento. Ahora las lee de las fuerzas dadas, sin otra cuenta. Un caso que oscila entra como los extremos de un espectro, con las condiciones de ENG-GEO-017: una columna por grupo y rigideces en números, donde el peor está en un vértice porque todo es lineal.
+
+Comprobado: el grupo es idéntico, bit a bit, al del método `piles` con esas cargas; con oscilación, la compresión de cada pilote es la peor de los 32 signos, a 1e-12.
+
+## 3. Asiento de una zapata corrida
+
+La franja no tiene longitud, y el asiento depende de ella. `strip_length` da la de la zapata entera, con la franja en el centro. La presión neta es la de la franja, y el rectángulo cargado, el entero. Lo demás no la usa.
+
+Comprobado: una franja de 1 m de una zapata de 12 m, junto a otra aislada, da el asiento de las dos y la distorsión de la zapata entera, a 1e-12.

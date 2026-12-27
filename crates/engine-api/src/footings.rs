@@ -1,4 +1,4 @@
-//! `footings`: footings with the forces of their columns given, and their ground and concrete.
+//! `footings`: footings, and groups of piles, with the forces of their columns given, and their ground and concrete.
 //!
 //! The method needs no structure. Its columns become held nodes of an input of its own, whose
 //! `foundations` and `concrete_design` are the same blocks that go beside an analysis, so both
@@ -88,11 +88,6 @@ impl<'de> Deserialize<'de> for Options {
             serde_json::from_value(take("columns")?).map_err(wrong)?;
         let cases: Vec<Object<Case>> = serde_json::from_value(take("cases")?).map_err(wrong)?;
         let design = rest.remove("concrete_design");
-        if rest.contains_key("piles") {
-            return Err(D::Error::custom(
-                "footings: groups of piles go in the method piles, with their `group_loads`",
-            ));
-        }
         let held = json!(["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]);
         let nodes = columns.iter().map(|Object(c)| {
             json!({"id": c.node, "dim": "D3", "coordinates": [c.at[0], c.at[1], 0.0],

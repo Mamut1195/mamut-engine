@@ -586,6 +586,7 @@ const FOUNDATION_FOOTING: &[Field] = &[
     may("soil", Text),
     may("strength", Texts),
     may("strip", Flag),
+    may("strip_length", Number),
     may("results_by_case", Flag),
 ];
 
@@ -4520,7 +4521,7 @@ const FOOTINGS_OPTIONS_CONCRETE_DESIGN: &[Field] = &[
 pub(super) const FOOTINGS_OPTIONS: &[Field] = &[
     need("columns", Tables(LOADED_COLUMN)),
     need("cases", Tables(FOOTING_LOAD_CASE)),
-    need("footings", Tables(FOUNDATION_FOOTING)),
+    may("footings", Tables(FOUNDATION_FOOTING)),
     may("straps", Tables(FOUNDATIONS_STRAPS)),
     may("soils", Tables(FOUNDATION_SOIL)),
     may("weight_factors", Tables(FOUNDATIONS_WEIGHT_FACTORS)),
@@ -4528,6 +4529,7 @@ pub(super) const FOOTINGS_OPTIONS: &[Field] = &[
     may("settlement", Table(FOUNDATIONS_SETTLEMENT)),
     may("base_springs", Tables(FOUNDATION_BASE_SPRINGS)),
     may("pullouts", Tables(FOUNDATION_PULLOUT)),
+    may("piles", Table(FOUNDATION_PILES)),
     may("concrete_design", Table(FOOTINGS_OPTIONS_CONCRETE_DESIGN)),
 ];
 

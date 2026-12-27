@@ -41,6 +41,7 @@ from .types import (
     InputFootings_design,
     InputFoundation_base_springs,
     InputFoundation_footing,
+    InputFoundation_piles,
     InputFoundation_pullout,
     InputFoundation_resistance_factors,
     InputFoundation_settlement,
@@ -660,7 +661,7 @@ def solids(
 def footings(
         *, columns: list[InputLoaded_column],
         cases: list[InputFooting_load_case],
-        footings: list[InputFoundation_footing],
+        footings: list[InputFoundation_footing] | None = None,
         straps: list[InputFoundation_strap] | None = None,
         soils: list[InputFoundation_soil] | None = None,
         weight_factors: list[InputFoundation_weight_factor] | None = None,
@@ -668,6 +669,7 @@ def footings(
         settlement: InputFoundation_settlement | None = None,
         base_springs: list[InputFoundation_base_springs] | None = None,
         pullouts: list[InputFoundation_pullout] | None = None,
+        piles: InputFoundation_piles | None = None,
         concrete_design: InputFootings_design | None = None,
         units: UnitSystem = "SI",
         cancel: CancelToken | None = None) -> Results:
@@ -675,7 +677,8 @@ def footings(
     and their concrete as foundations and concrete_design do beside an analysis: the fields
     are the same, and so are footings, concrete_footings, and concrete_straps of the results.
     columns places the nodes that the footings name, and strength, service, weight_factors,
-    and the rest name cases.
+    and the rest name cases. It needs footings or piles, whose group_supports name the nodes
+    of the columns.
 
     columns: Column over a footing: its node, and its place in global X and Y, m.
 
@@ -692,6 +695,9 @@ def footings(
     pullouts: Pull of the column of a footing, as that of a tower, against each method asked
     for, SI.
 
+    piles: Groups of piles under supports, with the soils, piles, and groups of the piles
+    method; piles and pile_groups of the results have what that method gives.
+
     The numbers go in units, and so do the results; an SI unit in these texts says which
     quantity a number is.
     """
@@ -699,4 +705,5 @@ def footings(
         {"columns": columns, "cases": cases, "footings": footings, "straps": straps,
          "soils": soils, "weight_factors": weight_factors, "resistance_factors":
          resistance_factors, "settlement": settlement, "base_springs": base_springs,
-         "pullouts": pullouts, "concrete_design": concrete_design}, units, cancel)
+         "pullouts": pullouts, "piles": piles, "concrete_design": concrete_design},
+         units, cancel)
