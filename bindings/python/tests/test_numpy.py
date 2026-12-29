@@ -150,7 +150,7 @@ class NumPyContractTest(unittest.TestCase):
         for bad in (np.empty((0,)), np.zeros((2, 2)),
                     np.array([np.nan, 0, 0]), np.array([np.inf, 0, 0])):
             with self.subTest(bad=bad), self.assertRaises(engine.InvalidInputError):
-                source = json.loads(PATHS[0].read_text())
+                source = json.loads((FIXTURES / "cantilever-linear-static.json").read_text())
                 source["model"]["nodes"][0]["coordinates"] = bad
                 engine.run(source)
 
