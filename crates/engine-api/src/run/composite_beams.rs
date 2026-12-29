@@ -80,6 +80,19 @@ fn solve(beam: &Beam, core: &CompositeBeam, load: &Load) -> Result<Value, Engine
         "largest_deflection": {"at": down[0], "value": down[1]}});
     if !load.lower_only {
         record["largest_slip"] = json!({"at": slip[0], "value": slip[1]});
+        let stretches = core.connector_forces(&stations).into_iter().map(|c| {
+            let forces = c
+                .forces
+                .iter()
+                .map(|(at, force)| json!({"at": at, "force": force}));
+            let mut stretch = json!({"range": c.range, "forces": forces.collect::<Vec<_>>(),
+                "largest": {"at": c.largest.0, "force": c.largest.1}});
+            if let Some(utilization) = c.utilization {
+                stretch["utilization"] = json!(utilization);
+            }
+            stretch
+        });
+        record["connectors"] = json!(stretches.collect::<Vec<_>>());
     }
     Ok(record)
 }

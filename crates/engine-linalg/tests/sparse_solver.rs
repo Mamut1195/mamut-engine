@@ -372,6 +372,28 @@ fn orders_beyond_the_dense_limit_are_solved_or_rejected_without_dense_storage() 
 }
 
 #[test]
+fn an_indefinite_matrix_beyond_the_dense_limit_is_unstable_and_not_unsupported() {
+    // Eigenvalues 1e-8 ± 1 in the first two rows: without interchanges L grows to 1e8.
+    let n = 9000;
+    let mut entries: Vec<_> = (0..n)
+        .map(|i| Triplet {
+            row: i,
+            col: i,
+            value: if i < 2 { 1e-8 } else { 1.0 },
+        })
+        .collect();
+    entries.push(Triplet {
+        row: 1,
+        col: 0,
+        value: 1.0,
+    });
+    let k = SymMatrix::from_lower(SparseMatrix::from_triplets(n, n, &entries).unwrap()).unwrap();
+    let error = ReferenceBackend.factorize(&k).err().unwrap();
+    assert_eq!(error.code, "ENG-E-0006");
+    assert!(error.message.contains("unstable"), "{error}");
+}
+
+#[test]
 fn large_indefinite_matrices_keep_their_inertia_and_their_solution() {
     let (p, q) = (89, 97);
     let (k, exact) = grid(p, q);

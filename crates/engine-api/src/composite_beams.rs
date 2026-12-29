@@ -221,7 +221,8 @@ impl Options {
     pub fn rows(&self) -> usize {
         let rows = |Object(b): &Object<Beam>| {
             let points: usize = b.loads.iter().map(|l| l.0.points.len()).sum();
-            let each = b.stations.saturating_add(b.supports.len());
+            let changes = b.supports.len().saturating_add(2 * b.connectors.len());
+            let each = b.stations.saturating_add(changes);
             b.loads.len().saturating_mul(each).saturating_add(points)
         };
         self.beams.iter().map(rows).fold(0, usize::saturating_add)

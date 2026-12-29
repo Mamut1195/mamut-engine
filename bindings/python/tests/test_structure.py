@@ -2078,6 +2078,13 @@ class ConcreteDesign(unittest.TestCase):
         node = next(iter(stage.stresses["concrete"]))
         self.assertAlmostEqual(stage.stresses["concrete"][node][1] * 1e6,
                                plain.stresses["concrete"][node][1], places=3)
+        for values, mains in zip(stage.stresses.values(), stage.principal.values()):
+            for at, (xx, yy, zz, xy) in values.items():
+                largest, middle, least = mains[at]
+                self.assertTrue(largest >= middle >= least)
+                self.assertAlmostEqual(largest + middle + least, xx + yy + zz)
+                half = ((xx - yy) ** 2 / 4 + xy ** 2) ** .5
+                self.assertTrue(any(abs(v - (xx + yy) / 2 - half) < 1e-6 for v in mains[at]))
         self.assertAlmostEqual(stage.total_reaction[1], plain.total_reaction[1], places=3)
         self.assertEqual([r[0] for r in stage.reactions], ["base", "left", "right"])
         reduction = found.strength_reductions[0]

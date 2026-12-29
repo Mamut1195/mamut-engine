@@ -556,10 +556,11 @@ impl LinAlgBackend for InvalidDiagnosticBackend {
 }
 #[test]
 fn inconsistent_backend_diagnostic_uses_catalog_error() {
-    for entities in [
-        vec![EntityRef::Dof(DofIndex(99))],
-        vec![],
-        vec![EntityRef::Node(NodeId(1))],
+    for (entities, expected) in [
+        (vec![EntityRef::Dof(DofIndex(99))], "ENG-E-0012"),
+        // It may not know which one: then its own error stays.
+        (vec![], "ENG-E-0006"),
+        (vec![EntityRef::Node(NodeId(1))], "ENG-E-0012"),
     ] {
         let mut s = LinearSystem::from_model(
             InvalidDiagnosticBackend(entities),
@@ -568,8 +569,8 @@ fn inconsistent_backend_diagnostic_uses_catalog_error() {
             &[],
         )
         .unwrap();
-        code(s.solve(&case(), 1.0), "ENG-E-0012");
-        code(s.solve_cases(&[(case(), 1.0)]), "ENG-E-0012");
+        code(s.solve(&case(), 1.0), expected);
+        code(s.solve_cases(&[(case(), 1.0)]), expected);
     }
 }
 

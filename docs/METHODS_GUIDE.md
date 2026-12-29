@@ -4285,8 +4285,11 @@ while their joint slips:
 ```
 
 Each load has its `stations`: deflection, moment, forces and stresses of both parts, slip, and
-`connection`. `stiffness` has the two limits, without connection and with a rigid one. Loads start from
-zero: add their results only while no connector yields, and use a lower `modulus` of the slab for
+`connection`: what the connectors resist from there to the nearest section without moment, on the side
+where they resist less. A side that ends in a clamped support does not limit, because the support holds
+the parts. `connectors` has the force per length of each stretch along it, with its largest one and
+`utilization`, which is 1 where they yield. `stiffness` has the two limits, without connection and with a
+rigid one. Loads start from zero: add their results only while no connector yields, and use a lower `modulus` of the slab for
 long-term loads.
 
 Example: [two beams](../crates/engine-api/fixtures/input/valid/composite-beams.json). Derivations and
@@ -4370,7 +4373,7 @@ from the body without loads. That matters with plastic materials, which remember
   at which the body has no stress.
 
 **Results.** Stresses are effective, positive in tension. They are smooth values at the nodes of each
-material, and `stress_error` is their estimated relative error: over 0.1, refine near `worst_cell`. The
+material, with their three `principal` ones from the largest tension down, and `stress_error` is their estimated relative error: over 0.1, refine near `worst_cell`. The
 values at the integration points, which are many, come only with `points = true`.
 
 **When a stage does not reach its load.** `reached` is then under 1, `API-W-STAGE-STOPPED` warns, the

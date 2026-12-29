@@ -418,14 +418,7 @@ impl<B: LinAlgBackend> LinearSystem<B> {
                     .lowest_modes_with_check(&self.k_free, mass, count, check)
             }
         };
-        solve().map_err(|e| {
-            if e.code == "ENG-E-0006" && !e.entities.iter().any(|v| matches!(v, EntityRef::Dof(_)))
-            {
-                e
-            } else {
-                self.translate_solver_error(e)
-            }
-        })
+        solve().map_err(|e| self.translate_solver_error(e))
     }
 
     /// Lowest finite factors of `K_ff φ + λ Kg_ff φ = 0` at the geometric reference.
@@ -541,15 +534,7 @@ impl<B: LinAlgBackend> LinearSystem<B> {
                     .lowest_modes_with_check(&k, &metric, ModeCount::Exactly(count), check)
             }
         };
-        solve().map_err(|e| {
-            let e = buckling_metric_wording(e);
-            if e.code == "ENG-E-0006" && !e.entities.iter().any(|v| matches!(v, EntityRef::Dof(_)))
-            {
-                e
-            } else {
-                self.translate_solver_error(e)
-            }
-        })
+        solve().map_err(|e| self.translate_solver_error(buckling_metric_wording(e)))
     }
 
     /// Reduced Kg at the geometric reference, without changing accepted or trial state.
@@ -1159,6 +1144,10 @@ impl<B: LinAlgBackend> LinearSystem<B> {
             }
         }
         if !translated {
+            // Of a large indefinite matrix the solver knows no DOF to blame.
+            if entities.is_empty() {
+                return e;
+            }
             return error("ENG-E-0012", "Solver omitted the mechanism index.");
         }
         e.entities = entities;

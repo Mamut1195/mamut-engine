@@ -202,6 +202,9 @@ pub struct SolidStresses {
     pub nodes: Vec<usize>,
     /// At each of `nodes`: xx, yy, zz, xy, and in space also yz and zx, tension positive.
     pub stresses: Vec<Vec<f64>>,
+    /// At each of `nodes`, the three principal ones, from the largest to the smallest, tension
+    /// positive. In the plane, one of them is zz.
+    pub principal: Vec<[f64; 3]>,
 }
 
 /// Largest principal stress.
@@ -305,6 +308,8 @@ impl SolidState {
         self.total_reaction.convert(to.force);
         for material in &mut self.stresses {
             material.stresses.convert(to.stress);
+            let principal = material.principal.iter_mut().flatten();
+            principal.for_each(|v| v.convert(to.stress));
         }
         for peak in [&mut self.largest_tension, &mut self.largest_compression] {
             peak.iter_mut().for_each(|p| p.stress.convert(to.stress));

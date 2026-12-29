@@ -167,7 +167,8 @@
                 "spectrum_period",
                 "section_equilibrium",
                 "member_buckling",
-                "free_movement"
+                "free_movement",
+                "pattern_force"
               ]
             },
             "requested_modes": {
@@ -237,7 +238,7 @@
               "type": "number"
             }
           },
-          "description": "Only when a limit was passed or the place is known, in SI whatever the units of the document. limit says which one, so that no program has to read cause: mode_count, more modes than movements with mass; buckling_factors, fewer positive load factors than modes; spectrum_period, a period outside period_range of its table; section_equilibrium, no strains balance force, N, My, and Mz, in service; member_buckling, a compression that reaches buckling_load; free_movement, nothing holds dof of the node in entities. The others say where: case is the case or combination and position x/L."
+          "description": "Only when a limit was passed or the place is known, in SI whatever the units of the document. limit says which one, so that no program has to read cause: mode_count, more modes than movements with mass; buckling_factors, fewer positive load factors than modes; spectrum_period, a period outside period_range of its table; section_equilibrium, no strains balance force, N, My, and Mz, in service; member_buckling, a compression that reaches buckling_load; free_movement, nothing holds dof of the node in entities; pattern_force, the pattern of a pushover has no force along its direction. The others say where: case is the case or combination and position x/L."
         }
       }
     }

@@ -227,8 +227,8 @@
     },
     {
       "name": "input-composite-beams-run",
-      "bytes": 15137,
-      "sha256": "f1f04da7269e9dfccebc3ae39a8b2b58cff26cc8917a5bd87efd39343406ee94"
+      "bytes": 17032,
+      "sha256": "a6b14420bffeae0d1beea63d7b134638c8bc9310d8ab6d313a476c6b05324367"
     },
     {
       "name": "input-composite-beams-validate",
@@ -1037,8 +1037,8 @@
     },
     {
       "name": "input-solids-run",
-      "bytes": 35976,
-      "sha256": "741bbc13cf84005ea02d9e6c6892e6acf224e8bbed163afa74f1fbc423b9efd2"
+      "bytes": 47478,
+      "sha256": "5266494b4d3813f5d994121a76972d5f86de1a58ffcedc7b76ecbad79172c377"
     },
     {
       "name": "input-solids-validate",

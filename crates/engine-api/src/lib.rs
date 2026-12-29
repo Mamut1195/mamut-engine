@@ -141,6 +141,7 @@ pub use results::{
 };
 pub use results::{
     BeamPeak, CompositeBeamLoad, CompositeBeamPart, CompositeBeamResults, CompositeBeamStation,
+    ConnectorForce, ConnectorStretch,
 };
 pub use results::{
     BinStation, CaseValue, ControlExtreme, ControlExtremes, ConvectiveMass, DamAction,

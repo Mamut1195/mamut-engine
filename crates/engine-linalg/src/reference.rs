@@ -167,6 +167,16 @@ impl LinAlgBackend for ReferenceBackend {
                 Err(Some(dof)) if a.order() > DENSE_FALLBACK_ORDER => {
                     return Err(singular("Reference sparse LDLᵀ", dof));
                 }
+                // A positive definite matrix neither grows nor has a null pivot.
+                Err(_) if a.order() > crate::matrix::MAX_DENSE_VIEW_ORDER => {
+                    return Err(EngineError::new(
+                        "ENG-E-0006",
+                        format!(
+                            "The stiffness, of order {}, is not positive definite: the structure is unstable, or close to it.",
+                            a.order()
+                        ),
+                    ));
+                }
                 Err(_) => {}
             }
         }

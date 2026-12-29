@@ -229,3 +229,72 @@ fn a_clamped_end_holds_both_parts() {
         assert!(CompositeBeam::new(length, PARTS, vec![], wrong, 50).is_err());
     }
 }
+
+#[test]
+fn a_clamped_end_does_not_limit_what_the_connectors_pass() {
+    // All of them yield, so what the slab takes at the clamped end is their whole strength.
+    let (length, strength) = (6.0, 20e3);
+    let end = |at| BeamSupport { at, clamped: true };
+    let weak = |from, to, times: f64| Connectors {
+        range: [from, to],
+        stiffness: 6e9,
+        strength: Some(times * strength),
+    };
+    let load = spread(length, -60e3);
+    let beam = |connectors, supports| {
+        CompositeBeam::new(length, PARTS, connectors, supports, 240).unwrap()
+    };
+    let cantilever = beam(
+        vec![weak(0.0, 2.0, 1.0), weak(2.0, 6.0, 3.0)],
+        vec![end(0.0)],
+    );
+    let found = cantilever.solve(&load, &[0.0, 1.0, 4.0, 6.0]).unwrap();
+    for (x, all) in [(0.0, 14.0), (1.0, 13.0), (4.0, 6.0), (6.0, 0.0)] {
+        near(
+            cantilever.connection(&found, x).unwrap() + 1.0,
+            all * strength + 1.0,
+            1e-9,
+        );
+        near(at(&found, x).axial[0] + 1.0, all * strength + 1.0, 1e-3);
+    }
+    // The stretches have the stations of their ends, and the force that they keep.
+    let forces = cantilever.connector_forces(&found);
+    let places = |i: usize| forces[i].forces.iter().map(|f| f.0).collect::<Vec<_>>();
+    assert_eq!(
+        (places(0), places(1)),
+        (vec![0.0, 1.0, 2.0], vec![2.0, 4.0, 6.0])
+    );
+    near(forces[0].largest.1, -strength, 1e-9);
+    near(forces[1].utilization.unwrap(), 1.0, 1e-9);
+
+    // The same beam seen from its other end.
+    let mirror = beam(
+        vec![weak(0.0, 4.0, 3.0), weak(4.0, 6.0, 1.0)],
+        vec![end(6.0)],
+    );
+    let found = mirror.solve(&load, &[0.0, 2.0, 5.0, 6.0]).unwrap();
+    for (x, all) in [(2.0, 6.0), (5.0, 13.0), (6.0, 14.0)] {
+        near(mirror.connection(&found, x).unwrap(), all * strength, 1e-9);
+    }
+
+    // Clamped and simply supported, the elastic moment is null at L/4 with a rigid connection.
+    let stiff = |to| {
+        vec![Connectors {
+            range: [0.0, to],
+            stiffness: 1e13,
+            strength: Some(1e9),
+        }]
+    };
+    let propped = beam(stiff(length), vec![end(0.0), on(length)]);
+    let found = propped.solve(&spread(length, -1e3), &[]).unwrap();
+    near(propped.connection(&found, 0.0).unwrap(), 1.5e9, 2e-2);
+    near(propped.connection(&found, 3.0).unwrap(), 1.5e9, 2e-2);
+    // Between two clamped ends, a load in the middle leaves both quarters without moment.
+    let both = beam(stiff(length), vec![end(0.0), end(length)]);
+    let middle = BeamLoad {
+        points: vec![(3.0, -1e3)],
+        ..BeamLoad::default()
+    };
+    let found = both.solve(&middle, &[]).unwrap();
+    near(both.connection(&found, 0.5).unwrap(), 1.0e9, 2e-2);
+}

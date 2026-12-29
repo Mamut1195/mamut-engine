@@ -102,7 +102,7 @@
     },
     "shell": {
       "type": "object", "additionalProperties": false,
-      "description": "Elastic element of three or four nodes for walls and slabs, with membrane and bending. Every analysis of members except nonlinearStatic, pushover, and timeHistory with nonlinear. Its law is elastic with E and G; nu = E/(2G) - 1. rho counts only for self_weight: mass comes from nodes or from load cases. Ids share one sequence with members and springs.",
+      "description": "Elastic element of three or four nodes for walls and slabs, with membrane and bending, for every analysis of members. In nonlinearStatic, pushover, and timeHistory with nonlinear it stays elastic, unless its section is reinforced. Its law is elastic with E and G; nu = E/(2G) - 1. rho counts only for self_weight: mass comes from nodes or from load cases. Ids share one sequence with members and springs.",
       "required": ["id", "nodes"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},

@@ -187,6 +187,7 @@ text can change.
 | `section_equilibrium` | `force`, `section_id`, `case`, `position` | Add bars on the face in tension |
 | `member_buckling` | `compression`, `buckling_load`, `case` | Stiffen or brace the member |
 | `free_movement` | `dof`, and the node in `entities` | Hold that movement |
+| `pattern_force` | | Give mass to the nodes, or choose another mode |
 
 Errors of `concrete_design` also carry `member_id`, `strip_id`, or `slab_id`, and `section_id`,
 when they arise in one, even without `limit`.

@@ -70,6 +70,10 @@ fn a_tube_follows_lame_in_both_unit_systems() {
     let nodes = &stage["stresses"][0];
     assert_eq!(nodes["nodes"][0], 0);
     near(&nodes["stresses"][0][2], a + b, 5e-3);
+    // Around the tube, along it, and across its wall: the pressure.
+    for (value, expected) in [a + b, 0.6 * a, -1e7].into_iter().enumerate() {
+        near(&nodes["principal"][0][value], expected, 2e-2);
+    }
     near(&stage["largest_tension"]["stress"], a + b, 5e-3);
     let force = 2.0 * 0.3 * a * PI * 3.0;
     near(&stage["reactions"][1]["force"][1], force, 1e-6);

@@ -123,7 +123,8 @@ class SolidStage:
     resultados son los de esa carga. reason: por qué no hay resultados.
 
     stresses: por material y nudo, la tensión efectiva suavizada, positiva en tracción: xx, yy, zz, xy
-    y, en el espacio, yz y zx. stress_error: su error relativo estimado; worst_cell: la celda que más
+    y, en el espacio, yz y zx. principal: las tres tensiones principales en esos nudos, de la mayor a
+    la menor; en el plano, una de ellas es zz. stress_error: su error relativo estimado; worst_cell: la celda que más
     aporta. reactions: del terreno sobre cada apoyo, en el orden dado. plastic_strains: la mayor de
     cada celda; vacía si nada plastifica."""
 
@@ -134,6 +135,7 @@ class SolidStage:
     reactions: list[tuple[str, Vector]]
     total_reaction: Vector
     stresses: dict[str, dict[int, Vector]]
+    principal: dict[str, dict[int, Vector]]
     stress_error: float | None
     worst_cell: int | None
     largest_tension: SolidStressPeak | None
@@ -226,11 +228,13 @@ class Solids(_View[ResultSolids_result]):
     def _stage(self, s: ResultSolid_stage) -> SolidStage:
         stresses = {m["material"]: dict(zip(m["nodes"], self._vectors(m["stresses"], "stress")))
                     for m in s.get("stresses", [])}
+        principal = {m["material"]: dict(zip(m["nodes"], self._vectors(m["principal"], "stress")))
+                     for m in s.get("stresses", [])}
         return SolidStage(
             s["stage"], s["reached"], s.get("reason"),
             self._vectors(s.get("displacements", []), "length"),
             [(r["place"], self._vector(r["force"], "force")) for r in s.get("reactions", [])],
-            self._vector(s.get("total_reaction", []), "force"), stresses,
+            self._vector(s.get("total_reaction", []), "force"), stresses, principal,
             s.get("stress_error"), s.get("worst_cell"), self._peak(s.get("largest_tension")),
             self._peak(s.get("largest_compression")), s.get("plastic_strains", []),
             [SolidStressPoint(p["cell"], self._vector(p["position"], "length"),

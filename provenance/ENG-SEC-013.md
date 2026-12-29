@@ -26,7 +26,9 @@ Cada elemento lleva `v` cúbica y `u₁`, `u₂` cuadráticos. Así `u` y `v'` t
 
 Un conector con `strength` mantiene esa fuerza por longitud mientras desliza más. Su energía es convexa: Newton, acortando el paso cuando se pasa, halla el equilibrio.
 
-`connection` suma lo que resisten los conectores entre una sección y el punto sin momento, o extremo, más cercano de cada lado, y toma el menor. Es la `Q` de [ENG-SEC-014](ENG-SEC-014.md).
+`connection` suma lo que resisten los conectores entre una sección y el punto sin momento, o extremo, más cercano de cada lado, y toma el menor. Un lado que acaba en un empotramiento sin pasar por un punto sin momento no limita: allí el apoyo sujeta las dos partes, y la fuerza entre ellas no tiene que venir de los conectores. Si ninguno limita, falta el campo. Es la `Q` de [ENG-SEC-014](ENG-SEC-014.md).
+
+`connectors` da la fuerza por longitud de cada tramo, `k s` sin pasar de `strength`, en las secciones de `stations` y en los dos extremos del tramo. `largest` es la mayor de esas secciones: entre dos de ellas puede haber algo más.
 
 ## 2. Solución exacta de comparación
 

@@ -168,8 +168,9 @@ fn stage(
     let (tension, compression) = (extreme(true), extreme(false));
     let stresses = nodal.iter().zip(&body.materials).map(|(nodes, material)| {
         let values: Vec<Value> = nodes.values().map(|s| components(s, dim)).collect();
+        let principal: Vec<_> = nodes.values().map(principal_stresses).collect();
         json!({"material": material, "nodes": nodes.keys().collect::<Vec<_>>(),
-            "stresses": values})
+            "stresses": values, "principal": principal})
     });
     let energies = smooth.error_energy.iter().copied().enumerate();
     let worst = energies.fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });

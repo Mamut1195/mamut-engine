@@ -183,6 +183,7 @@ fn patterns(
             return Err(invalid(
                 "Pushover: the pattern has no force along its direction. Give mass to the nodes, or choose another mode.",
             )
+            .with("limit", "pattern_force")
             .into());
         }
         out.iter_mut().for_each(|f| *f /= total);

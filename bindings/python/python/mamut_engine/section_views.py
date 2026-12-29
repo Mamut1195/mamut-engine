@@ -7,6 +7,7 @@ from typing import Sequence
 from .sections import Balanced, BalancedSteel, CrackWidth, MeanState, StrengthPoint
 from .types import (
     ResultBalanced_state, ResultComposite_beam, ResultComposite_beam_part, ResultConcrete_section,
+    ResultConnector_force, ResultConnector_stretch,
     ResultService_demand, ResultStrength_point, ResultWeb_usage,
 )
 from .views import ChosenOptions, _View
@@ -228,7 +229,8 @@ class CompositeBeamPart:
 class CompositeBeamStation:
     """Sección de una viga mixta. deflection es positiva hacia arriba y moment, si comprime la cara
     superior. slip: lo que desliza la parte de arriba. connection: lo que resisten los conectores
-    hasta el punto sin momento más cercano. upper y slip son None con lower_only."""
+    hasta el punto sin momento más cercano, por el lado que resiste menos; un lado que acaba en un
+    empotramiento no limita. upper y slip son None con lower_only."""
 
     at: float
     deflection: float
@@ -240,13 +242,26 @@ class CompositeBeamStation:
 
 
 @dataclass(frozen=True)
+class ConnectorStretch:
+    """Tramo de conectores. forces: distancia al inicio de la viga y fuerza por longitud, con el
+    signo del deslizamiento, en cada sección del tramo; largest es la mayor. utilization: esa fuerza
+    entre la resistencia, 1 si fluyen, o None sin resistencia."""
+
+    range: tuple[float, float]
+    forces: list[tuple[float, float]]
+    largest: tuple[float, float]
+    utilization: float | None
+
+
+@dataclass(frozen=True)
 class CompositeBeamLoad:
-    """Viga mixta con una carga."""
+    """Viga mixta con una carga. connectors está vacío con lower_only."""
 
     load: str
     stations: list[CompositeBeamStation]
     largest_deflection: BeamPeak
     largest_slip: BeamPeak | None
+    connectors: list[ConnectorStretch]
 
 
 class CompositeBeam(_View[ResultComposite_beam]):
@@ -275,6 +290,15 @@ class CompositeBeam(_View[ResultComposite_beam]):
     def _length(self, value: float | None) -> float | None:
         return None if value is None else self._value(value, "length")
 
+    def _connectors(self, found: ResultConnector_stretch) -> ConnectorStretch:
+        def place(f: ResultConnector_force) -> tuple[float, float]:
+            force = self._value(f["force"], "force") / self._value(1.0, "length")
+            return self._value(f["at"], "length"), force
+        start, end = found["range"]
+        return ConnectorStretch(
+            (self._value(start, "length"), self._value(end, "length")),
+            [place(f) for f in found["forces"]], place(found["largest"]), found.get("utilization"))
+
     @property
     def loads(self) -> dict[str, CompositeBeamLoad]:
         """Resultados de cada carga, por su id."""
@@ -292,5 +316,6 @@ class CompositeBeam(_View[ResultComposite_beam]):
                 load["load"], stations,
                 BeamPeak(self._value(down["at"], "length"), self._value(down["value"], "length")),
                 None if slip is None else BeamPeak(
-                    self._value(slip["at"], "length"), self._value(slip["value"], "length")))
+                    self._value(slip["at"], "length"), self._value(slip["value"], "length")),
+                [self._connectors(c) for c in load.get("connectors", [])])
         return found

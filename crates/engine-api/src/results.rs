@@ -30,6 +30,7 @@ mod solids;
 mod staged;
 pub use composite::{
     BeamPeak, CompositeBeamLoad, CompositeBeamPart, CompositeBeamResults, CompositeBeamStation,
+    ConnectorForce, ConnectorStretch,
 };
 pub use solids::*;
 pub use staged::{

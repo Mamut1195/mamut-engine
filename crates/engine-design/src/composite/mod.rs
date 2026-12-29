@@ -10,5 +10,7 @@
 mod beam;
 mod construction;
 
-pub use beam::{BeamLoad, BeamPart, BeamStation, BeamSupport, CompositeBeam, Connectors};
+pub use beam::{
+    BeamLoad, BeamPart, BeamStation, BeamSupport, CompositeBeam, ConnectorForces, Connectors,
+};
 pub use construction::{Added, Construction, Interval, Piece, PieceState, Stage, StageState};

@@ -25,6 +25,33 @@ pub struct CompositeBeamLoad {
     /// Largest slip; `None` for a load on the lower part alone.
     #[serde(default)]
     pub largest_slip: Option<BeamPeak>,
+    /// Force of each stretch of connectors, in the order given; empty for a load on the lower
+    /// part alone.
+    #[serde(default)]
+    pub connectors: Vec<ConnectorStretch>,
+}
+
+/// Force of a stretch of connectors of a composite beam.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConnectorStretch {
+    /// Where it starts and ends.
+    pub range: [f64; 2],
+    /// At the stations from its start to its end, both included.
+    pub forces: Vec<ConnectorForce>,
+    /// The largest of `forces`.
+    pub largest: ConnectorForce,
+    /// `largest` over the strength, 1 where they yield; `None` without a strength.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Force of the connectors at a place.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct ConnectorForce {
+    /// Distance from the start of the beam.
+    pub at: f64,
+    /// Force per length, with the sign of the slip.
+    pub force: f64,
 }
 
 /// Largest value along a beam.
@@ -53,8 +80,9 @@ pub struct CompositeBeamStation {
     /// Displacement of the upper part over the lower one at their joint.
     #[serde(default)]
     pub slip: Option<f64>,
-    /// What the connectors resist from here to the nearest place without moment; `None` if
-    /// some has no strength given.
+    /// What the connectors resist from here to the nearest place without moment, on the side
+    /// where they resist less. A side that ends in a clamped support does not limit. `None` if
+    /// neither side does, or some connectors have no strength given.
     #[serde(default)]
     pub connection: Option<f64>,
 }
@@ -80,6 +108,14 @@ impl Scale {
             {
                 peak.at = self.length.from_si(peak.at);
                 peak.value = self.length.from_si(peak.value);
+            }
+            for stretch in &mut load.connectors {
+                stretch.range = stretch.range.map(|v| self.length.from_si(v));
+                for f in stretch.forces.iter_mut().chain([&mut stretch.largest]) {
+                    f.at = self.length.from_si(f.at);
+                    // Force per length.
+                    f.force = self.force.from_si(f.force) / self.length.from_si(1.0);
+                }
             }
             for s in &mut load.stations {
                 s.at = self.length.from_si(s.at);

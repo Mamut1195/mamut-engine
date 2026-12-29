@@ -88,6 +88,20 @@ pub struct BeamStation {
     pub slip: Real,
 }
 
+/// Force that a stretch of connectors passes under a load.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConnectorForces {
+    /// Where the stretch starts and ends, m.
+    pub range: [Real; 2],
+    /// At the stations from its start to its end, both included: `(at, force)`, m and N/m, with
+    /// the sign of the slip.
+    pub forces: Vec<(Real, Real)>,
+    /// The largest of them, with its place.
+    pub largest: (Real, Real),
+    /// The largest over the strength, if it has one: 1 where they yield.
+    pub utilization: Option<Real>,
+}
+
 /// Matrix with a band, by rows from the diagonal.
 struct Band {
     size: usize,
@@ -296,7 +310,7 @@ impl CompositeBeam {
     }
 
     /// Deflections, forces of each part, and slip under a load, at `stations` and wherever
-    /// something changes.
+    /// a support, a force, or a stretch of connectors is.
     ///
     /// # Errors
     /// `ENG-E-0008` or `ENG-E-0010` for a load out of the beam or not finite, and
@@ -352,8 +366,11 @@ impl CompositeBeam {
     }
 
     /// Resistance of the connectors between a place and the nearest places without moment on
-    /// its two sides, the least of both, N: what a section there can count on. `None` when some
-    /// have no strength given.
+    /// its two sides, the least of both, N: what a section there can count on.
+    ///
+    /// A clamped support holds both parts, so a side that reaches one before a place without
+    /// moment does not limit. `None` when neither side does, or some connectors have no
+    /// strength given.
     pub fn connection(&self, found: &[BeamStation], at: Real) -> Option<Real> {
         let moment = |s: &BeamStation| s.moment;
         let most = found.iter().map(|s| moment(s).abs()).fold(0.0, Real::max);
@@ -376,6 +393,14 @@ impl CompositeBeam {
                 right = Real::min(right, zero);
             }
         }
+        // Beyond a clamped end there is nothing; at one inside, each side still counts.
+        let near = 1e-9 * self.length;
+        let held = |from: Real, to: Real, end: Real| {
+            self.supports.iter().filter(|s| s.clamped).any(|s| {
+                let ends = (s.at - end).abs() <= near && (at - end).abs() <= near;
+                ends || (from - near <= s.at && s.at <= to + near && (s.at - at).abs() > near)
+            })
+        };
         let between = |from: Real, to: Real| -> Option<Real> {
             let mut sum = 0.0;
             for c in &self.connectors {
@@ -386,7 +411,48 @@ impl CompositeBeam {
             }
             Some(sum)
         };
-        Some(between(left, at)?.min(between(at, right)?))
+        let mut least = Real::INFINITY;
+        for (from, to, end) in [(left, at, 0.0), (at, right, self.length)] {
+            if !held(from, to, end) {
+                least = least.min(between(from, to)?);
+            }
+        }
+        least.is_finite().then_some(least)
+    }
+
+    /// Force of each stretch of connectors at the stations that [`Self::solve`] found, in the
+    /// order given.
+    pub fn connector_forces(&self, found: &[BeamStation]) -> Vec<ConnectorForces> {
+        let near = 1e-9 * self.length;
+        let stretch = |c: &Connectors| {
+            let inside = |s: &&BeamStation| c.range[0] - near <= s.at && s.at <= c.range[1] + near;
+            let force = |s: &BeamStation| {
+                let elastic = c.stiffness * s.slip;
+                c.strength
+                    .map_or(elastic, |most| elastic.clamp(-most, most))
+            };
+            let forces: Vec<_> = found
+                .iter()
+                .filter(inside)
+                .map(|s| (s.at, force(s)))
+                .collect();
+            let largest = forces
+                .iter()
+                .fold((c.range[0], 0.0), |most: (Real, Real), f| {
+                    if f.1.abs() > most.1.abs() {
+                        *f
+                    } else {
+                        most
+                    }
+                });
+            ConnectorForces {
+                range: c.range,
+                utilization: c.strength.map(|strength| largest.1.abs() / strength),
+                forces,
+                largest,
+            }
+        };
+        self.connectors.iter().map(stretch).collect()
     }
 
     fn mesh(&self, load: &BeamLoad, stations: &[Real]) -> EResult<Vec<Real>> {
@@ -573,6 +639,9 @@ impl CompositeBeam {
         }
         for (at, _) in &load.points {
             wanted[Self::node(nodes, *at)] = true;
+        }
+        for at in self.connectors.iter().flat_map(|c| c.range) {
+            wanted[Self::node(nodes, at)] = true;
         }
         let free = self.parts[0].axial * load.strain;
         let mut found = Vec::new();

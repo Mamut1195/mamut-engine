@@ -54,7 +54,7 @@ impl DMat {
 }
 
 /// Largest order expanded from sparse storage: 512 MiB per dense array.
-const MAX_DENSE_VIEW_ORDER: usize = 8192;
+pub(crate) const MAX_DENSE_VIEW_ORDER: usize = 8192;
 
 /// Symmetric matrix, supplied dense or as an assembled lower triangle.
 ///

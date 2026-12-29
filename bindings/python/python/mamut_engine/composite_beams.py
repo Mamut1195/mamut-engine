@@ -11,7 +11,8 @@ from .section_views import (
     CompositeBeamLoad as CompositeBeamLoad,
     CompositeBeamPart as CompositeBeamPart,
     CompositeBeamStation as CompositeBeamStation,
+    ConnectorStretch as ConnectorStretch,
 )
 
 __all__ = ["run", "BeamPeak", "CompositeBeam", "CompositeBeamLoad", "CompositeBeamPart",
-           "CompositeBeamStation"]
+           "CompositeBeamStation", "ConnectorStretch"]

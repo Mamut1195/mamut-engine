@@ -104,10 +104,11 @@ class InputShellRequired(TypedDict):
     nodes: list[InputId]
 
 class InputShell(InputShellRequired, total=False):
-    """Elastic element of three or four nodes for walls and slabs, with membrane and bending. Every
-    analysis of members except nonlinearStatic, pushover, and timeHistory with nonlinear. Its law
-    is elastic with E and G; nu = E/(2G) - 1. rho counts only for self_weight: mass comes from
-    nodes or from load cases. Ids share one sequence with members and springs."""
+    """Elastic element of three or four nodes for walls and slabs, with membrane and bending, for
+    every analysis of members. In nonlinearStatic, pushover, and timeHistory with nonlinear it
+    stays elastic, unless its section is reinforced. Its law is elastic with E and G; nu = E/(2G)
+    - 1. rho counts only for self_weight: mass comes from nodes or from load cases. Ids share one
+    sequence with members and springs."""
     # Constant thickness, m. Required, with law, unless there is a section.
     thickness: float
     law: str
@@ -8714,9 +8715,10 @@ class ResultDiagnostic_data(TypedDict, total=False):
     movements with mass; buckling_factors, fewer positive load factors than modes;
     spectrum_period, a period outside period_range of its table; section_equilibrium, no strains
     balance force, N, My, and Mz, in service; member_buckling, a compression that reaches
-    buckling_load; free_movement, nothing holds dof of the node in entities. The others say where:
-    case is the case or combination and position x/L."""
-    limit: Literal['mode_count', 'buckling_factors', 'spectrum_period', 'section_equilibrium', 'member_buckling', 'free_movement']
+    buckling_load; free_movement, nothing holds dof of the node in entities; pattern_force, the
+    pattern of a pushover has no force along its direction. The others say where: case is the case
+    or combination and position x/L."""
+    limit: Literal['mode_count', 'buckling_factors', 'spectrum_period', 'section_equilibrium', 'member_buckling', 'free_movement', 'pattern_force']
     requested_modes: int
     available_modes: int
     positive_factors: int
@@ -8746,8 +8748,9 @@ class ResultDiagnostic(ResultDiagnosticRequired, total=False):
     # movements with mass; buckling_factors, fewer positive load factors than modes;
     # spectrum_period, a period outside period_range of its table; section_equilibrium, no strains
     # balance force, N, My, and Mz, in service; member_buckling, a compression that reaches
-    # buckling_load; free_movement, nothing holds dof of the node in entities. The others say where:
-    # case is the case or combination and position x/L.
+    # buckling_load; free_movement, nothing holds dof of the node in entities; pattern_force, the
+    # pattern of a pushover has no force along its direction. The others say where: case is the case
+    # or combination and position x/L.
     data: ResultDiagnostic_data
 
 class ResultParticipation(TypedDict):
@@ -13792,6 +13795,8 @@ class ResultSolid_stage_stresses(TypedDict):
     material: str
     nodes: list[int]
     stresses: list[list[float]]
+    # The three principal stresses at each of nodes, from the largest to the smallest.
+    principal: list[list[float]]
 
 class ResultSolid_stageRequired(TypedDict):
     stage: str
@@ -13937,11 +13942,28 @@ class ResultComposite_beam_stationRequired(TypedDict):
 class ResultComposite_beam_station(ResultComposite_beam_stationRequired, total=False):
     """Deflection, m, positive up, and moment of the whole section, N·m, positive when it compresses
     the top. slip is the displacement of the upper part over the lower one, m. connection is what
-    the connectors resist from here to the nearest place without moment on each side, the least,
-    N."""
+    the connectors resist from here to the nearest place without moment, on the side where they
+    resist less, N. A side that ends in a clamped support does not limit; without connection,
+    neither side does, or some connectors have no strength."""
     upper: ResultComposite_beam_part
     slip: float
     connection: float
+
+class ResultConnector_force(TypedDict):
+    """Force per length of the connectors, N/m, with the sign of the slip, at a distance from the
+    start of the beam, m."""
+    at: float
+    force: float
+
+class ResultConnector_stretchRequired(TypedDict):
+    range: list[float]
+    forces: list[ResultConnector_force]
+    largest: ResultConnector_force
+
+class ResultConnector_stretch(ResultConnector_stretchRequired, total=False):
+    """Stretch of connectors, m, with its force at each station from its start to its end.
+    utilization is the largest over the strength: 1 where they yield."""
+    utilization: float
 
 class ResultComposite_beam_loadRequired(TypedDict):
     load: str
@@ -13950,6 +13972,7 @@ class ResultComposite_beam_loadRequired(TypedDict):
 
 class ResultComposite_beam_load(ResultComposite_beam_loadRequired, total=False):
     largest_slip: ResultBeam_peak
+    connectors: list[ResultConnector_stretch]
 
 class ResultComposite_beam(TypedDict):
     """stiffness is that of bending without connection and with a rigid one, N·m²."""

@@ -107,7 +107,7 @@ Por encima de 2 048 GDL:
 - **Pivote nulo.** Vale el diagnóstico disperso, que ya nombra el GDL y se usaba por encima de 8 192.
 - **Crecimiento.** Se acepta `g ≤ 1e6` en vez de 100. Solo crece una matriz indefinida, como `K + Kg` pasado el pandeo. Los factores son los de una matriz que difiere en unas 1e-10 de la dada, y las soluciones se refinan.
 
-Por debajo de 2 048 no cambia nada. Con más crecimiento, la ruta densa sigue hasta 8 192.
+Por debajo de 2 048 no cambia nada. Con más crecimiento, la ruta densa sigue hasta 8 192. Por encima, el error es `ENG-E-0006`: una matriz definida positiva no crece ni da un pivote nulo, así que la estructura es inestable o casi. No nombra un GDL, porque ninguno está suelto.
 
 **Comprobación.** Malla de cinco puntos de 8 633 incógnitas menos `σ I`, con σ tras los valores propios 3, 700, 2 500 y 6 000: la inercia es exacta y la solución queda a menos de 1e-8. Pórtico de 324 nudos con barras de 2 y 4 partes: los autovalores negativos de `K + Kg` son tantos como los factores de pandeo menores que la carga, con 2, 6 y 8. La respuesta tarda 0,1 a 0,6 s.
 

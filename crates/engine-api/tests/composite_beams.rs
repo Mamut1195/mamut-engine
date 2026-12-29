@@ -71,6 +71,39 @@ fn both_parts_balance_the_load_and_the_connectors_count_from_the_nearest_end() {
 }
 
 #[test]
+fn each_stretch_of_connectors_gives_its_force_along_it() {
+    let found = beams(&input());
+    let load = &found[0]["loads"][1];
+    let slip_at = |at: &Value| {
+        let stations = load["stations"].as_array().unwrap();
+        let here = stations.iter().find(|s| s["at"] == *at).unwrap();
+        here["slip"].as_f64().unwrap()
+    };
+    // Stiffness, strength, and stations: every metre, and 3.5 m.
+    let given = [(3e8, 330e3, 6), (2e8, 220e3, 9)];
+    let stretches = load["connectors"].as_array().unwrap();
+    assert_eq!(stretches.len(), given.len());
+    for (stretch, (stiffness, strength, stations)) in stretches.iter().zip(given) {
+        let forces = stretch["forces"].as_array().unwrap();
+        assert_eq!(forces.len(), stations);
+        assert_eq!(forces[0]["at"], stretch["range"][0]);
+        assert_eq!(forces[stations - 1]["at"], stretch["range"][1]);
+        let mut largest = 0.0;
+        for f in forces {
+            close(&f["force"], stiffness * slip_at(&f["at"]), 1e-9);
+            largest = f64::max(largest, f["force"].as_f64().unwrap().abs());
+        }
+        close(&stretch["utilization"], largest / strength, 1e-9);
+    }
+    // The slab alone on the beam has no force in its connectors.
+    assert!(found[0]["loads"][0].get("connectors").is_none());
+    // Without a strength there is nothing to compare with.
+    let two_spans = &found[1]["loads"][0]["connectors"];
+    assert_eq!(two_spans[0]["range"], json!([0.0, 15.0]));
+    assert!(two_spans[0].get("utilization").is_none());
+}
+
+#[test]
 fn mistakes_name_the_beam() {
     let rejected = |edit: &dyn Fn(&mut Value), words: &str| {
         let mut d = input();

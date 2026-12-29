@@ -549,7 +549,7 @@ native/wasm and debug/release:
 | scalar-sin-cos | `b01bfda9f708e6cb7aa4ff9922480b6d26db245e0da1ae4c4b9694bfa555cf7a` |
 | pile-foundations | `ca4db9db481506daccc95439d310cbf2da3f2a8de77d39fa3f91d560998b5208` |
 | tower-foundations | `4a0ab085bbb9ebabd494daa79ebd80377094199b67da68a04dbf8b3742b13cd2` |
-| solids | `5e703b2bd1ed2a4bc2daf97883a3b09acd9e3a14dc35f11ff6bede11de02356d` |
+| solids | `a1d66c5e285108589f7d8d3ab7b9d09fb34ae07251a85ec617e45b06f9e1c5aa` |
 | raft | `8281bacf4859f09ea6e1aeb8217b1617b2a2c98f53d6caaa66f6d83edc03b0cb` |
 | slab-uplift | `c4e17c0158252e984e9eb7c5ec8bbf5f656fec4bae7a067dc3981e1f9e16da1a` |
 | pushover-space | `f621eb32305619c38a2acccd9e23faecb02b9668845ceb8328271b99161fbcfe` |
@@ -564,7 +564,7 @@ native/wasm and debug/release:
 | masonry-design | `3285ea5a94b0ee19b2e90ecc99c0abfd41931fd6992ea6361cd99c49b437b1d0` |
 | staged-construction | `2da548236e5a9b8b19f694c328d32e1b0272f14c53cde1907830ab0e7d3e8394` |
 | composite-sections | `0ad86560185659c2ae1dff279dcce612d4c298e67c7d1923116fe160c5164da3` |
-| composite-beams | `2a350aec7420c91ed6c86ba34702bce651702f126d8df08f9a689678f20182fa` |
+| composite-beams | `2b6edd99ac290136eff7caf9ddc9fafc2ce6ffba7e8d0f7412d8e848d86d4357` |
 | prestressed-design | `84ae1113c863661552db54d7f98d61b6ee48d989b6e4da29290953ddfdaae97a` |
 | staged-second-order | `cd7ca9c66fbf7000706205837e12b61266f748c5b21d71a9c5b62a94eb6c6da7` |
 | slender-steel-sections | `d5ab14da97c4f02bf8a79038a106f0e327ff60c44c6679782b7eae627389da94` |
