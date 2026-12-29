@@ -373,8 +373,11 @@ pub(crate) fn named(known: Option<&[&str]>, names: &[String]) -> Result<(), Stri
     for name in names {
         let times = known.map_or(1, |k| k.iter().filter(|n| *n == name).count());
         if times != 1 {
-            let why = if times == 0 { "no" } else { "more than one" };
-            return Err(format!("{why} case or combination is called {name}."));
+            return Err(if times == 0 {
+                format!("no case or combination is called {name}.")
+            } else {
+                format!("more than one case or combination is called {name}.")
+            });
         }
     }
     Ok(())

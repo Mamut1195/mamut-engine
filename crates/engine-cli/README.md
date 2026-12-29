@@ -644,7 +644,7 @@ revisión clean-room **PENDIENTE (J4)**. No se modifica `clean-room/` ni vendor.
 La evidencia de este contrato está en
 [ENG-CONT-002](../../provenance/ENG-CONT-002.md).
 
-## Explicit message language (MAM-836, phase 1)
+## Explicit message language
 
 `--lang en`, `--lang es` and `--lang pt` select English, Spanish and Portuguese.
 The option is global, may precede or follow the command, and requires a separate
@@ -661,19 +661,22 @@ mamut-engine explain ENG-E-0004 --json --lang es
 Run and embedded validation publish localized diagnostics in `engineResults`;
 direct validation publishes them in `validate-report/1`. Terminal `cli-error/1`
 uses the selected `errors.<code>` message and localized diagnostics/engineResults,
-retaining stable codes, messageKey, hints, entities, severities and exit codes.
-Only causes exactly matching the English ENG default are translated; specific or
-parameterized causes remain unchanged. `explain` uses the same API catalog.
+retaining stable codes, messageKey, entities, severities and exit codes.
+In Spanish, every text of the engine is translated: causes, hints, and each `reason` or
+`stopped` in the results. The names given by the user, field names, and numbers stay as they are. In Portuguese,
+only causes exactly matching the English ENG default are. `explain` uses the same API catalog.
+
+The Spanish texts are in [texts-es.json](../engine-api/messages/texts-es.json), whose keys are the
+English ones of the code with `{}` for each value. After writing or changing a message, add its
+translation there; `python3 scripts/check-messages.py` names the ones that are missing.
 
 Workflow `recordFingerprint` and SDK step input/output fingerprints cover codes
-and data, **excluding diagnostic cause and hint text** (Jonathan's decision).
-The SDK receives a copy with those two fields removed from each diagnostics
-entry; the full localized document stays in `engineResults`. A sealed workflow
+and data, **excluding message text** (Jonathan's decision). The SDK receives a
+copy without the cause and hint of each diagnostics entry, nor the words of any
+`reason` or `stopped`; the full localized document stays in `engineResults`. A sealed workflow
 therefore does not attest to message wording. The fingerprint is identical for
 en/es/pt on the same input. This intentionally changes previous fingerprints,
 including English; results data and input fingerprints are unchanged.
 
-Phase 2 will address parameterized messages, hints, ApiError/parse messages,
-Python-owned PY-E-* messages, mcp/compile/methods, and describe/help language.
-These command payloads keep their existing language in phase 1; the new global
-flag is listed by `describe --json` in the style of its existing descriptions.
+Python-owned PY-E-* messages, mcp/compile/methods, and describe/help keep their
+existing language. The global flag is listed by `describe --json` in the style of its existing descriptions.

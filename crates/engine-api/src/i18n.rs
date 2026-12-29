@@ -1,6 +1,9 @@
 //! Embedded, locale-independent translations for stable diagnostic codes.
 
+mod texts;
+
 use crate::{ApiError, Diagnostic};
+use serde_json::Value;
 use std::{collections::BTreeMap, sync::OnceLock};
 
 /// Explicit message language; the default never depends on the host locale.
@@ -68,26 +71,32 @@ pub fn message_keys(lang: Lang) -> Vec<&'static str> {
     })
 }
 
-fn translated_cause(code: &str, cause: &str, lang: Lang) -> Option<&'static str> {
+/// The default message of a code, or any text that the crates write, in another language.
+fn translated(code: &str, text: &str, lang: Lang) -> Option<String> {
     if lang == Lang::En {
         return None;
     }
     let key = format!("diagnostic.{code}");
-    if message(Lang::En, &key)? == cause {
-        message(lang, &key)
-    } else {
-        None
+    if message(Lang::En, &key) == Some(text) {
+        return message(lang, &key).map(Into::into);
     }
+    texts::translate(text, lang)
 }
 
-/// Translates only exact default diagnostic causes; preserves hints and context.
+/// Translates the cause and the hint of a diagnostic. What has no translation stays in English:
+/// in Portuguese, all but the default message of each code.
 pub fn localize_diagnostic(diagnostic: &mut Diagnostic, lang: Lang) {
-    if let Some(cause) = translated_cause(diagnostic.code, &diagnostic.cause, lang) {
-        diagnostic.cause = cause.into();
+    if let Some(cause) = translated(diagnostic.code, &diagnostic.cause, lang) {
+        diagnostic.cause = cause;
+    }
+    if let Some(hint) = &mut diagnostic.hint {
+        if let Some(found) = translated(diagnostic.code, hint, lang) {
+            *hint = found;
+        }
     }
 }
 
-/// Translates exact default causes while preserving diagnostic order and data.
+/// [`localize_diagnostic`] for each one, in the same order.
 pub fn localize_diagnostics(mut diagnostics: Vec<Diagnostic>, lang: Lang) -> Vec<Diagnostic> {
     for diagnostic in &mut diagnostics {
         localize_diagnostic(diagnostic, lang);
@@ -95,28 +104,47 @@ pub fn localize_diagnostics(mut diagnostics: Vec<Diagnostic>, lang: Lang) -> Vec
     diagnostics
 }
 
-/// Localizes `diagnostics[]` in a results or validation document using canonical JSON.
-/// English returns the original bytes without parsing or serialization.
+/// Localizes `diagnostics[]` of a results or validation document, and the [`REASONS`] of its
+/// results, using canonical JSON. English returns the original bytes without parsing them.
 pub fn localize_document(document: &str, lang: Lang) -> Result<String, ApiError> {
     if lang == Lang::En {
         return Ok(document.into());
     }
     let mut value = crate::json::parse(document)?;
-    if let Some(diagnostics) = value
-        .get_mut("diagnostics")
-        .and_then(serde_json::Value::as_array_mut)
-    {
+    if let Some(diagnostics) = value.get_mut("diagnostics").and_then(Value::as_array_mut) {
         for diagnostic in diagnostics {
-            if let (Some(code), Some(cause)) =
-                (diagnostic["code"].as_str(), diagnostic["cause"].as_str())
-            {
-                if let Some(cause) = translated_cause(code, cause, lang) {
-                    diagnostic["cause"] = cause.into();
-                }
+            let code = diagnostic["code"].as_str().unwrap_or_default().to_owned();
+            for key in ["cause", "hint"] {
+                translate_field(diagnostic, key, &code, lang);
             }
         }
     }
+    localize_reasons(&mut value, lang);
     crate::json::canonical_value(value)
+}
+
+fn translate_field(object: &mut Value, key: &str, code: &str, lang: Lang) {
+    if let Some(field) = object.get_mut(key) {
+        if let Some(found) = field.as_str().and_then(|text| translated(code, text, lang)) {
+            *field = found.into();
+        }
+    }
+}
+
+/// Fields of the results that say in words why they lack something.
+pub const REASONS: [&str; 2] = ["reason", "stopped"];
+
+fn localize_reasons(value: &mut Value, lang: Lang) {
+    if value.is_object() {
+        for key in REASONS {
+            translate_field(value, key, "", lang);
+        }
+    }
+    match value {
+        Value::Object(fields) => fields.values_mut().for_each(|v| localize_reasons(v, lang)),
+        Value::Array(items) => items.iter_mut().for_each(|v| localize_reasons(v, lang)),
+        _ => {}
+    }
 }
 
 /// Explains a stable domain or API code in the explicitly selected language.

@@ -16,14 +16,11 @@ CATALOGS = {lang: json.loads((ROOT / f"crates/engine-api/messages/{lang}.json").
             for lang in ("en", "es", "pt")}
 
 
-def localized(diagnostics, lang):
-    """Build expected translations from the same embedded catalog source."""
-    result = deepcopy(diagnostics)
-    for diagnostic in result:
-        key = f"diagnostic.{diagnostic['code']}"
-        if key in CATALOGS["en"] and diagnostic["cause"] == CATALOGS["en"][key]:
-            diagnostic["cause"] = CATALOGS[lang][key]
-    return result
+def data(value):
+    """A document without its messages."""
+    if isinstance(value, dict):
+        return {k: data(v) for k, v in value.items() if k not in ("cause", "hint", "reason", "stopped")}
+    return [data(v) for v in value] if isinstance(value, list) else value
 
 
 class I18nTest(unittest.TestCase):
@@ -35,8 +32,12 @@ class I18nTest(unittest.TestCase):
         baseline = json.loads(caught.exception.document)
         for lang in ("en", "es", "pt"):
             with self.subTest(lang=lang):
-                expected = localized(english, lang)
-                self.assertEqual(engine.Engine.validate(INVALID, lang=lang)["diagnostics"], expected)
+                expected = engine.Engine.validate(INVALID, lang=lang)["diagnostics"]
+                self.assertEqual(data(expected), data(english))
+                for base, found in zip(english, expected):
+                    key = f"diagnostic.{base['code']}"
+                    if base["cause"] == CATALOGS["en"].get(key):
+                        self.assertEqual(found["cause"], CATALOGS[lang][key])
                 self.assertEqual(_native.validate(INVALID, lang)["diagnostics"], expected)
                 if lang != "en":
                     self.assertNotEqual(expected, english)
@@ -65,10 +66,10 @@ class I18nTest(unittest.TestCase):
             self.assertEqual(engine.run(model, lang="en").to_json(), baseline.to_json())
             self.assertEqual(_native.run(json.dumps(model), lang=None), baseline.to_json())
             for lang in ("es", "pt"):
-                expected = baseline.to_dict()
-                expected["diagnostics"] = localized(expected["diagnostics"], lang)
                 actual = engine.run(model, lang=lang)
-                self.assertEqual(actual.to_dict(), expected)
+                self.assertEqual(data(actual.to_dict()), data(baseline.to_dict()))
+                # Spanish has every text; Portuguese, only the default ones.
+                self.assertEqual(actual.to_dict() != baseline.to_dict(), warning and lang == "es")
                 self.assertEqual(actual.to_json(), _native.run(json.dumps(model), lang=lang))
         self.assertEqual(_native.validate(INVALID), _native.validate(INVALID, None))
         self.assertEqual(engine.validate(INVALID), engine.validate(INVALID, lang="en"))

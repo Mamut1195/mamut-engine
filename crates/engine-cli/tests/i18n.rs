@@ -90,10 +90,9 @@ fn run_errors_and_validation_use_the_shared_catalog_and_preserve_english_bytes()
 }
 
 #[test]
-fn valid_run_and_manifest_with_a_real_warning_are_language_independent() {
+fn a_real_warning_changes_language_and_the_manifest_does_not() {
     // A successful warning run emits a sealed manifest. Invalid models return
-    // cli-error/1 instead. This API warning is specific text left in English
-    // in phase 1; the unit test separately proves all message text is excluded.
+    // cli-error/1 instead.
     let mut input: Value = serde_json::from_str(VALID).unwrap();
     input["combinations"] = json!([{"id":"scaled","terms":[{"case":"D","factor":2.0}]}]);
     input["model"]["prescribed"] = json!([{"node":1,"dof":"Uy","value":-0.01}]);
@@ -139,7 +138,16 @@ fn valid_run_and_manifest_with_a_real_warning_are_language_independent() {
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stderr.is_empty());
         assert_eq!(fingerprints(&value(&output.stdout)), expected);
-        assert_eq!(output.stdout, default.stdout);
+        let mut expected = baseline.clone();
+        let results = &mut expected["engineResults"][0];
+        *results = value(
+            engine_api::localize_document(&results.to_string(), lang)
+                .unwrap()
+                .as_bytes(),
+        );
+        assert_eq!(value(&output.stdout), expected);
+        // Spanish has every text; Portuguese, only the default ones.
+        assert_eq!(output.stdout != default.stdout, lang == Lang::Es);
     }
 }
 

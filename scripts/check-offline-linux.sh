@@ -4,7 +4,7 @@
 set -euo pipefail
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
-gates=(namespace toolchain vendor tamper features fmt clippy test doc wasm)
+gates=(namespace toolchain vendor tamper messages features fmt clippy test doc wasm)
 
 if [[ ${1:-} != --inside ]]; then
     [[ $# == 1 && $1 == /* ]] || fail 'usage: bash scripts/check-offline-linux.sh /abs/evidence'
@@ -96,6 +96,7 @@ run_gate namespace verify_namespace
 run_gate toolchain toolchain_check
 run_gate vendor python3 -I scripts/check-vendor-crates.py
 run_gate tamper python3 -I scripts/test-vendor-crates.py --log-dir "$task/logs/tamper" --cargo "$(command -v cargo)"
+run_gate messages python3 -I scripts/check-messages.py
 run_gate features cargo --frozen tree -e features -p engine-cli
 run_gate fmt cargo fmt --all -- --check
 run_gate clippy cargo --frozen clippy --workspace --all-targets -- -D warnings

@@ -763,7 +763,24 @@ fn fingerprint_view(mut document: Value) -> Value {
             }
         }
     }
+    hide_reasons(&mut document);
     document
+}
+
+/// Leaves that there is a reason, and not its words.
+fn hide_reasons(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            for (key, field) in fields {
+                if field.is_string() && engine_api::REASONS.contains(&key.as_str()) {
+                    *field = true.into();
+                }
+                hide_reasons(field);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(hide_reasons),
+        _ => {}
+    }
 }
 
 #[derive(Clone)]
@@ -835,12 +852,14 @@ mod tests {
     use std::io;
 
     #[test]
-    fn fingerprint_view_excludes_only_diagnostic_text_and_keeps_all_data() {
-        let document = json!({"schema":"results/1", "status":"warning", "value":1.25, "diagnostics":[{
+    fn fingerprint_view_excludes_only_message_text_and_keeps_all_data() {
+        let document = json!({"schema":"results/1", "status":"warning", "value":1.25,
+            "stages":[{"id":"s", "reason":"English text"}], "diagnostics":[{
             "code":"ENG-E-0004", "severity":"warning", "entities":[{"kind":"node","id":99}],
             "cause":"English text", "hint":"Specific hint", "numericContext":2.5
         }]});
-        let expected = json!({"schema":"results/1", "status":"warning", "value":1.25, "diagnostics":[{
+        let expected = json!({"schema":"results/1", "status":"warning", "value":1.25,
+            "stages":[{"id":"s", "reason":true}], "diagnostics":[{
             "code":"ENG-E-0004", "severity":"warning", "entities":[{"kind":"node","id":99}], "numericContext":2.5
         }]});
         assert_eq!(fingerprint_view(document.clone()), expected);
