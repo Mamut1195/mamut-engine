@@ -417,6 +417,32 @@ class PublicFacadeTest(unittest.TestCase):
         with self.assertRaises(engine.InvalidInputError):
             engine.check_usage({"schema": "engine-usage/1"})
 
+    def test_matrices_of_a_cantilever(self):
+        length, e, inertia = 2.0, 200e9, 1e-5
+        s = engine.Structure(2)
+        s.material("m", E=e)
+        s.section("s", A=1e-2, I=inertia)
+        s.node(1, (0, 0))
+        s.node(2, (length, 0))
+        s.member(1, (1, 2), "s", "m")
+        s.fixed(1)
+        s.node_load("live", 2, fy=-1000.0)
+        model = s.model({"method": "linearStatic"})
+        found = engine.matrices(model, free=True, loads=True)
+        self.assertEqual([dof for _, dof in found["dofs"]], ["Ux", "Uy", "Rz"])
+        entries = found["entries"]
+        k = {(i, j): v for i, j, v in zip(entries["rows"], entries["cols"], entries["values"])}
+        self.assertAlmostEqual(k[1, 1] / (12 * e * inertia / length**3), 1, places=12)
+        self.assertAlmostEqual(k[2, 1] / (-6 * e * inertia / length**2), 1, places=12)
+        self.assertEqual(found["loads"][0]["values"], [0.0, -1000.0, 0.0])
+        with self.assertRaises(engine.InvalidInputError) as caught:
+            engine.matrices(model, part={"member": 99}, lang="es")
+        self.assertEqual(caught.exception.code, "ENG-E-0003")
+        token = engine.CancelToken()
+        token.cancel()
+        with self.assertRaises(engine.Cancelled):
+            engine.matrices(model, cancel=token)
+
     def test_static_checker_when_available_offline(self):
         checker = shutil.which("mypy") or shutil.which("pyright")
         if checker is None:

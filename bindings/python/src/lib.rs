@@ -375,6 +375,24 @@ mod python {
         })
     }
 
+    /// The equations of a model as a matrices/1 dictionary, computed without the GIL.
+    #[pyfunction(signature = (input_json, selection, cancel=None, lang=None))]
+    fn matrices(
+        py: Python<'_>,
+        input_json: &str,
+        selection: &str,
+        cancel: Option<PyRef<'_, CancelToken>>,
+        lang: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        guarded(py, || {
+            let lang = language(py, lang)?;
+            let token = cancel.map(|c| Arc::clone(&c.inner)).unwrap_or_default();
+            let found = py.detach(|| engine_api::matrices(input_json, selection, &token));
+            let document = outcome(py, found.localized(lang))?;
+            object(py, &parse_output(py, &document)?)
+        })
+    }
+
     fn fault_error(py: Python<'_>, fault: engine_api::AnalysisFault) -> PyErr {
         let diagnostic = fault
             .diagnostics
@@ -464,6 +482,7 @@ mod python {
         module.add_function(wrap_pyfunction!(json_to_toml, module)?)?;
         module.add_function(wrap_pyfunction!(validate, module)?)?;
         module.add_function(wrap_pyfunction!(run, module)?)?;
+        module.add_function(wrap_pyfunction!(matrices, module)?)?;
         module.add_function(wrap_pyfunction!(prepare, module)?)?;
         module.add_class::<NativePrepared>()?;
         super::parts::register(module)?;

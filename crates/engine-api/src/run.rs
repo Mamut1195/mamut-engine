@@ -18,6 +18,7 @@ pub(crate) mod liquefaction;
 mod load_envelopes;
 pub(crate) mod masonry;
 mod masonry_design;
+mod matrices;
 mod modal_pushover;
 pub(crate) mod nonlinear;
 pub(crate) mod pdelta_combinations;
@@ -61,6 +62,7 @@ use engine_contracts::{
 use engine_core::{Dim, EngineError, EntityRef, Severity};
 // The only place where the facade chooses its linear solver.
 pub(crate) use engine_linalg::ReferenceBackend as Backend;
+pub use matrices::matrices;
 pub use prepared::{AnalysisFault, CaseDisplacements, NodeDisplacement, PreparedLinear};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -437,18 +439,7 @@ fn execute(
     let total = (method.budget)(&execution);
     step(cancel, progress, "parse", 1, total)?;
     document["methods"] = json!(execution.methods);
-    let diagnostics = validation(&execution);
-    if diagnostics.iter().any(|d| d.severity == "error") {
-        return Err(Failure(
-            if diagnostics.iter().any(|d| d.code == "ENG-E-0013") {
-                Status::Unsupported
-            } else {
-                Status::Invalid
-            },
-            diagnostics,
-        ));
-    }
-    document["diagnostics"] = json!(diagnostics);
+    document["diagnostics"] = json!(accepted(&execution)?);
     step(cancel, progress, "model", 2, total)?;
     if let crate::methods::Runner::Standalone(execute) = method.execute {
         execute(&execution, cancel, progress, document, total)?;
@@ -486,6 +477,20 @@ fn execute(
         push_diagnostic(document, warning);
     }
     step(cancel, progress, "serialization", total, total)
+}
+
+/// The warnings of [`validation`], or its failure if it found errors.
+fn accepted(execution: &input::Execution) -> Result<Vec<Diagnostic>, Failure> {
+    let diagnostics = validation(execution);
+    if !diagnostics.iter().any(|d| d.severity == "error") {
+        return Ok(diagnostics);
+    }
+    let status = if diagnostics.iter().any(|d| d.code == "ENG-E-0013") {
+        Status::Unsupported
+    } else {
+        Status::Invalid
+    };
+    Err(Failure(status, diagnostics))
 }
 
 /// Solves the model, and adds its results without the designs that read them.

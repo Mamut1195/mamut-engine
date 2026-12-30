@@ -27,6 +27,7 @@ use serde_json::{json, Value};
 
 mod describe;
 mod error;
+mod matrices;
 #[cfg(unix)]
 mod signals;
 mod timeout;
@@ -176,6 +177,9 @@ impl EngineCli {
         if let Some(result) = usage::dispatch(&args, stdout) {
             return result.unwrap_or_else(|kind| report_failure(kind, operation, None, stderr));
         }
+        if let Some(code) = self.matrices(&args, (timeout, lang), stdin, stdout, stderr) {
+            return code;
+        }
         if let Some(code) = toml::dispatch(
             &args,
             operation,
@@ -193,8 +197,7 @@ impl EngineCli {
         if prepared.direct_validation {
             // Validate the timeout option without starting a timer on this short path.
             let input = match prepared.input.as_deref() {
-                Some("-") => read_engine_input(stdin),
-                Some(path) => read_engine_path(Some(Path::new(path))),
+                Some(source) => read_source(source, stdin),
                 None => Err(FailureKind::Usage),
             };
             let input = match input {
@@ -264,12 +267,7 @@ impl EngineCli {
         };
         let input = match prepared.input.as_deref() {
             Some(source) => {
-                let document = if source == "-" {
-                    read_engine_input(&mut *stdin)
-                } else {
-                    read_engine_path(Some(Path::new(source)))
-                };
-                let document = match document {
+                let document = match read_source(source, stdin) {
                     Ok(document) => toml::engine_input(source, document),
                     Err(kind) => return report_failure(kind, operation, None, stderr),
                 };
@@ -788,6 +786,15 @@ enum EngineInput {
     Document(Result<Rc<str>, FailureKind>),
     // MCP retains per-call reading from its compatibility transport.
     Path(Option<PathBuf>),
+}
+
+/// The document at a path, or in stdin for `-`.
+fn read_source(source: &str, stdin: &mut impl Read) -> Result<String, FailureKind> {
+    if source == "-" {
+        read_engine_input(stdin)
+    } else {
+        read_engine_path(Some(Path::new(source)))
+    }
 }
 
 fn read_engine_path(path: Option<&Path>) -> Result<String, FailureKind> {

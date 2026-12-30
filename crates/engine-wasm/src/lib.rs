@@ -92,6 +92,21 @@ pub fn check_usage(declaration: &str, documents: Vec<String>) -> Result<String, 
     json(&engine_api::check_usage(declaration, &documents).map_err(api_error)?)
 }
 
+/// Returns the equations of an engine-input/1 model, or of one part, as matrices/1.
+/// The selection is a JSON object; `{}` asks for the stiffness of the whole model.
+/// Invalid inputs and cancellation return matrices/1 without entries.
+#[wasm_bindgen]
+pub fn matrices(
+    input: &str,
+    selection: &str,
+    cancel: &CancelToken,
+    lang: Option<String>,
+) -> Result<String, JsValue> {
+    let lang = language(lang)?;
+    let outcome = engine_api::matrices(input, selection, &cancel.0);
+    Ok(outcome.localized(lang).document)
+}
+
 /// Validates engine-input/1 and returns localized canonical JSON diagnostics.
 /// The optional language accepts only en, es, or pt; omission selects English.
 /// API errors throw serialized ApiError strings; callback exceptions are rethrown.

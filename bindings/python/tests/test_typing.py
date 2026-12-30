@@ -121,6 +121,14 @@ class TypingContractTest(unittest.TestCase):
         usage = engine.schema("usage-report/1")
         self.assert_fields(types.UsageReport, usage)
         self.assert_fields(types.UsageFinding, usage["properties"]["findings"]["items"])
+        matrices = engine.schema("matrices/1")
+        fields = matrices["properties"]
+        for dto, spec in ((types.MatricesDocument, matrices), (types.MatrixPart, fields["part"]),
+                          (types.MatrixLocal, fields["local"]),
+                          (types.MatrixJoint, fields["joints"]["items"]),
+                          (types.MatrixEntries, matrices["$defs"]["entries"]),
+                          (types.MatrixLoads, matrices["$defs"]["loads"]["items"])):
+            self.assert_fields(dto, spec)
 
 
 if __name__ == "__main__":

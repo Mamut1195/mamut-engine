@@ -317,6 +317,22 @@ impl SolidProblem {
         finite(&f, "Loads")?;
         Ok(f)
     }
+    /// Displacements that no support gives, in order: node · dimension + axis.
+    pub fn free(&self) -> &[usize] {
+        &self.unknowns.free
+    }
+
+    /// Nodal forces f, N, with which the body without plastic strain is in `K u = f + r`: the
+    /// loads that act from outside, and those of its temperature, its pore pressure, and its
+    /// initial stress. K is the sum of [`SolidElement::stiffness`] and r are the reactions.
+    pub fn equivalent_forces(&self, loads: &SolidLoads) -> EResult<Vec<Real>> {
+        let level = self.level(loads)?;
+        let state = self.initial_state();
+        let still = self.respond(&self.elements, &state.displacements, &state, &level)?;
+        let still = still
+            .ok_or_else(|| EngineError::new("ENG-E-0007", "Its initial state has no solution."))?;
+        Ok(difference(&level.external, &still.internal))
+    }
     fn level(&self, loads: &SolidLoads) -> EResult<Level> {
         let nodes = self.mesh.nodes().len();
         let field = |values: &Option<Vec<Real>>, name: &str| -> EResult<Vec<Real>> {

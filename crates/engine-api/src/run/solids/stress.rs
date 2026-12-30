@@ -2,7 +2,7 @@
 use super::fields::Solved;
 use super::*;
 use crate::run::advanced::check_cancel;
-use crate::solids::stress::{Hold, Plan};
+use crate::solids::stress::{Hold, Plan, Stress};
 use engine_elements_solid::{
     principal_stresses, Advance, SolidLoads, SolidProblem, SolidState, Voigt,
 };
@@ -22,11 +22,7 @@ pub(super) fn run(
     cancel.check()?;
     let plans = stress.plans(body, options)?;
     let loads: Vec<SolidLoads> = plans.iter().map(|p| with_fields(p, solved)).collect();
-    let problem = SolidProblem::new(
-        body.mesh.clone(),
-        &stress.materials(body)?,
-        &stress.supports(body)?,
-    )?;
+    let problem = problem(stress, body)?;
     let mut check = || check_cancel(cancel);
     // None for a stage that did not reach its whole load.
     let mut states: Vec<Option<SolidState>> = Vec::with_capacity(plans.len());
@@ -93,8 +89,16 @@ pub(super) fn run(
     Ok(())
 }
 
+pub(super) fn problem(stress: &Stress, body: &Body) -> Result<SolidProblem, Failure> {
+    Ok(SolidProblem::new(
+        body.mesh.clone(),
+        &stress.materials(body)?,
+        &stress.supports(body)?,
+    )?)
+}
+
 /// The loads of a stage with what the flows and the heat runs gave.
-fn with_fields(plan: &Plan, solved: &Solved) -> SolidLoads {
+pub(super) fn with_fields(plan: &Plan, solved: &Solved) -> SolidLoads {
     let mut loads = plan.loads.clone();
     if let Some(flow) = plan.flow {
         loads.pore_pressure = Some(solved.pore_pressures[flow].clone());

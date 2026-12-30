@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 import json
 from functools import lru_cache
-from typing import Any, Callable, ParamSpec, TypeAlias, TypeVar, cast
+from typing import Any, Callable, Literal, ParamSpec, TypeAlias, TypeVar, cast
 
 from . import _native
 from . import _validation as checks
@@ -30,7 +30,7 @@ from .errors import (
 )
 from .types import (
     Capabilities, CaseDisplacements, JSONDocument, JSONValue, ModelDocument, Progress,
-    ResultDiagnostic, ResultsDocument, ResultStaged_result, UsageReport, ValidationReport, VersionInfo,
+    ResultDiagnostic, ResultsDocument, ResultStaged_result, MatricesDocument, MatrixPart, UsageReport, ValidationReport, VersionInfo,
 )
 from .units import Units, UnitSystem
 
@@ -870,6 +870,30 @@ def _execute_own(document: ModelDocument, cancel: CancelToken | None) -> Results
         raise
 
 
+def matrices(model: ModelLike, *,
+             matrix: Literal["stiffness", "mass", "geometric"] = "stiffness",
+             part: MatrixPart | None = None, free: bool = False, loads: bool = False,
+             lang: str = "en", cancel: CancelToken | None = None) -> MatricesDocument:
+    """Las ecuaciones que resuelve run: del modelo entero, o de una pieza con part.
+
+        engine.matrices(model, part={"member": 1}, loads=True)
+
+    part es {"member": id}, {"shell": id} o {"cell": posición en la malla de solids}. free deja
+    solo las ecuaciones que se resuelven, sin apoyos ni desplazamientos ligados; loads añade las
+    fuerzas de cada caso. entries trae el triángulo inferior por filas, columnas y valores, que
+    es lo que piden numpy y scipy.sparse. Todo en SI y ejes globales; local, en los de la pieza.
+    """
+    _language(lang)
+    if cancel is not None and not isinstance(cancel, CancelToken):
+        raise checks.invalid("cancel debe ser CancelToken o None")
+    selection: dict[str, Any] = {"matrix": matrix, "free": free, "loads": loads}
+    if part is not None:
+        selection["part"] = part
+    return cast(MatricesDocument, _call(
+        _native.matrices, _input(model), checks.dumps(selection),
+        cancel=cancel._token if cancel is not None else None, lang=lang))
+
+
 class PreparedLinear:
     """Modelo linearStatic factorizado una vez.
 
@@ -904,6 +928,7 @@ class Engine:
     validate = staticmethod(validate)
     run = staticmethod(run)
     prepare = staticmethod(prepare)
+    matrices = staticmethod(matrices)
     capabilities = staticmethod(capabilities)
     schema = staticmethod(schema)
     explain = staticmethod(explain)

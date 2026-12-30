@@ -46,6 +46,9 @@ def run(
     into recibe los campos de ese mismo documento, sin volver a leer el texto."""
     ...
 
+def matrices(input_json: str, selection: str, cancel: CancelToken | None = None,
+             lang: str | None = None) -> dict[str, Any]: ...
+
 class PreparedLinear:
     """Modelo linearStatic ya factorizado. No se envía a otro hilo."""
 

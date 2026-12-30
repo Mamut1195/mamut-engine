@@ -167,8 +167,8 @@ pub use results::{
 pub use results::{RecordSpectrum, SpectrumPoint};
 pub use results::{SoilTest, SoilTestAashto, SoilTestUnified, SoilTestValue};
 pub use run::{
-    exit_code, run, run_parsed, AnalysisFault, CaseDisplacements, NodeDisplacement, Outcome,
-    PreparedLinear, Status,
+    exit_code, matrices, run, run_parsed, AnalysisFault, CaseDisplacements, NodeDisplacement,
+    Outcome, PreparedLinear, Status,
 };
 pub use usage::{check_usage, UsageFinding, UsageProblem, UsageReport};
 
@@ -351,9 +351,9 @@ pub fn capabilities() -> Value {
     let mut capabilities = json!({
         "run": true,
         "operations": ["version", "capabilities", "schema", "explain", "validate", "run", "prepare",
-            "check_usage"],
+            "check_usage", "matrices"],
         "schemas": {"engine-input/1": {"validate": true}, "results/1": {"emit": true},
-            "validate-report/1": {"emit": true}},
+            "validate-report/1": {"emit": true}, "matrices/1": {"emit": true}},
         "validation": "topology",
         "combinations": {"run": true},
         "elements": run::element_kinds(),
@@ -409,6 +409,7 @@ const SCHEMAS: &[(&str, &str)] = &[
         "usage-report/1",
         include_str!("../schemas/usage-report-1.json"),
     ),
+    ("matrices/1", include_str!("../schemas/matrices-1.json")),
 ];
 
 /// Lists all kinds supported by `schema()`, in registry order.

@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mamut:matrices:1",
+  "title": "matrices/1",
+  "description": "Equations of an engine-input/1 model, whole or of one part, in SI and global axes: N, m, rad, kg. Without a part, K u = loads + reactions, and the forces of the diaphragms and rigid links if there are, where u are the displacements of results/1. With a failure there are only status and diagnostics.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "engine_version", "input_sha256", "status", "diagnostics"],
+  "properties": {
+    "schema": {"const": "matrices/1"},
+    "engine_version": {"type": "string"},
+    "input_sha256": {"type": ["string", "null"], "description": "Of the model, as in results/1."},
+    "status": {"enum": ["ok", "warning", "invalid", "unsupported", "notConverged", "unstable", "cancelled", "timeout", "internalError"]},
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "severity", "entities", "cause", "hint"],
+        "properties": {
+          "code": {"type": "string"},
+          "severity": {"enum": ["info", "warning", "error"]},
+          "entities": {"type": "array", "items": {"type": "object"}},
+          "cause": {"type": "string"},
+          "hint": {"type": ["string", "null"]},
+          "data": {"type": "object"}
+        }
+      }
+    },
+    "matrix": {"enum": ["stiffness", "mass", "geometric"], "description": "geometric is what the axial forces of the reference case of pDelta or buckling.linear add to the stiffness."},
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "member": {"type": "integer", "minimum": 0},
+        "shell": {"type": "integer", "minimum": 0},
+        "cell": {"type": "integer", "minimum": 0, "description": "Position in the mesh of solids, from zero."}
+      },
+      "description": "Absent for the whole model."
+    },
+    "free": {"type": "boolean", "description": "Only the equations that are solved: without supports, and with the tied displacements in those that carry them. Their loads include what the given displacements of the supports push."},
+    "order": {"type": "integer", "minimum": 0, "description": "Rows and columns of the matrix."},
+    "dofs": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [{"type": "integer", "minimum": 0}, {"enum": ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]}],
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "description": "Node and component of each row. In solids the node is its position in the mesh, from zero."
+    },
+    "entries": {"$ref": "#/$defs/entries", "description": "Lower triangle of the matrix, which is symmetric."},
+    "loads": {"$ref": "#/$defs/loads"},
+    "joints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["node", "member", "position"],
+        "properties": {
+          "node": {"type": "integer"},
+          "member": {"type": "integer"},
+          "position": {"type": "number", "description": "x/L"}
+        }
+      },
+      "description": "Nodes that member_parts adds inside the members."
+    },
+    "local": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["axes", "order", "displacements", "entries"],
+      "properties": {
+        "axes": {
+          "type": "array",
+          "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Global directions of local x, y, and z."
+        },
+        "order": {"type": "integer", "minimum": 0, "description": "Rows of the local matrix: one per node in a bar, and otherwise those of dofs, in local axes."},
+        "displacements": {"$ref": "#/$defs/entries", "description": "T, with d = T u: local displacements of the ends from those of the nodes, rigid arms included. All its entries, not only a triangle."},
+        "entries": {"$ref": "#/$defs/entries", "description": "Lower triangle of the local matrix k, with Tᵀ k T the one in global axes."},
+        "loads": {"$ref": "#/$defs/loads"}
+      },
+      "description": "A member or shell in its own axes: its end forces are k d − loads. Absent in springs and solids."
+    }
+  },
+  "$defs": {
+    "entries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows", "cols", "values"],
+      "properties": {
+        "rows": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "cols": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "values": {"type": "array", "items": {"type": "number"}}
+      },
+      "description": "Row, column, and value of each entry that is not zero, from zero."
+    },
+    "loads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["case", "values"],
+        "properties": {
+          "case": {"type": "string", "description": "Load case, or stage of solids."},
+          "values": {"type": "array", "items": {"type": "number"}}
+        }
+      },
+      "description": "Forces of each case in every row, span loads and temperature included; in a part, only what acts on it."
+    }
+  }
+}

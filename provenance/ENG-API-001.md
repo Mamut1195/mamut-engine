@@ -292,3 +292,15 @@ lo sepa. `EngineError::with` no pisa un dato que ya está: el primero que lo pon
 
 Comprobado en `crates/engine-api/tests/diagnostic_data.rs`, con cada límite provocado y sus números a mano:
 `12EI/L³` para el periodo que falta en la tabla y `π²EI/L²` para la carga de pandeo.
+
+## Matrices del modelo (MAM-1055)
+
+- Autor: Amp · 2026-12-30. Revisor de sala limpia: PENDING.
+- Fuentes: ninguna externa.
+
+`matrices` no calcula ninguna rigidez: lee la del mismo ensamblado que usa `run`. Lo único propio es la relación entre
+los ejes globales y los de la pieza, `d = T u`, con el giro `u + θ × a` de un brazo rígido `a`, y su dual en fuerzas,
+`M − a × F`. Por eso `k_local = B k Bᵀ` no necesita invertir nada.
+
+Comprobado en `crates/engine-api/tests/matrices.rs`: `k d − f` da las fuerzas de extremo de `run` en los ejemplos
+lineales, la suma de las piezas da la matriz entera, y los modos y la carga de pandeo de `run` cumplen sus ecuaciones.

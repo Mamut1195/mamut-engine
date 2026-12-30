@@ -42,7 +42,7 @@ pub(crate) fn parse_global_args(
             // even if it later rejects it. Do not reinterpret it as timeout.
             if matches!(
                 arg.as_str(),
-                "--catalog" | "--workflow" | "--progress" | "--input"
+                "--catalog" | "--workflow" | "--progress" | "--input" | "--selection"
             ) {
                 if let Some(value) = args.next() {
                     forwarded.push(value.clone());

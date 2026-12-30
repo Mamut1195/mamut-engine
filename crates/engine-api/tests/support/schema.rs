@@ -14,7 +14,8 @@ fn audit(schema: &Value) {
     for (key, value) in schema.as_object().unwrap() {
         match key.as_str() {
             "$schema" | "$id" | "title" | "description" | "type" | "required" | "enum"
-            | "const" | "minItems" | "maxItems" | "minimum" | "maximum" => {}
+            | "const" | "minItems" | "maxItems" | "minProperties" | "maxProperties" | "minimum"
+            | "maximum" => {}
             "$ref" => {
                 let reference = value.as_str().unwrap();
                 assert!(
@@ -124,6 +125,12 @@ fn valid(root: &Value, schema: &Value, value: &Value) -> bool {
         "maxItems" => value
             .as_array()
             .is_none_or(|items| items.len() as u64 <= rule.as_u64().unwrap()),
+        "minProperties" => value
+            .as_object()
+            .is_none_or(|fields| fields.len() as u64 >= rule.as_u64().unwrap()),
+        "maxProperties" => value
+            .as_object()
+            .is_none_or(|fields| fields.len() as u64 <= rule.as_u64().unwrap()),
         "minimum" => value.as_f64().is_none_or(|n| n >= rule.as_f64().unwrap()),
         "maximum" => value.as_f64().is_none_or(|n| n <= rule.as_f64().unwrap()),
         "pattern" => value

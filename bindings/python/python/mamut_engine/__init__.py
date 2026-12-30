@@ -29,6 +29,7 @@ from .facade import (
     capabilities as capabilities,
     check_usage as check_usage,
     explain as explain,
+    matrices as matrices,
     prepare as prepare,
     run as run,
     schema as schema,
@@ -367,6 +368,8 @@ from .views import (
 from .types import (
     Capabilities as Capabilities,
     CaseDisplacements as CaseDisplacements,
+    MatricesDocument as MatricesDocument,
+    MatrixPart as MatrixPart,
     ModelDocument as ModelDocument,
     NodeDisplacement as NodeDisplacement,
     Progress as Progress,

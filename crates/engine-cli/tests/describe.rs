@@ -117,6 +117,7 @@ fn description_is_valid_deterministic_and_has_a_versioned_digest_snapshot() {
             "schema",
             "explain",
             "usage",
+            "matrices",
             "methods",
             "compile",
             "validate",
@@ -298,6 +299,52 @@ fn usage_compares_an_application_with_the_engine() {
 }
 
 #[test]
+fn matrices_writes_what_the_api_gives_from_json_and_toml() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine-api/fixtures/input/valid");
+    let json = folder.join("cantilever-linear-static.json");
+    let text = fs::read_to_string(&json).unwrap();
+    let toml = Path::new(env!("CARGO_TARGET_TMPDIR")).join("matrices.toml");
+    fs::write(&toml, engine_toml::json_to_toml(&text).unwrap()).unwrap();
+    let member = serde_json::from_str::<Value>(&text).unwrap()["model"]["members"][0]["id"].clone();
+    let selection = json!({"part": {"member": member}, "loads": true}).to_string();
+    let schema = engine_api::schema("matrices/1").unwrap();
+    let expected = engine_api::matrices(&text, &selection, &Default::default()).document;
+    let expected: Value = serde_json::from_str(&expected).unwrap();
+    for path in [&json, &toml] {
+        let args = [
+            "matrices",
+            "--input",
+            path.to_str().unwrap(),
+            "--selection",
+            &selection,
+        ];
+        let mut found = checked_json(&run(&args, 0), schema);
+        // The text of the TOML document is another one, with its own fingerprint.
+        found["input_sha256"] = expected["input_sha256"].clone();
+        assert_eq!(found, expected);
+    }
+    let path = json.to_str().unwrap();
+    let missing = r#"{"part":{"member":99}}"#;
+    let args = ["matrices", "--input", path, "--selection", missing];
+    let error = error_schema::assert_error_stream(&run(&args, 2).stderr, 2);
+    assert_eq!(error["code"], "ENG-E-0003");
+    assert_eq!(error["engineResults"][0]["schema"], "matrices/1");
+    let spanish = command()
+        .args(["--lang", "es"])
+        .args(args)
+        .output()
+        .unwrap();
+    let spanish: Value = serde_json::from_slice(&spanish.stderr).unwrap();
+    assert_ne!(
+        spanish["diagnostics"][0]["cause"],
+        error["diagnostics"][0]["cause"]
+    );
+    let args = ["matrices", "--input", path, "--timeout", "1e-9"];
+    let error = error_schema::assert_error_stream(&run(&args, 6).stderr, 6);
+    assert_eq!(error["outcome"], "timeout");
+}
+
+#[test]
 fn invalid_queries_and_extra_arguments_exit_two_with_empty_stdout() {
     for args in [
         vec!["schema"],
@@ -305,6 +352,10 @@ fn invalid_queries_and_extra_arguments_exit_two_with_empty_stdout() {
         vec!["schema", "engine-input/1", "--json"],
         vec!["usage"],
         vec!["usage", "--input"],
+        vec!["matrices"],
+        vec!["matrices", "--input"],
+        vec!["matrices", "--input", "a", "--input", "a"],
+        vec!["matrices", "--input", "a", "--selection"],
         vec!["explain"],
         vec!["explain", "unknown"],
         vec!["explain", "unknown", "--json"],

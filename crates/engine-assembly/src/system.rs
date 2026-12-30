@@ -336,13 +336,18 @@ impl<B: LinAlgBackend> LinearSystem<B> {
         }
     }
 
+    /// Reduced mass `T_fᵀ M T_f`, in the order of [`Self::reduced_stiffness`].
+    pub fn reduced_mass(&self, kind: MassKind) -> &SymMatrix {
+        match kind {
+            MassKind::Lumped => &self.lumped_free,
+            MassKind::Consistent => &self.consistent_free,
+        }
+    }
+
     /// Indicates whether M_ff contains exactly zero rows/columns after supports and MPC.
     /// Uses no tolerances and does not classify a small positive mass as zero.
     pub fn has_massless_dofs(&self, kind: MassKind) -> bool {
-        let mass = match kind {
-            MassKind::Lumped => &self.lumped_free,
-            MassKind::Consistent => &self.consistent_free,
-        };
+        let mass = self.reduced_mass(kind);
         let Some(lower) = mass.lower() else {
             return mass
                 .dense()

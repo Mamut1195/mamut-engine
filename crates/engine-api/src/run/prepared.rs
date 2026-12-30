@@ -1,5 +1,5 @@
 //! Prepared linearStatic solve that returns nodal displacements only.
-use super::{assemble_elements, build_members, diagnostic, validation, Backend, Failure};
+use super::{assemble_elements, build_members, diagnostic, Backend, Failure};
 use crate::{input, ApiError, CancelToken, Diagnostic, Status};
 use engine_assembly::LinearSystem;
 use engine_contracts::CaseRef;
@@ -157,18 +157,7 @@ impl PreparedLinear {
             crate::methods::INPUT_CONTRACT,
             execution.allow_experimental,
         )?;
-        let diagnostics = validation(&execution);
-        if diagnostics.iter().any(|d| d.severity == "error") {
-            let status = if diagnostics.iter().any(|d| d.code == "ENG-E-0013") {
-                Status::Unsupported
-            } else {
-                Status::Invalid
-            };
-            return Err(AnalysisFault {
-                status,
-                diagnostics,
-            });
-        }
+        super::accepted(&execution)?;
         let seismic = super::seismic::resolve(&execution, Some(cancel))?;
         super::seismic::apply(&mut execution.model, &seismic);
         let members = build_members(&execution, 1)?;
