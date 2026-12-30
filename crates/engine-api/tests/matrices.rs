@@ -268,7 +268,8 @@ fn modes_and_buckling_loads_satisfy_their_equations() {
     let m = matrix(&found);
     for mode in results["modes"].as_array().unwrap() {
         let shape = at_dofs(&found, &mode["shape"], "displacements");
-        let square = mode["angular_frequency"].as_f64().unwrap().powi(2);
+        let frequency = mode["angular_frequency"].as_f64().unwrap();
+        let square = frequency * frequency;
         let inertia: Vec<f64> = times(&m, &shape).iter().map(|v| v * square).collect();
         close(
             &times(&k, &shape),

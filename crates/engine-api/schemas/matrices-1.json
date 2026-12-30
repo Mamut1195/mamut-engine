@@ -30,13 +30,12 @@
     "part": {
       "type": "object",
       "additionalProperties": false,
-      "minProperties": 1,
-      "maxProperties": 1,
       "properties": {
         "member": {"type": "integer", "minimum": 0},
         "shell": {"type": "integer", "minimum": 0},
         "cell": {"type": "integer", "minimum": 0, "description": "Position in the mesh of solids, from zero."}
       },
+      "oneOf": [{"required": ["member"]}, {"required": ["shell"]}, {"required": ["cell"]}],
       "description": "Absent for the whole model."
     },
     "free": {"type": "boolean", "description": "Only the equations that are solved: without supports, and with the tied displacements in those that carry them. Their loads include what the given displacements of the supports push."},
