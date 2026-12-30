@@ -18,7 +18,7 @@ from .types import (
     ResultReinforcement, ResultReinforcement_layer,
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultMember_ground, ResultMember_pressure, ResultRaft_result,
-    ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultNode_history, ResultParticipation, ResultPunching_point,
+    ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultHistory_parts, ResultNode_history, ResultParticipation, ResultPunching_point,
     ResultHinge_state, ResultIsolator_state, ResultPushover_performance_result, ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
     ResultHarmonic_peak, ResultHarmonic_result, ResultWave_member, ResultWave_node, ResultWave_rows,
@@ -1037,6 +1037,18 @@ class Envelope(_Responses[ResultEnvelope]):
         return found
 
     @property
+    def residual(self) -> tuple[float, dict[int, NodeResults]] | None:
+        """Lo que añade la masa fuera de los modos, en las direcciones con residual.
+
+        Es una respuesta estática con su signo: el cortante basal y los nudos por id. La
+        envolvente suma su cuadrado al de los modos juntos."""
+        found = self.data.get("residual")
+        if found is None:
+            return None
+        shear, = _values(self._scale, (found["base_shear"],), ("force",))
+        return shear, {n["id"]: NodeResults(n, self._scale) for n in found["nodes"]}
+
+    @property
     def base_force(self) -> tuple[float, ...]:
         """Fuerza sobre el suelo según X, Y y Z."""
         return _values(self._scale, self.data["base_force"], ("force",) * 3)
@@ -1102,6 +1114,20 @@ class NodeHistory(_View[ResultNode_history]):
 
         Vacía si el análisis solo tiene acelerogramas."""
         return [_values(self._scale, row, _MOTION) for row in self.data.get("velocities", [])]
+
+    @property
+    def parts(self) -> ResultHistory_parts | None:
+        """De qué se compone el desplazamiento (Ux, Uy, Uz), para seguirlo a mano.
+
+        Es constant, más la suma por acelerograma de modes · D - rest · a: D es el
+        desplazamiento de un oscilador con el periodo de cada modo y a la aceleración del
+        suelo. constant va en unidades de longitud y rest en s². None si hay fuerzas, un
+        estado inicial, otro amortiguamiento o integración directa."""
+        found = self.data.get("parts")
+        if found is None:
+            return None
+        constant = _values(self._scale, found["constant"], ("length",) * 3)
+        return {**found, "constant": list(constant)}
 
 
 class MemberHistory(_View[ResultMember_history]):

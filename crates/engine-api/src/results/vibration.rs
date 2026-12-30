@@ -337,6 +337,9 @@ impl Scale {
         for row in rows.chain(&mut node.accelerations) {
             six(row, self.length, radian);
         }
+        for value in node.parts.iter_mut().flat_map(|p| &mut p.constant) {
+            *value = self.length.from_si(*value);
+        }
     }
 
     pub(super) fn moving_loads(&self, found: &mut MovingLoads) {

@@ -124,6 +124,58 @@ fn constant_acceleration_in_every_unit_system() -> Checked {
     Ok(())
 }
 
+/// Two masses, a load that stays, and only one mode: the parts of the tip, with an oscillator
+/// computed here, give its displacement in every step.
+#[test]
+fn the_parts_of_a_node_add_up_to_its_displacement() -> Checked {
+    for units in UnitSystem::ALL {
+        let si = |value: f64, dimension| units.unit(dimension).from_si(value);
+        let mut s = column(units);
+        s.node(3, [0.0, si(2.0 * HEIGHT, Dimension::LENGTH), 0.0]);
+        s.member(2, [2, 3], "s", "m");
+        s.mass(3, [si(MASS, Dimension::MASS), 0.0, 0.0, 0.0, 0.0, 0.0]);
+        let load = [si(700.0, Dimension::FORCE), 0.0, 0.0, 0.0, 0.0, 0.0];
+        s.node_load("W", 3, load);
+        let shaken = [ACCELERATION, -0.4 * ACCELERATION];
+        let motions = shaken.map(|a| GroundMotion {
+            direction: [1.0, 0.0, 0.0],
+            accelerations: vec![si(a, Dimension::ACCELERATION); 101],
+        });
+        let results = s.time_history(&TimeHistoryOptions {
+            modes: 1,
+            motions: motions.to_vec(),
+            time_step: STEP,
+            nodes: vec![3],
+            static_loads: vec![("W".into(), 2.0)],
+            ..Default::default()
+        })?;
+        let history = results.time_history().ok_or("history")?;
+        let node = history.node(3).ok_or("node")?;
+        let parts = node.parts.as_ref().ok_or("parts")?;
+        let omega = std::f64::consts::TAU / history.periods[0];
+        let to_si = |value: f64| units.unit(Dimension::LENGTH).to_si(value);
+        let constant = to_si(parts.constant[0]);
+        // A cantilever of length 2 H under 2 · 700 N.
+        close(
+            constant,
+            1400.0 * math::powi(2.0 * HEIGHT, 3) / 6e6,
+            constant,
+        );
+        // Both the mode and what it leaves out count.
+        assert!(parts.modes[0][0][0] > 1.1);
+        assert!(parts.rest[0][0].abs() * omega * omega > 1e-3);
+        for (i, row) in node.displacements.iter().enumerate() {
+            let cosine = math::cos(omega * STEP * i as f64);
+            let moved = shaken.iter().enumerate().map(|(d, a)| {
+                let oscillator = -a / (omega * omega) * (1.0 - cosine);
+                parts.modes[d][0][0] * oscillator - parts.rest[d][0] * a
+            });
+            close(to_si(row[0]), constant + moved.sum::<f64>(), constant);
+        }
+    }
+    Ok(())
+}
+
 fn status(document: &Value) -> (Status, String) {
     let outcome = engine_api::run(&document.to_string(), &CancelToken::new(), |_| {});
     (outcome.status, outcome.document)

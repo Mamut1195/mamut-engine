@@ -80,6 +80,8 @@ pub struct TimeHistoryResults {
     /// Divisions of each interval in the coefficients of `patterns`.
     divisions: usize,
     motions: Vec<[Real; 3]>,
+    /// `Γ_jd` of each mode: one value per motion.
+    participation: Vec<Vec<Real>>,
     patterns: Vec<Pattern>,
     shapes: Vec<Shape>,
 }
@@ -96,6 +98,20 @@ struct Pattern {
 struct Shape {
     global: Vec<Real>,
     accelerations: Vec<Real>,
+}
+
+/// What the displacement of a node, `[Ux, Uy, Uz]`, is made of:
+/// `u(t) = constant + Σ_d (Σ_j modes_dj D_jd(t) − rest_d a_d(t))`, where
+/// `D̈ + 2 ζ ω_j Ḋ + ω_j² D = −a_d(t)` from rest.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NodeParts {
+    /// For each motion and mode, `Γ_jd φ_j`.
+    pub modes: Vec<Vec<[Real; 3]>>,
+    /// For each motion, static displacement of the mass outside the modes under a unit
+    /// acceleration, s².
+    pub rest: Vec<[Real; 3]>,
+    /// Displacement of the static state, m.
+    pub constant: [Real; 3],
 }
 
 impl TimeHistory {
@@ -175,6 +191,7 @@ impl TimeHistory {
             .max(1);
         let mut represented = vec![0.0; motions.len()];
         let mut remaining: Vec<_> = directions.iter().map(|(_, force)| force.clone()).collect();
+        let mut participation = Vec::with_capacity(count);
         let mut patterns = Vec::with_capacity(count + motions.len());
         let mut shapes = Vec::with_capacity(count + motions.len());
         for (mode, &eigenvalue) in spectrum.eigenvalues.iter().enumerate() {
@@ -190,6 +207,7 @@ impl TimeHistory {
             let global = constraints.expand(&free)?;
             let force = multiply(mass, &global)?;
             let mut load = vec![0.0; steps];
+            let mut factors = Vec::with_capacity(motions.len());
             for (((motion, (_, inertia)), left), total) in motions
                 .iter()
                 .zip(&directions)
@@ -201,10 +219,12 @@ impl TimeHistory {
                     *left -= factor * f;
                 }
                 *total += factor * factor;
+                factors.push(factor);
                 for (value, a) in load.iter_mut().zip(motion.accelerations) {
                     *value += factor * a;
                 }
             }
+            participation.push(factors);
             let step = options.time_step;
             let motion = oscillator(eigenvalue, options.damping, step, divisions, &load);
             finite(&motion.accelerations)?;
@@ -260,6 +280,7 @@ impl TimeHistory {
             modal_mass_fractions,
             divisions,
             motions: motions.iter().map(|m| m.direction).collect(),
+            participation,
             patterns,
             shapes,
         })
@@ -376,7 +397,7 @@ impl TimeHistoryResults {
                 steps: self.steps,
                 divisions: self.divisions,
             },
-            motions: &self.motions,
+            results: self,
         })
     }
 
@@ -424,7 +445,7 @@ impl TimeHistoryResults {
 #[derive(Clone, Debug)]
 pub struct Recovery<'a> {
     sum: Superposition<'a>,
-    motions: &'a [[Real; 3]],
+    results: &'a TimeHistoryResults,
 }
 
 impl<'a> std::ops::Deref for Recovery<'a> {
@@ -446,7 +467,37 @@ impl Recovery<'_> {
     ///
     /// ENG-E-0008 for nonfinite values.
     pub fn peak_steps(&self) -> EResult<Vec<usize>> {
-        let steps = self.motions.iter().map(|d| self.sum.peak_step(*d));
+        let motions = self.results.motions.iter();
+        let steps = motions.map(|d| self.sum.peak_step(*d));
         steps.map(|found| Ok(found?.0)).collect()
+    }
+
+    /// The part of each mode, of the mass outside them, and of the static state in the
+    /// displacement of a node.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0003 if the node does not exist.
+    pub fn parts(&self, node: NodeId) -> EResult<NodeParts> {
+        let first = self.sum.responses.node(node)?;
+        let rows = [0, 1, 2].map(|axis| self.sum.responses.row(first + axis));
+        let TimeHistoryResults {
+            periods,
+            participation,
+            motions,
+            ..
+        } = self.results;
+        // The pattern of a mode is φ/ω², and those of the motions follow them.
+        let mode = |j: usize, d: usize| {
+            let omega = std::f64::consts::TAU / periods[j];
+            rows.map(|(row, _)| row[j] * omega * omega * participation[j][d])
+        };
+        let modes = |d| (0..periods.len()).map(|j| mode(j, d)).collect();
+        let rest = |d| rows.map(|(row, _)| row[periods.len() + d]);
+        Ok(NodeParts {
+            modes: (0..motions.len()).map(modes).collect(),
+            rest: (0..motions.len()).map(rest).collect(),
+            constant: rows.map(|(_, constant)| constant),
+        })
     }
 }

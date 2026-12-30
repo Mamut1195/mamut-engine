@@ -736,7 +736,7 @@ built in. `directional_factors` multiply each spectrum in every rule.
 A few modes leave mass out, above all in stiff or low stories. `residual_acceleration` in a
 direction applies it to that mass as a static load, which adds with SRSS. It is usually the
 acceleration of the spectrum at period zero. Compare `cumulative_mass_fraction` before
-leaving it out.
+leaving it out. `residual` in the envelope of the direction has what it adds, with its sign.
 
 `minimum_base_shear` in a direction, in N, is the least base shear that a code accepts, such as
 a share of the static one. If the shear is smaller, the spectrum of that direction is
@@ -3441,6 +3441,11 @@ mode, or `rayleigh`. The modes that are not requested follow the loads staticall
 instants: use them for drifts and envelopes. The values of `peakN`, `oppositeN`, and the cases of a
 control act together, and those are the ones for `concrete_design` and `foundations`.
 `randomVibration` and `footfall` have none, so they accept neither block.
+
+**What a displacement is made of.** With ground motions from rest and one `damping` ratio, each node of
+`history_nodes` has `parts`, to follow its displacement by hand: `constant`, that of `static_loads`, plus the
+sum over the motions of `modes` times `D(t)`, minus `rest` times the acceleration of the ground. `D` is the
+displacement of an oscillator with the period of the mode, and `rest` stands for the modes left out.
 
 **Forces in time.** A blast on the case `push`, let go from a deformed position:
 

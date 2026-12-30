@@ -706,6 +706,13 @@ class StructureTest(unittest.TestCase):
         self.close(spectrum.envelopes[-1].base_shear, 3.0 * mass)
         self.close(spectrum.envelopes[-1].nodes[-1].ux, 3.0 * mass / k)
         self.close(spectrum.envelopes[-1].base_force[0], 3.0 * mass)
+        self.assertIsNone(spectrum.envelopes[0].residual)
+        # Un modo tiene toda la masa: fuera de él no queda nada.
+        whole = s.response_spectrum(1, [((1, 0), [(0, 3.0), (10, 3.0)])], damping=0.05,
+                                    residual=[2.0]).envelopes[0].residual
+        assert whole is not None
+        self.assertAlmostEqual(whole[0], 0.0, delta=1e-9 * mass)
+        self.assertAlmostEqual(whole[1][parts + 1].ux, 0.0, delta=1e-9 * mass / k)
 
         # Aceleración constante sin amortiguamiento: u = -a/w² (1 - cos wt).
         shaken = s.time_history(1, [((1, 0), [3.0] * 50)], time_step=0.01, damping=0.0,
@@ -715,6 +722,10 @@ class StructureTest(unittest.TestCase):
                     for i in range(50)]
         for row, u in zip(history.node(parts + 1).displacements, expected):
             self.assertAlmostEqual(row[0], u, delta=1e-9 * mass / k)
+        found = history.node(parts + 1).parts
+        self.close(found["modes"][0][0][0], 1.0)
+        self.assertAlmostEqual(found["rest"][0][0], 0.0, delta=1e-9 * mass / k)
+        self.assertEqual(found["constant"][1], history.node(parts + 1).displacements[0][1])
         self.assertRaises(KeyError, history.node, 1)
         self.assertRaises(KeyError, history.member, 3)
         peak, = history.peaks

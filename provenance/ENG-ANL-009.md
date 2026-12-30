@@ -44,6 +44,12 @@ La respuesta se escribe con patrones `K g = f`: `f_j = M φ_j` con coeficiente `
 
 La parte estática se mueve con el suelo y no añade aceleración relativa: la aceleración absoluta de un nudo es `Σ_j φ_j q̈_j + Σ_d r_d a_d`.
 
+`parts` da las tres partes del desplazamiento de un nudo. Con `D̈ + 2 ζ ω_j Ḋ + ω_j² D = −a_d`, `q_j = Σ_d Γ_jd D_jd`, y
+
+`u = u₀ + Σ_d (Σ_j Γ_jd φ_j D_jd − g_d a_d)`.
+
+`modes` es `Γ_jd φ_j`, que no depende del signo ni de la escala del modo; `rest` es `g_d` y `constant` es `u₀` (sección 4a). La prueba suma las partes con un oscilador calculado aparte, con dos masas, un solo modo, dos acelerogramas y una carga fija.
+
 ## 4. Máximos y mínimos
 
 Cada fuerza y desplazamiento es una suma de coeficientes en el tiempo por el valor de cada patrón. Los casos `maximum` y `minimum` guardan los extremos de cada valor en su propio instante, así que sus valores no actúan juntos. Sin cargas en las barras los diagramas son lineales y los extremos están en sus secciones calculadas.

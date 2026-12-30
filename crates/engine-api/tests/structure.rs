@@ -248,7 +248,14 @@ fn dynamics_and_buckling_in_other_units() -> Checked {
             s.response_spectrum(&spectrum(meter))?,
             si.response_spectrum(&spectrum(1.0))?,
         );
+        // What the mode leaves out moves with 2 m/s².
+        let outside = mass - s.modal(1)?.modes[0].participation[0].effective_mass;
+        let residuals = [&a, &b].map(|r| r.envelopes[0].residual.as_ref());
+        let (x, y) = residuals[0].zip(residuals[1]).ok_or("residual")?;
+        close(Some(x.base_shear), outside * 2.0 * meter, 1e-9);
+        close(Some(x.nodes[1].ux()), y.nodes[1].ux() * meter, 1e-9);
         let (a, b) = a.envelopes.last().zip(b.envelopes.last()).ok_or("last")?;
+        assert!(a.residual.is_none());
         close(Some(a.base_shear), b.base_shear * newton, 1e-9);
         close(Some(a.nodes[1].ux()), b.nodes[1].ux() * meter, 1e-9);
         close(Some(a.base_force[0]), b.base_force[0] * newton, 1e-9);

@@ -8783,6 +8783,12 @@ class ResultMode(TypedDict):
     participation: list[ResultParticipation]
     spectrum_responses: list[ResultSpectrumResponse]
 
+class ResultResidual_response(TypedDict):
+    """Static response of the mass outside the modes to residual_acceleration, with its sign, and its
+    base shear along the direction, N. The envelope adds its square to that of the modes together."""
+    nodes: list[ResultNode]
+    base_shear: float
+
 class ResultEnvelopeRequired(TypedDict):
     direction: None | list[float]
     factor: float | None
@@ -8799,6 +8805,8 @@ class ResultEnvelope(ResultEnvelopeRequired, total=False):
     scale: float
     # Only in the directions with an eccentricity, one per story. Already in the other values.
     accidental_torsion: list[ResultStory_torsion]
+    # Only in the directions with residual_acceleration. Already in the other values.
+    residual: ResultResidual_response
     # Force on the ground along X, Y, Z, N.
     base_force: list[float]
     members: list[ResultMember]
@@ -9406,8 +9414,21 @@ class ResultNode_historyRequired(TypedDict):
 class ResultNode_history(ResultNode_historyRequired, total=False):
     """One row per step. Displacements relative to the ground, m and rad; velocities relative to the
     ground, m/s and rad/s, in an analysis with forces, an initial motion, or direct; absolute
-    accelerations, m/s² and rad/s²."""
+    accelerations, m/s² and rad/s². parts is only given to ground motions from rest by modes with
+    one damping ratio, without rayleigh or mode_damping."""
     velocities: list[ResultVector6]
+    parts: ResultHistory_parts
+
+class ResultHistory_parts(TypedDict):
+    """What the displacement of a node, global X, Y, Z, is made of. It is constant, that of
+    static_loads, m, plus the sum over the motions of modes times D(t), minus rest times the
+    acceleration of the ground. modes has a row per motion with a value per mode of periods: the
+    participation factor times the shape. D is the relative displacement of an oscillator with the
+    period of the mode and the damping of the analysis under that motion, from rest. rest, s², is
+    the static displacement of the mass outside the modes under a unit acceleration."""
+    modes: list[list[ResultVector3]]
+    rest: list[ResultVector3]
+    constant: ResultVector3
 
 class ResultMember_history(TypedDict):
     """One row per step, as end_forces_local of a case. The values of a row act together."""

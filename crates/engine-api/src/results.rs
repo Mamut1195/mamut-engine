@@ -4997,6 +4997,16 @@ pub struct ShapePoint {
     pub displacements: [f64; 6],
 }
 
+/// Static response of the mass outside the modes to `residual_acceleration`, with its sign.
+/// The envelope adds its square to that of the modes together.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ResidualResponse {
+    /// Nodes.
+    pub nodes: Vec<NodeResults>,
+    /// Base shear along the direction.
+    pub base_shear: f64,
+}
+
 /// Greatest values of a response spectrum analysis. They have no sign, since the earthquake
 /// reaches each of them in both senses, and they do not act together.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -5012,6 +5022,9 @@ pub struct Envelope {
     /// One per story, in the directions with an eccentricity.
     #[serde(default)]
     pub accidental_torsion: Vec<StoryTorsion>,
+    /// What the mass outside the modes adds, in the directions with `residual_acceleration`.
+    #[serde(default)]
+    pub residual: Option<ResidualResponse>,
     /// Force on the ground along X, Y, and Z.
     #[serde(default)]
     pub base_force: [f64; 3],
@@ -5269,6 +5282,24 @@ pub struct NodeHistory {
     /// Velocities relative to the ground, if the analysis has more than ground motions.
     #[serde(default)]
     pub velocities: Vec<[f64; 6]>,
+    /// What the displacements are made of, if the analysis only has ground motions, modes,
+    /// and one damping ratio.
+    #[serde(default)]
+    pub parts: Option<HistoryParts>,
+}
+
+/// What the displacement of a node, global `[Ux, Uy, Uz]`, is made of:
+/// `constant + Σ_d (Σ_j modes[d][j] D(t) − rest[d] a(t))`, with `a` the motion `d` and `D`
+/// the displacement under it of an oscillator with the period of the mode `j`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct HistoryParts {
+    /// For each motion and mode, participation factor times shape.
+    pub modes: Vec<Vec<[f64; 3]>>,
+    /// For each motion, static displacement of the mass outside the modes under a unit
+    /// acceleration, s².
+    pub rest: Vec<[f64; 3]>,
+    /// Displacement of the static loads: length.
+    pub constant: [f64; 3],
 }
 
 impl TimeHistory {
@@ -7064,6 +7095,10 @@ impl Results {
                 *force = scale.force.from_si(*force);
             }
             envelope.base_shear = scale.force.from_si(envelope.base_shear);
+            if let Some(residual) = &mut envelope.residual {
+                scale.nodes(&mut residual.nodes);
+                residual.base_shear = scale.force.from_si(residual.base_shear);
+            }
             for story in &mut envelope.accidental_torsion {
                 story.force = scale.force.from_si(story.force);
                 story.torsion = scale.moment.from_si(story.torsion);

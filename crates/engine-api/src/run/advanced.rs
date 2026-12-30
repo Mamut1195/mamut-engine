@@ -899,6 +899,12 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         if input.0.minimum_base_shear > 0.0 {
             envelope["scale"] = json!(result.scale);
         }
+        if let (Some(r), true) = (&result.residual, input.0.residual_acceleration > 0.0) {
+            envelope["residual"] = json!({
+                "nodes": nodes(system, &r.global_displacements, &r.reactions, true)?,
+                "base_shear": r.base_shear,
+            });
+        }
     }
     for (object, envelope) in envelopes.iter_mut().zip(&recovered) {
         if !envelope.torsion.is_empty() {
@@ -1040,8 +1046,11 @@ pub(crate) fn time_history(context: MethodContext<'_>) -> Result<(), Failure> {
         cancel.check()?;
         let displacements = recovery.displacements(NodeId(id))?;
         let accelerations = result.accelerations(system, NodeId(id))?;
+        let parts = recovery.parts(NodeId(id))?;
         histories.push(with_arrays(
-            json!({"id": id}),
+            json!({"id": id, "parts": {
+                "modes": parts.modes, "rest": parts.rest, "constant": parts.constant,
+            }}),
             [
                 ("displacements", rows(displacements)),
                 ("accelerations", rows(accelerations)),
