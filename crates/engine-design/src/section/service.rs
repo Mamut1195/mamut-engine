@@ -99,7 +99,9 @@ impl Section {
                 "A stress block only gives strength: a service state needs a curve.",
             ));
         }
-        let size = Turned::new(self, 0.0).height;
+        // Along y and along z: a strip of a slab is much wider than deep.
+        let [size, depth] =
+            [0.0, std::f64::consts::FRAC_PI_2].map(|angle| Turned::new(self, angle).height);
         let norm = |f: [Real; 3]| math::hypot(f[0], math::hypot(f[1], f[2]) / size);
         let missing = |f: [Real; 3]| [0, 1, 2].map(|i| force[i] - f[i]);
         let dot = |a: [Real; 3], b: [Real; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -136,7 +138,7 @@ impl Section {
             }
             x = [0, 1, 2].map(|i| x[i] + share * step[i]);
             left = missing(self.forces_at(x));
-            if x[0].abs().max((x[1].abs() + x[2].abs()) * size) > RUNAWAY {
+            if x[0].abs().max(x[1].abs() * depth + x[2].abs() * size) > RUNAWAY {
                 break;
             }
         }

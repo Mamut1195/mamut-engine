@@ -591,6 +591,32 @@ fn elastic_cracked_beam() {
     assert!(block.service_state([0.0, 0.0, moment]).is_err());
 }
 
+/// A mesh in a strip much wider than deep, pulled from beyond its face: the other face is
+/// compressed, and the strip curves a lot although its strains are small.
+#[test]
+fn a_thin_strip_with_one_mesh_is_pulled_out_of_its_middle() {
+    let (width, h, area, z) = (1.0, 0.05, 1.9e-4, 0.002);
+    let (ec, es, pull, off) = (25e9, 200e9, 120e3, -0.036);
+    let mesh = [-0.25, 0.25].map(|y| Bar {
+        area: area / 2.0,
+        y,
+        z,
+    });
+    let strip = Section::new(
+        Shape::rectangle(h, width).unwrap(),
+        Concrete::linear(ec).unwrap(),
+    )
+    .with_bars(mesh.to_vec(), Steel::linear(es).unwrap())
+    .unwrap();
+    let state = strip.service_state([pull, pull * off, 0.0]).unwrap();
+    let (steel, concrete) = (state.bars[0][1], state.concrete_stress[0]);
+    let far = h / 2.0 - z;
+    let depth = far / (1.0 + steel / es * ec / concrete);
+    let push = 0.5 * concrete * depth * width;
+    close(steel * area - push, pull, 1e-9);
+    close(push * (far - depth / 3.0), pull * (z - off), 1e-9);
+}
+
 /// The state recovers the forces in a section without symmetry, by the same small squares.
 #[test]
 fn service_state_of_an_irregular_section() {
