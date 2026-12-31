@@ -988,6 +988,12 @@ fn assemble_elements(
     Ok(contributions)
 }
 
+/// Whether a member has a contribution to the system. The loads of a variable one are constant,
+/// although its stiffness is not there.
+fn assembled(m: &Member) -> bool {
+    !m.variable || m.loads.iter().any(|case| !case.is_empty())
+}
+
 fn assemble_members(
     model: &engine_model::Model,
     members: &[Member],
@@ -995,8 +1001,7 @@ fn assemble_members(
     let map = DofMap::new(&model.nodes)?;
     members
         .iter()
-        // The loads of a variable member are constant, although its stiffness is not here.
-        .filter(|m| !m.variable || m.loads.iter().any(|case| !case.is_empty()))
+        .filter(|m| assembled(m))
         .map(|m| {
             let assemble = || -> Result<ElementContribution, EngineError> {
                 let coords = m

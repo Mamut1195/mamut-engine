@@ -3,6 +3,7 @@
 //!
 //! [`points`] reads the forces, or shares them over a column, and [`front`] keeps those that
 //! can govern. [`punching`] takes the shear around each column.
+mod deflections;
 mod front;
 mod points;
 pub(in crate::run) mod punching;
@@ -11,7 +12,7 @@ use self::front::{Front, Pair};
 use self::points::{visit, Point, Sample};
 use super::forces::{number, results};
 use super::*;
-use crate::concrete_sections::Input;
+use crate::concrete_sections::{Choice, Input};
 use crate::concrete_slabs::{Panel, Slab, Spot};
 use engine_core::math;
 pub(super) use engine_design::slab::strip_utilization;
@@ -42,6 +43,7 @@ pub(super) fn execute(
 ) -> Result<Vec<Value>, Failure> {
     let mut watched = watched.into_iter();
     let mut found = Vec::with_capacity(options.slabs.len());
+    let mut taken = Vec::with_capacity(options.slabs.len());
     for Object(slab) in &options.slabs {
         let spots = slab.spots(e)?;
         let mut run = Run {
@@ -52,15 +54,27 @@ pub(super) fn execute(
             cancel,
             webs: None,
         };
-        let record = run.compare(options, unchecked);
-        let mut record = record.map_err(|f| f.with("slab_id", &json!(slab.id)))?;
+        let compared = run.compare(options, unchecked);
+        let (mut record, choices) = compared.map_err(|f| f.with("slab_id", &json!(slab.id)))?;
         if slab.columns.iter().any(|c| c.0.punching.is_some()) {
             record["punching"] = json!(punching::execute(e, slab, document, &mut watched)?);
         }
         found.push(record);
+        taken.push(choices);
+    }
+    // They need the bars that every slab took.
+    for (Object(slab), record) in options.slabs.iter().zip(&mut found) {
+        if let Some(Object(asked)) = &slab.deflections {
+            let deflected = deflections::execute(e, slab, asked, options, &taken, cancel);
+            let deflected = deflected.map_err(|f| f.with("slab_id", &json!(slab.id)))?;
+            record["deflections"] = json!(deflected);
+        }
     }
     Ok(found)
 }
+
+/// Sections of a slab along and across, with the bars that they took. Empty without `sections`.
+type Taken<'a> = Vec<(&'a Input, Choice)>;
 
 /// How the bars of both directions share the torsion at a point.
 #[derive(Clone, Copy, PartialEq)]
@@ -115,11 +129,11 @@ struct Run<'a, 'd> {
 }
 
 impl<'a> Run<'a, '_> {
-    fn compare(
+    fn compare<'o>(
         &mut self,
-        options: &Options,
+        options: &'o Options,
         unchecked: &mut Vec<Unchecked>,
-    ) -> Result<Value, Failure> {
+    ) -> Result<(Value, Taken<'o>), Failure> {
         let slab = self.slab;
         let mut least = self.least(Load::Strength)?;
         let mut pulled: Most<'_> = None;
@@ -164,7 +178,7 @@ impl<'a> Run<'a, '_> {
             if let Some((_, place)) = unresisted {
                 record["shear"] = place;
             }
-            return Ok(record);
+            return Ok((record, Vec::new()));
         };
         // With the area of their bars, or infinity if they are not enough.
         let take = |fronts: &Fronts<'_>| -> Result<(Vec<Chosen>, f64), Failure> {
@@ -192,6 +206,7 @@ impl<'a> Run<'a, '_> {
             }
         }
         let mut parts = Vec::with_capacity(2);
+        let mut choices = Vec::with_capacity(2);
         let mut strips = Vec::with_capacity(2);
         for (i, (section, chosen)) in sections.into_iter().zip(taken).enumerate() {
             let strip = strip(&chosen.parts, stretched(&fronts[i]))?;
@@ -208,6 +223,7 @@ impl<'a> Run<'a, '_> {
                 record["chosen"][DIRECTIONS[i]] = options.clone();
             }
             strips.push(strip);
+            choices.push((section, chosen.choice));
             parts.push((section, chosen.parts));
         }
         let (Ok(strips), [(first, one), (second, other)]) =
@@ -232,7 +248,7 @@ impl<'a> Run<'a, '_> {
         }
         let services = [(*first, one), (*second, other)];
         service(&mut record, &services, &in_service)?;
-        Ok(record)
+        Ok((record, choices))
     }
 
     fn visit(

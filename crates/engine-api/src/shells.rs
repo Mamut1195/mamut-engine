@@ -12,6 +12,7 @@ use engine_contracts::{
 use engine_core::{Dim, Dof, DofIndex, EResult, EngineError, EntityRef, MemberId, NodeId};
 use engine_elements_shell::reinforced::{ReinforcedShell, Strains};
 use engine_elements_shell::second_order::SecondOrderSlab;
+use engine_elements_shell::section::Section;
 use engine_elements_shell::soil::SoilBed;
 use engine_elements_shell::{Founded, Shell, Slab, Triangle};
 use serde::Deserialize;
@@ -131,6 +132,22 @@ impl Built {
 
     pub fn element(&self) -> &Founded {
         &self.element
+    }
+
+    /// The same shell with another section, and with a free strain in one case.
+    pub fn softened(&self, section: Section, case: usize, free: MemberLoad) -> Self {
+        let mut loads = self.loads.clone();
+        loads[case].push(free);
+        Self {
+            id: self.id,
+            nodes: self.nodes.clone(),
+            coords: self.coords.clone(),
+            element: self.element.clone().with_section(section),
+            loose: None,
+            own: None,
+            thickness: self.thickness,
+            loads,
+        }
     }
 
     /// Ground that does not pull, which is not in [`Self::element`].

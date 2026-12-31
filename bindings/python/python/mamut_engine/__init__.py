@@ -140,6 +140,8 @@ from .views import (
     PunchingPoint as PunchingPoint,
     RitzError as RitzError,
     SlabPunching as SlabPunching,
+    SlabChord as SlabChord,
+    SlabDeflection as SlabDeflection,
     SlabService as SlabService,
     SlabShear as SlabShear,
     SlabTension as SlabTension,

@@ -39,6 +39,10 @@ La lámina era homogénea e isótropa, sin temperatura y con carga constante en 
 
 **Masa.** Un centro de masa a la altura z acopla traslación y giro: `u + zθy`, `v − zθx`.
 
+**Franjas que se fisuran.** `Section::softened` invierte la matriz de `[ε, κ]` en los ejes de las franjas, escala la flexibilidad al
+tamaño pedido y suma a cada dirección `Δk v vᵀ`, con `v` el trabajo de `M − z N`: añade curvatura alrededor de la altura `z` sin
+alargar la lámina ahí. Sumar flexibilidad positiva conserva la matriz definida positiva.
+
 ## 3. Temperatura y cargas
 
 La deformación libre `ε₀, κ₀` se resta: cargas nodales `∫Bᵀ D [ε₀, κ₀]`, y al recuperar se quita `D [ε₀, κ₀]`. En capas sale de anular N y M. En un cuadrilátero alabeado, los brazos rígidos se alargan con la deformación media; sin eso, una lámina alabeada y libre tendría tensión.

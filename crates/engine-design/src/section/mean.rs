@@ -45,6 +45,16 @@ impl Stiffening {
         }
         Ok(())
     }
+
+    /// Share of the cracked state for the tension that the concrete would have without cracks.
+    pub fn cracked(&self, tension: Real) -> Real {
+        let ratio = self.tensile_strength / tension;
+        if tension > self.tensile_strength {
+            1.0 - self.persistence * ratio * ratio
+        } else {
+            0.0
+        }
+    }
 }
 
 impl Section {
@@ -58,8 +68,38 @@ impl Section {
     /// As [`Self::service_state`], and `ENG-E-0010` for values of `stiffening` out of range.
     pub fn mean_state(&self, force: [Real; 3], stiffening: &Stiffening) -> EResult<MeanState> {
         stiffening.check()?;
+        let cracked = stiffening.cracked(self.whole_tension(force)?);
+        self.mean_state_with(force, stiffening, cracked)
+    }
+
+    /// Largest tension of the concrete without cracks under some forces, Pa.
+    ///
+    /// # Errors
+    /// As [`Self::mean_state`].
+    pub fn whole_tension(&self, force: [Real; 3]) -> EResult<Real> {
         for value in force {
             finite(value, "force")?;
+        }
+        Ok(self.whole_state(force)?.1)
+    }
+
+    /// [`Self::mean_state`] with a `cracked` share that is already known: that of a larger
+    /// load before, whose cracks stay.
+    ///
+    /// # Errors
+    /// As [`Self::mean_state`], and `ENG-E-0010` for a share out of 0 to 1.
+    pub fn mean_state_with(
+        &self,
+        force: [Real; 3],
+        stiffening: &Stiffening,
+        cracked: Real,
+    ) -> EResult<MeanState> {
+        stiffening.check()?;
+        for value in force {
+            finite(value, "force")?;
+        }
+        if !(0.0..=1.0).contains(&finite(cracked, "cracked share")?) {
+            return Err(invalid("The cracked share goes from 0 to 1."));
         }
         // Concrete that shrinks and bars that do not are like whole concrete with bars that
         // push: strains measured from the free concrete, less the shrinkage at the end.
@@ -77,18 +117,10 @@ impl Section {
                 .map(|row| row[0] * stiffening.shrinkage);
             total = [0, 1, 2].map(|i| total[i] + push[i]);
         }
-        let (whole, _) = self.whole_state(total)?;
-        let (_, tension) = self.whole_state(force)?;
-        let ratio = stiffening.tensile_strength / tension;
-        let cracked = if tension > stiffening.tensile_strength {
-            1.0 - stiffening.persistence * ratio * ratio
-        } else {
-            0.0
-        };
-        let mut strains = whole;
+        let (mut strains, _) = self.whole_state(total)?;
         if cracked > 0.0 {
             let state = self.service_state(total)?.strains;
-            strains = [0, 1, 2].map(|i| whole[i] + cracked * (state[i] - whole[i]));
+            strains = [0, 1, 2].map(|i| strains[i] + cracked * (state[i] - strains[i]));
         }
         strains[0] -= stiffening.shrinkage;
         Ok(MeanState { strains, cracked })

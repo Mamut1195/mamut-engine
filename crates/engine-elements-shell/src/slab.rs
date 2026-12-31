@@ -18,6 +18,15 @@ pub enum Slab {
 }
 
 impl Slab {
+    /// The same element with another section.
+    #[must_use]
+    pub fn with_section(self, section: Section) -> Self {
+        match self {
+            Self::Quad(shell) => Self::Quad(shell.of(section)),
+            Self::Triangle(triangle) => Self::Triangle(triangle.of(section)),
+        }
+    }
+
     fn shell(&self) -> &dyn ShellElement {
         match self {
             Self::Quad(shell) => shell,

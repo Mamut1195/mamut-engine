@@ -4,6 +4,7 @@ use engine_api::{
     ConcreteSlab, Results, RibbedSection, ShellLayer, ShellMaterial, ShellRibs, Spectrum,
     SpectrumCombination, SpectrumOptions, Structure,
 };
+use engine_core::math;
 use engine_core::units::UnitSystem;
 use engine_core::Dof;
 use engine_design::slab::{Mesh, Moments};
@@ -944,6 +945,55 @@ fn ribs_take_the_forces_about_the_middle_of_their_depth() {
             "{} {guess}",
             steel(found)
         );
+    }
+}
+
+#[test]
+fn a_cracked_rib_deflects_as_its_section_by_hand() {
+    let (small, large) = (10.0, 8e3);
+    // Of one rib, from its bottom, with 2 cm² of bars at 0.22 and a ratio of 20.
+    let (steel, depth, ratio) = (2e-4, 0.22, 20.0);
+    let area = 0.02 + 0.025 + (ratio - 1.0) * steel;
+    let center = (0.02 * 0.1 + 0.025 * 0.225 + (ratio - 1.0) * steel * depth) / area;
+    let whole = 0.1 * math::powi(0.2, 3) / 12.0
+        + 0.02 * math::powi(center - 0.1, 2)
+        + 0.5 * math::powi(0.05, 3) / 12.0
+        + 0.025 * math::powi(0.225 - center, 2)
+        + (ratio - 1.0) * steel * math::powi(depth - center, 2);
+    let taken = ratio * steel;
+    let x = (-taken + math::sqrt(taken * taken + 0.2 * taken * depth)) / 0.1;
+    let broken = 0.1 * math::powi(x, 3) / 3.0 + taken * math::powi(depth - x, 2);
+    let cracking = 2.5e6 * whole / (0.25 - center);
+    // What the cracks add at the tip, per unit force over 1 m: two ribs, and each shell with
+    // the moment of its center.
+    let arms = (0..8).map(|i| 3.75 - 0.5 * f64::from(i));
+    let added: f64 = arms
+        .map(|arm| {
+            let ratio = cracking / (large * arm / 2.0);
+            let share = if ratio < 1.0 {
+                1.0 - ratio * ratio
+            } else {
+                0.0
+            };
+            share * (1.0 / broken - 1.0 / whole) / 2e10 * arm * arm * 0.5
+        })
+        .sum();
+    assert!(added > 0.0);
+    for (turned, flipped, middle) in [(false, false, 0.0), (true, true, 0.03)] {
+        let sense = if flipped { -1.0 } else { 1.0 };
+        let section = ribbed(!turned, flipped, sense * middle);
+        let tip = |force: f64| {
+            let mut s = joists(&section, turned, flipped, [0.0, force]);
+            let states = json!({"states": [{"id": "now", "load": "all"}]});
+            let mut design = rib_design(0.4, json!({"deflections": states}));
+            for section in design["sections"].as_array_mut().unwrap() {
+                section["service"]["curvature"] =
+                    json!({"tensile_strength": 2.5e6, "persistence": 1.0});
+            }
+            solve(&mut s, design).concrete_slabs[0].deflections[0].deflection / force
+        };
+        let found = tip(large) - tip(small);
+        assert!((found / added - 1.0).abs() < 1e-3, "{found} is not {added}");
     }
 }
 

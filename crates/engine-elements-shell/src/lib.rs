@@ -79,6 +79,10 @@ impl Shell {
         Ok(Self { section, axis })
     }
 
+    pub(crate) fn of(self, section: Section) -> Self {
+        Self { section, ..self }
+    }
+
     fn geometry(&self, ctx: &ElementCtx<'_>) -> EResult<Geometry> {
         Geometry::new(ctx, self.axis)
     }

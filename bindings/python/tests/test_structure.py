@@ -1165,6 +1165,8 @@ class ConcreteDesign(unittest.TestCase):
         from mamut_engine import slabs
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         document = json.loads((path / "concrete-slabs.json").read_text())
+        document["concrete_design"]["slabs"][0]["deflections"]["chords"] = [
+            {"id": "C1-C2", "nodes": [1, 5]}]
         found = engine.run(document)
         floor, balcony = found.concrete_slabs
         self.assertEqual((floor.slab, balcony.slab), ("floor", "balcony"))
@@ -1197,6 +1199,24 @@ class ConcreteDesign(unittest.TestCase):
         mx, my, mxy = points[0][3:6]
         needed = slabs.Mesh().required(-mx, -my, -mxy)
         self.assertAlmostEqual(needed.positive[0], worst.moment)
+        # Las flechas: primero los estados y después la suma.
+        now, years, added = floor.deflections
+        self.assertEqual([d.id for d in floor.deflections], ["all", "years", "added"])
+        self.assertEqual((now.load, years.load, added.load), ("1.2D+1.6L", "D", None))
+        self.assertEqual((added.cracked, added.iterations, added.shells), (None, None, None))
+        assert now.shells and years.shells and now.cracked is not None
+        self.assertEqual(now.cracked, max(max(s) for s in now.shells.values()))
+        self.assertTrue(all(y >= n for shell in now.shells
+                            for n, y in zip(now.shells[shell], years.shells[shell])))
+        for node, value in added.nodes.items():
+            self.assertAlmostEqual(value, years.nodes[node] - now.nodes[node], 12)
+        self.assertEqual(now.nodes[now.node], now.deflection)
+        chord = now.chords[0]
+        self.assertEqual((chord.id, chord.length, chord.node, chord.position),
+                         ("C1-C2", 6, 3, 3))
+        self.assertAlmostEqual(chord.deflection,
+                               now.nodes[3] - (now.nodes[1] + now.nodes[5]) / 2, 12)
+        self.assertEqual(balcony.deflections, [])
 
     def test_foundations(self):
         """Dos zapatas con las reacciones del análisis, en SI y en kN-m."""

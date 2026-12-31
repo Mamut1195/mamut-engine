@@ -97,6 +97,48 @@ Pruebas: momentos a media altura contra la cuenta a mano con fuerzas en el plano
 zona maciza entre nervios con el perímetro completo de cuatro lados y los 160 kN de su carga, y el rechazo de secciones de
 otras medidas, al revés o con barras que no siguen los nervios.
 
+## Flecha con fisuras, fluencia y retracción
+
+**Franjas.** Cada dirección se curva como su sección, con la deformación media de `ENG-SEC-006`. Con `m = |M| + |Mxy|`, el momento
+que ven sus fisuras, la curvatura es `κ = k(m) M + κ_r`: `k` va de la sección entera, `k₀`, a la fisurada, y `κ_r` es la
+retracción que frenan las barras. La fluencia divide el módulo por `1 + φ`. La parte fisurada sale de la sección sin fluencia,
+porque las fisuras se abren al cargar, y no baja de la que dejó un estado anterior.
+
+**Placa.** Sin fisuras, la flexibilidad de la lámina guarda su coeficiente de Poisson y su proporción entre matrices, y toma el
+tamaño de `k₀`. Las fisuras suman `kᵢ − k₀ᵢ` a la curvatura de su dirección, a media altura de cada nervio.
+
+**Torsión.** Una torsión `T` son dos momentos `±T` a 45°. Si las barras forman 45° con la fisura, su rigidez es la mitad, así que
+cada momento curva `2 (k − k₀) T` más. El giro `κxy` es la suma de los dos: `4 (k − k₀) T`. Con una sola dirección fisurada, el
+momento y la curvatura principales con los mismos ejes dan `2 (k_a − k₀) T`. La regla `2 Σ(kᵢ − k₀ᵢ)` cumple los dos casos.
+Un momento abre una cara y una torsión las dos. Con `|T| > |M|`, `k` y `κ_r` son la media de ambas caras, con peso
+`(1 − |M|/|T|)/2` para la que el momento no tracciona. Así nada salta cuando `M` cambia de signo en una esquina.
+
+**Solución.** En cada vuelta la lámina lleva la recta de `κ_r` a `κ(M)`, tomada en la curvatura de la vuelta anterior (método de
+Kačanov): estable porque la sección solo se ablanda, pero lento junto a la fisuración. El método de Anderson (1965) lo acelera
+con las ocho últimas vueltas. Con la recta tangente oscilaba. Para cuando la flecha cambia menos de 1e-6.
+La primera fisura se abre mientras la tracción crece un 5 %. Sin eso, con `β < 1` la curvatura salta en un solo momento y
+una zona de losa en ese momento no tiene equilibrio.
+
+**Tracción en el plano.** Suma su tensión a la del momento al abrir las fisuras, y no curva la franja aunque sus barras no estén
+a media altura: esa curvatura cambia de lado a la vez que el momento, y las vueltas saltaban entre las dos caras. Por lo mismo,
+`κ_r` pasa de una cara a la otra poco a poco cuando `|M|` baja del 20 % del momento que fisura, con peso
+`(1 − |M|/0,2 M_cr)/2` para la cara que `M` no tracciona. Una reticular con viguetas y columnas, con 300 kN/m sobre una malla
+de una sola capa, agotaba 200 vueltas, y así se para en 44 como mucho.
+
+**Varios armados.** Con `with_slabs`, cada lámina se curva con las secciones de su armado, ya elegidas, y todas entran en la
+misma solución. La flecha se da en los nudos de todos ellos.
+
+Pruebas: un voladizo fisurado, con fluencia y con fisuras de otra carga, contra la suma a mano, a 1e-5, con los ejes girados;
+otro partido en dos armados con distinto acero;
+lo mismo con nervios; la retracción sola; una tracción que abre las fisuras; una franja con los extremos fijos, traccionada y
+con retracción, que se asienta; la rigidez de una barra. Losa cuadrada sin tracción contra `reinforced`
+(`ENG-ELM-018`), que integra el espesor: apoyada, −7 %, −3 % y +1 % con barras a 0°, 22,5° y 45°; empotrada, +2 %, +2 % y +1 %. Las
+de 22,5° y las empotradas no están entre las pruebas guardadas.
+
+Límites: el resto de la estructura es lineal; no cuenta la compresión que dan los bordes fijos ni el
+acortamiento de la retracción en el plano. El momento de cada lámina es el de su centro: con la carga
+justo por encima de la fisuración, la losa de 6 m dio 10,0, 11,0, 13,8 y 17,0 mm con 6, 12, 24 y 48 láminas por lado.
+
 ## Tracción del cortante en las barras
 
 Con `shear_tension`, el cortante total `v = √(v₁² + v₂²)` de cada punto se lleva a la celosía de la sección,

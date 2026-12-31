@@ -1597,7 +1597,11 @@
             "spacing": 0.2,
             "stiffening": 0.0003
           },
-          "widest_crack": 0.0004
+          "widest_crack": 0.0004,
+          "curvature": {
+            "tensile_strength": 2000000,
+            "persistence": 0.5
+          }
         },
         "shear": {
           "plain": {
@@ -1867,7 +1871,11 @@
             "spacing": 0.2,
             "stiffening": 0.0003
           },
-          "widest_crack": 0.0004
+          "widest_crack": 0.0004,
+          "curvature": {
+            "tensile_strength": 2000000,
+            "persistence": 0.5
+          }
         },
         "shear": {
           "plain": {
@@ -1998,7 +2006,39 @@
               2.5
             ]
           }
-        ]
+        ],
+        "deflections": {
+          "states": [
+            {
+              "id": "all",
+              "load": "1.2D+1.6L"
+            },
+            {
+              "id": "years",
+              "load": "D",
+              "creep": 2,
+              "shrinkage": 0.0003,
+              "cracked_by": [
+                "all"
+              ]
+            }
+          ],
+          "sums": [
+            {
+              "id": "added",
+              "terms": [
+                {
+                  "state": "years",
+                  "factor": 1
+                },
+                {
+                  "state": "all",
+                  "factor": -1
+                }
+              ]
+            }
+          ]
+        }
       },
       {
         "id": "balcony",

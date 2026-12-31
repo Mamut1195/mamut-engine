@@ -477,6 +477,43 @@ const SLAB_COLUMN: &[Field] = &[
     may("punching", Table(SLAB_PUNCHING)),
 ];
 
+const SLAB_STATE_MEMBER_STIFFNESS: &[Field] = &[
+    need("members", Integers),
+    need("factor", Number),
+];
+
+const SLAB_STATE: &[Field] = &[
+    need("id", Text),
+    need("load", Text),
+    may("creep", Number),
+    may("shrinkage", Number),
+    may("persistence", Number),
+    may("cracked_by", Texts),
+    may("member_stiffness", Tables(SLAB_STATE_MEMBER_STIFFNESS)),
+];
+
+const SLAB_DEFLECTIONS_SUMS_TERMS: &[Field] = &[
+    need("state", Text),
+    need("factor", Number),
+];
+
+const SLAB_DEFLECTIONS_SUMS: &[Field] = &[
+    need("id", Text),
+    need("terms", Tables(SLAB_DEFLECTIONS_SUMS_TERMS)),
+];
+
+const SLAB_DEFLECTIONS_CHORDS: &[Field] = &[
+    need("id", Text),
+    need("nodes", Integers),
+];
+
+const SLAB_DEFLECTIONS: &[Field] = &[
+    may("with_slabs", Texts),
+    need("states", Tables(SLAB_STATE)),
+    may("sums", Tables(SLAB_DEFLECTIONS_SUMS)),
+    may("chords", Tables(SLAB_DEFLECTIONS_CHORDS)),
+];
+
 const SLAB_DESIGN: &[Field] = &[
     need("id", Text),
     need("shells", Integers),
@@ -489,6 +526,7 @@ const SLAB_DESIGN: &[Field] = &[
     may("centers", Flag),
     may("service", Texts),
     may("columns", Tables(SLAB_COLUMN)),
+    may("deflections", Table(SLAB_DEFLECTIONS)),
 ];
 
 const FOOTING_DESIGN_MORE_COLUMNS: &[Field] = &[
@@ -4970,15 +5008,10 @@ const STAGED_COMBINATION: &[Field] = &[
     may("primary", Flag),
 ];
 
-const STAGED_COLUMN: &[Field] = &[
-    need("id", Text),
-    need("nodes", Integers),
-];
-
 const STAGED_SHORTENING: &[Field] = &[
     need("stage", Text),
     need("reference", Text),
-    need("columns", Tables(STAGED_COLUMN)),
+    need("columns", Tables(SLAB_DEFLECTIONS_CHORDS)),
 ];
 
 pub(super) const STAGED_OPTIONS: &[Field] = &[

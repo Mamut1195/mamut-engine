@@ -83,6 +83,13 @@ impl Triangle {
         })
     }
 
+    pub(crate) fn of(self, section: Section) -> Self {
+        Self {
+            shell: self.shell.of(section),
+            ..self
+        }
+    }
+
     /// Marks the sides 1-2, 2-3, and 3-1 that the mesh shares with a four-node [`Shell`],
     /// whose sides stay straight in the plane.
     ///

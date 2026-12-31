@@ -479,6 +479,9 @@ Same versions and checks as MAM-67, now with 40 cases.
 MAM-1055, 2026-12-25: `connections`, `cable-network`, `power-lines`, `tanks`, `silos`, `gravity-dams`, `masonry`, `steel-members`, `steel-design`, `slopes`, `liquefaction`, `sheet-walls`, `site-response`, `piles`, `time-forces`, `harmonic`, `random-vibration`, `moving-loads`, `footfall`, `shell-triangles`, `shell-raft`, `shell-sections` are added. The other 40 hashes
 remain identical. Same versions and checks as MAM-67, now with 67 cases.
 
+MAM-1055, 2026-12-31: `concrete-slabs` has the deflections of a slab that cracks, creeps, and shrinks. The other
+hashes remain identical.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -516,7 +519,7 @@ native/wasm and debug/release:
 | concrete-walls | `912f30105b4ac6a16ed5fc2772fe484f68241665af9602ec4ac6584c36cec225` |
 | strips | `ec9c75a8c83bce0413344d82ee4b6e91c28ecfa3312ae4a54ce2a49b73f4b233` |
 | concrete-trusses | `23c3f609a893942c8850a129699031f49bebc37995ff7e6254d16dcda47a6617` |
-| concrete-slabs | `f2b259293b9b99ca698ca314b0f4cd1caab3065b5ba2f0eb63115cdbac173d3c` |
+| concrete-slabs | `3072d65b8aebc1d83e6d05b38c93a03bce0d095d39c3de7c91cd290dec9cbd45` |
 | foundations | `7aecc4da0e120110ef05b10432f65ab90949128597b8d89b53d8c56ab4de1289` |
 | combined-foundations | `ee3c9267a11dbcdc315a9249f47bf18035ed1082bb427d5f03e9ab88990383a7` |
 | retaining-walls | `dfcecf0a1df77c9e04c2d5707d67b3419b723035145039e5ceb94efb4fe943ca` |

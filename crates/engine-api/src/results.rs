@@ -1016,6 +1016,71 @@ pub struct ConcreteSlab {
     /// Options that its sections took.
     #[serde(default)]
     pub chosen: SlabOptions,
+    /// Deflections of its states, and then of its sums.
+    #[serde(default)]
+    pub deflections: Vec<SlabDeflection>,
+}
+
+/// Deflection of a [`ConcreteSlab`] with its cracks, in a state or in a sum of states. All are
+/// positive away from the top face.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabDeflection {
+    /// State or sum.
+    pub id: String,
+    /// Node with the largest deflection.
+    pub node: u32,
+    /// The largest one, from where the model has its nodes.
+    pub deflection: f64,
+    /// That of every node of the slab, and of those that crack with it.
+    pub nodes: Vec<SlabNodeDeflection>,
+    /// The largest one from each line that the input asks for.
+    #[serde(default)]
+    pub chords: Vec<SlabChord>,
+    /// Case or combination of a state.
+    #[serde(default)]
+    pub load: Option<String>,
+    /// Largest share of the cracked state, 0 to 1, of a state.
+    #[serde(default)]
+    pub cracked: Option<f64>,
+    /// Times that a state solved the structure.
+    #[serde(default)]
+    pub iterations: Option<u32>,
+    /// Share of the cracked state in each shell of a state.
+    #[serde(default)]
+    pub shells: Vec<SlabCracking>,
+}
+
+/// Node of a [`SlabDeflection`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabNodeDeflection {
+    /// Node ID.
+    pub id: u32,
+    /// Its deflection.
+    pub deflection: f64,
+}
+
+/// Deflection of a slab from the straight line between two of its nodes.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabChord {
+    /// Line ID.
+    pub id: String,
+    /// Between both nodes.
+    pub length: f64,
+    /// Node with the largest deflection.
+    pub node: u32,
+    /// Its distance from the first node.
+    pub position: f64,
+    /// The largest one.
+    pub deflection: f64,
+}
+
+/// Cracks of a shell of a slab.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabCracking {
+    /// Shell ID.
+    pub id: u32,
+    /// Share of the cracked state for the bars along and across, 0 to 1.
+    pub cracked: [f64; 2],
 }
 
 /// Moment that the bars of a face of a [`ConcreteSlab`] need with torsion, with the least steel.
@@ -6992,6 +7057,14 @@ impl Results {
             }
             scale.chosen(&mut slab.chosen.along);
             scale.chosen(&mut slab.chosen.across);
+            for found in &mut slab.deflections {
+                let lines = found.chords.iter_mut();
+                let lines = lines.flat_map(|c| [&mut c.length, &mut c.position, &mut c.deflection]);
+                let nodes = found.nodes.iter_mut().map(|n| &mut n.deflection);
+                for value in nodes.chain(lines).chain([&mut found.deflection]) {
+                    *value = scale.length.from_si(*value);
+                }
+            }
         }
         for beam in &mut self.concrete_deflections {
             for value in beam

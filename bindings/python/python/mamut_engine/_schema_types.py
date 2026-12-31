@@ -2258,6 +2258,54 @@ class InputFooting_design(InputFooting_designRequired, total=False):
     cuts: list[InputFooting_design_cuts]
     stations: int
 
+class InputSlab_deflections_sums_terms(TypedDict):
+    state: str
+    factor: float
+
+class InputSlab_deflections_sums(TypedDict):
+    id: str
+    terms: list[InputSlab_deflections_sums_terms]
+
+class InputSlab_deflections_chords(TypedDict):
+    id: str
+    nodes: list[InputId]
+
+class InputSlab_deflectionsRequired(TypedDict):
+    states: list[InputSlab_state]
+
+class InputSlab_deflections(InputSlab_deflectionsRequired, total=False):
+    """Deflections of a slab that cracks, only with linearStatic. Each state solves the structure
+    again until the moments and the cracks agree; the rest of the structure stays linear.
+    with_slabs names other slabs that crack with this one, as the solid zones of one with ribs:
+    the results are then those of all of them. sums adds the deflections of some states with a
+    factor, as those after the partitions are built. chords measures them also from the straight
+    line between two nodes, as two columns, at the nodes of the slab on it. The sections need
+    service.curvature and service_modulus, and the bars of both directions are normal to each
+    other."""
+    with_slabs: list[str]
+    sums: list[InputSlab_deflections_sums]
+    chords: list[InputSlab_deflections_chords]
+
+class InputSlab_state_member_stiffness(TypedDict):
+    members: list[InputId]
+    factor: float
+
+class InputSlab_stateRequired(TypedDict):
+    id: str
+    load: str
+
+class InputSlab_state(InputSlab_stateRequired, total=False):
+    """Slab under a case or a combination, load. creep is the strain of creep of the concrete over
+    the elastic one, and divides its service_modulus by 1 + creep. shrinkage and persistence take
+    the place of those of service.curvature of the sections. cracked_by names states before this
+    one, whose cracks stay open. member_stiffness gives the part of their stiffness that some
+    members keep, for their own cracks and creep."""
+    creep: float
+    shrinkage: float
+    persistence: float
+    cracked_by: list[str]
+    member_stiffness: list[InputSlab_state_member_stiffness]
+
 class InputSlab_designRequired(TypedDict):
     id: str
     shells: list[InputId]
@@ -2279,7 +2327,8 @@ class InputSlab_design(InputSlab_designRequired, total=False):
     each section comes from its shear along z, a web or plain. shear_tension adds to the bars the
     tension that the struts of shear give them. service names the cases for stresses and cracks,
     which take the service of the sections. columns shares the moments over each column, and
-    compares its punching."""
+    compares its punching. deflections has those of the slab with its cracks, creep, and
+    shrinkage."""
     across: list[float]
     up: list[float]
     sections: list[str]
@@ -2287,6 +2336,7 @@ class InputSlab_design(InputSlab_designRequired, total=False):
     centers: bool
     service: list[str]
     columns: list[InputSlab_column]
+    deflections: InputSlab_deflections
 
 class InputTruss_designRequired(TypedDict):
     id: str
@@ -10533,6 +10583,39 @@ class ResultConcrete_footing(ResultConcrete_footingRequired, total=False):
     force_diagrams: list[ResultFooting_diagram]
     unstable: list[str]
 
+class ResultSlab_deflection_nodes(TypedDict):
+    id: ResultId
+    deflection: float
+
+class ResultSlab_deflection_chords(TypedDict):
+    id: str
+    length: float
+    node: ResultId
+    position: float
+    deflection: float
+
+class ResultSlab_deflection_shells(TypedDict):
+    id: ResultId
+    cracked: list[float]
+
+class ResultSlab_deflectionRequired(TypedDict):
+    id: str
+    node: ResultId
+    deflection: float
+    nodes: list[ResultSlab_deflection_nodes]
+
+class ResultSlab_deflection(ResultSlab_deflectionRequired, total=False):
+    """Deflection of a slab in a state, or in a sum of states, m, positive away from its top face:
+    the largest one with its node, and that of every node, from where the model has them without
+    load. chords has the largest one from the line between two nodes, and its position from the
+    first one, m. A state also has its load, how many times it solved the structure, and the
+    largest share of the cracked state, with that of each shell for the bars along and across."""
+    chords: list[ResultSlab_deflection_chords]
+    load: str
+    cracked: float
+    iterations: int
+    shells: list[ResultSlab_deflection_shells]
+
 class ResultConcrete_slabRequired(TypedDict):
     slab: str
     required: list[ResultSlab_moment]
@@ -10547,6 +10630,7 @@ class ResultConcrete_slab(ResultConcrete_slabRequired, total=False):
     concrete_stress: ResultSlab_stress
     steel_stress: ResultSlab_stress
     crack_width: ResultSlab_crack
+    deflections: list[ResultSlab_deflection]
     chosen: ResultSlab_options
 
 ResultConcrete_trussRequired = TypedDict("ResultConcrete_trussRequired", {

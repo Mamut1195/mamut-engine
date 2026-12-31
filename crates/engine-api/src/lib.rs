@@ -15,6 +15,7 @@ mod concrete_line;
 mod concrete_members;
 mod concrete_punching;
 mod concrete_sections;
+mod concrete_slab_deflections;
 mod concrete_slabs;
 mod concrete_straps;
 mod concrete_trusses;
@@ -128,17 +129,17 @@ pub use results::{
     RetainingSums, RetainingTip, RetainingTips, RetainingWall, RitzError, SectionTendon,
     SeismicCombination, SeismicForces, ServiceCrack, ServiceStress, ServiceWall, ShapePoint,
     SheetWall, SheetWallEquilibrium, SheetWallGoverning, SheetWallPeaks, SheetWallStage,
-    ShellPoint, ShellResults, SiteColumn, SiteLargest, SiteLayer, SiteMotion, SlabCrack,
-    SlabMoment, SlabOptions, SlabPunching, SlabService, SlabShear, SlabStress, SlabTension,
-    SlabUse, Slope, SlopeDisplacement, SlopeDoubt, SlopeLowest, SlopePull, SlopeSlice,
-    SlopeSolution, SlopeStages, SlopeState, SoilPressures, SolidDischarge, SolidFlow,
-    SolidFlowPoint, SolidGradient, SolidHeatPeak, SolidHeatPoint, SolidHeatRun, SolidHeatState,
-    SolidMesh, SolidReaction, SolidReduction, SolidResults, SolidStage, SolidState,
-    SolidStressPeak, SolidStressPoint, SolidStresses, SolidTrial, Station, StationBars,
-    StationShear, SteelCheck, SteelMember, SteelProfile, SteelSpan, Story, StoryForce, StoryGroup,
-    StoryResults, StoryStiffness, StoryTorsion, StrainRange, StripResults, SupportForce,
-    SupportPeak, TimeHistory, TrussBarForce, TrussNodeUse, TrussOutside, Unresisted, WallPoint,
-    WallPressure, WallSection, WallSway,
+    ShellPoint, ShellResults, SiteColumn, SiteLargest, SiteLayer, SiteMotion, SlabChord, SlabCrack,
+    SlabCracking, SlabDeflection, SlabMoment, SlabNodeDeflection, SlabOptions, SlabPunching,
+    SlabService, SlabShear, SlabStress, SlabTension, SlabUse, Slope, SlopeDisplacement, SlopeDoubt,
+    SlopeLowest, SlopePull, SlopeSlice, SlopeSolution, SlopeStages, SlopeState, SoilPressures,
+    SolidDischarge, SolidFlow, SolidFlowPoint, SolidGradient, SolidHeatPeak, SolidHeatPoint,
+    SolidHeatRun, SolidHeatState, SolidMesh, SolidReaction, SolidReduction, SolidResults,
+    SolidStage, SolidState, SolidStressPeak, SolidStressPoint, SolidStresses, SolidTrial, Station,
+    StationBars, StationShear, SteelCheck, SteelMember, SteelProfile, SteelSpan, Story, StoryForce,
+    StoryGroup, StoryResults, StoryStiffness, StoryTorsion, StrainRange, StripResults,
+    SupportForce, SupportPeak, TimeHistory, TrussBarForce, TrussNodeUse, TrussOutside, Unresisted,
+    WallPoint, WallPressure, WallSection, WallSway,
 };
 pub use results::{
     BeamPeak, CompositeBeamLoad, CompositeBeamPart, CompositeBeamResults, CompositeBeamStation,

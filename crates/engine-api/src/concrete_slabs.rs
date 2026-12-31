@@ -6,6 +6,7 @@ use crate::concrete_line::{cross, dot, unit};
 use crate::concrete_members::named;
 use crate::concrete_punching::Punching;
 use crate::concrete_sections::{unique, within, Choice, Input, Options};
+use crate::concrete_slab_deflections::Deflections;
 use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
 use crate::shell_sections::{self, Body, Ready};
@@ -13,7 +14,7 @@ use engine_core::math;
 use engine_core::{EResult, EngineError};
 use engine_design::section::SectionStrength;
 use engine_design::slab::{Mesh, Moments};
-use engine_elements_shell::section::RibbedSlab;
+use engine_elements_shell::section::{FreeStrain, RibbedSlab, Softening};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::FRAC_PI_2;
@@ -55,6 +56,8 @@ pub(crate) struct Slab {
     pub centers: bool,
     #[serde(default)]
     pub columns: Vec<Object<Column>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub deflections: Option<Object<Deflections>>,
 }
 
 /// Column under or over a slab.
@@ -239,6 +242,57 @@ impl Panel {
             p[0] * q[0] * m.x + p[1] * q[1] * m.y + (p[0] * q[1] + p[1] * q[0]) * m.xy + 0.0
         };
         [between(a, a), between(b, b), between(a, b)]
+    }
+
+    /// How its strips bend, along the first bars and normal to them, and
+    /// how much without cracks. `torsion` is the twist that the cracks add.
+    pub fn softening(&self, flexibility: [f64; 2], torsion: f64, whole: [f64; 2]) -> Softening {
+        let [along, _] = self.axes;
+        let [x, y, xy] = self.middle;
+        // Only ribs, which follow an axis of the shell, have heights.
+        let turned = along[0].abs() < along[1].abs();
+        Softening {
+            along,
+            flexibility,
+            torsion,
+            whole,
+            middle: if turned { [y, x, xy] } else { self.middle },
+        }
+    }
+
+    /// Strains of the shell when its strips take two curvatures by themselves, positive when
+    /// they stretch the bottom, around the middle of the depth of each one.
+    pub fn free(&self, curvatures: [f64; 2]) -> FreeStrain {
+        let mut free = FreeStrain::default();
+        for (axis, curvature) in self.axes.iter().zip(curvatures) {
+            let own = self.sign * curvature;
+            let parts = [
+                axis[0] * axis[0],
+                axis[1] * axis[1],
+                2.0 * axis[0] * axis[1],
+            ];
+            for (sum, part) in free.curvature.iter_mut().zip(parts) {
+                *sum += own * part;
+            }
+        }
+        for k in 0..3 {
+            free.membrane[k] = -self.middle[k] * free.curvature[k];
+        }
+        free
+    }
+
+    /// `[along, across, torsion]` of the moments about the middle of the depth, positive when
+    /// they stretch the bottom, and the tension that the bars of each direction take.
+    pub fn strips(&self, resultants: &[f64; 8]) -> ([f64; 3], [f64; 2]) {
+        let moments = [0, 1, 2].map(|k| resultants[3 + k] - self.middle[k] * resultants[k]);
+        let [first, second] = self.axes;
+        let [x, y, xy] = [0, 1, 2].map(|k| resultants[k]);
+        let between = |p: [f64; 2], q: [f64; 2]| {
+            p[0] * q[0] * x + p[1] * q[1] * y + (p[0] * q[1] + p[1] * q[0]) * xy
+        };
+        let shear = between(first, second).abs();
+        let tension = [first, second].map(|a| (between(a, a) + shear).max(0.0));
+        (self.along(self.moments(moments)), tension)
     }
 
     /// The same bars in their own axes, for forces that are already there.
@@ -433,6 +487,18 @@ impl Slab {
         Ok(panels)
     }
 
+    /// Its nodes, once each.
+    pub fn nodes(&self, e: &Execution) -> EResult<BTreeSet<u32>> {
+        let mut nodes = BTreeSet::new();
+        for id in &self.shells {
+            let shell = e.shells.iter().find(|s| s.id == *id);
+            let shell = shell
+                .ok_or_else(|| EngineError::new("ENG-E-0003", format!("shell {id} is missing.")))?;
+            nodes.extend(&shell.nodes);
+        }
+        Ok(nodes)
+    }
+
     /// Whether its bars are not normal to each other.
     pub fn is_skew(&self) -> bool {
         self.across.is_some()
@@ -583,6 +649,11 @@ impl Slab {
             return Err(invalid("`shear_tension` needs `sections` with `shear`."));
         }
         self.spots(e)?;
+        if let Some(Object(deflections)) = &self.deflections {
+            deflections
+                .check(e, self, options)
+                .map_err(within("`deflections`".into()))?;
+        }
         let panels = self.panels(e)?;
         let mixed = panels.iter().any(Panel::is_ribbed) && !panels.iter().all(Panel::is_ribbed);
         if mixed && sections.is_some() {
@@ -591,7 +662,11 @@ impl Slab {
             ));
         }
         for (i, section) in sections.into_iter().flatten().enumerate() {
-            let strength = strip_section(options, section, !self.service.is_empty())?;
+            let strength = strip_section(
+                options,
+                section,
+                !self.service.is_empty() || self.deflections.is_some(),
+            )?;
             for panel in &panels {
                 match &panel.ribs {
                     Some(ribs) => ribs[i].check(section, &strength),

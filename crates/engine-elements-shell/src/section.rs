@@ -11,10 +11,12 @@ mod faced;
 mod layered;
 mod profile;
 mod ribbed;
+mod softened;
 
 pub use faced::Faced;
 pub use layered::{Laminate, Orthotropic, Ply, PlyStress};
 pub use ribbed::{Deck, Rib, RibbedSlab};
+pub use softened::Softening;
 
 use crate::{finite, invalid, matrices::solve};
 use engine_core::math;

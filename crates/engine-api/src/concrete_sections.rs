@@ -272,6 +272,8 @@ pub(crate) struct Choice {
     pub stirrups: usize,
     /// Part of its area with which each group of bars works; all of it without them.
     pub shares: Vec<f64>,
+    /// Strain of creep of the concrete in service over the elastic one.
+    pub creep: f64,
 }
 
 #[derive(Deserialize)]
@@ -1248,7 +1250,8 @@ impl Options {
                 let m = material(&self.concretes, id)?;
                 let built = match using {
                     Use::Service => {
-                        needed(m.service_modulus, Concrete::linear, "`service_modulus`")
+                        let modulus = m.service_modulus.map(|e| e / (1.0 + choice.creep));
+                        needed(modulus, Concrete::linear, "`service_modulus`")
                     }
                     _ => needed(m.of(using), |c| c.0.build(), "`curve`"),
                 };

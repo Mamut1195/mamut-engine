@@ -1485,6 +1485,56 @@ has the section of what holds its bars:
 - The slab also bends from rib to rib under its own load, and these moments are not in the results of the
   shells. Compare it as a strip 1 m wide, continuous over the ribs, with `members`.
 
+**Deflection of a slab.** `deflections` finds how much a slab goes down once it cracks, creeps, and
+shrinks. It works with solid and ribbed slabs, only with `linearStatic`:
+
+```toml
+[concrete_design.slabs.deflections]
+  states = [
+    { id = "all", load = "D+L" },
+    { id = "before", load = "D" },
+    { id = "stays", load = "D+0.3L", cracked_by = ["all"] },
+    { id = "years", load = "D+0.3L", creep = 2.0, shrinkage = 3e-4, persistence = 0.5, cracked_by = ["all"] },
+  ]
+  # What stays for years, the rest of the live load, and less what came before the partitions.
+  sums = [{ id = "after the partitions", terms = [
+    { state = "years", factor = 1.0 },
+    { state = "all", factor = 1.0 }, { state = "stays", factor = -1.0 },
+    { state = "before", factor = -1.0 }] }]
+  chords = [{ id = "C1-C6", nodes = [1, 85] }]
+```
+
+- A **state** is the slab under one case or combination. The engine solves the structure again, with the
+  stiffness that the cracks leave in each shell, until moments and cracks agree.
+- `sections` need `service.curvature`, with the strength of the concrete in tension, and materials with
+  `service_modulus`: that of the load when it comes, without creep.
+- `creep` is the strain of creep over the elastic one, and divides that modulus by `1 + creep`. `shrinkage`
+  and `persistence` take the place of those of the sections.
+- `cracked_by` names earlier states whose cracks stay. Without it, a state only has the cracks of its own
+  load. Cracks open with the concrete without creep.
+- A **sum** adds states with their factors, as the deflection that the partitions see.
+- A **chord** measures from the straight line between two nodes, as two columns, at the nodes of the slab
+  on it. The other deflections start where the model has the nodes without load, so they include how much
+  the columns shorten.
+- `with_slabs = ["zone"]` names other slabs of the design that crack in the same analysis, each with its bars:
+  the solid zones of a slab with ribs, or the panels of the floor with other bars. The results are then those of
+  all of them. A slab that nobody names stays whole and without creep, and the floor deflects less than it should.
+- The rest of the structure stays linear. `member_stiffness = [{ members = [1, 2], factor = 0.35 }]` gives
+  what some members keep, for their own cracks and creep. Do it with the beams that hold the slab.
+
+`deflections` of `concrete_slabs` has, for each state and sum, the largest deflection with its node and that of
+every node, positive away from the top face. A state also has the share of cracks of each shell.
+
+Every shell bends as its center does, so compare two meshes. **A load just over the one that cracks the slab
+needs care:** the zone with cracks grows with the mesh. A slab 6 m wide on four sides went down 10, 11, 14, and 17 mm after
+years with 6, 12, 24, and 48 shells per side, and with twice that load, 83, 84, and 84 mm with 6, 12, and 24. For the
+largest deflection that it can have, give a small `tensile_strength` and a `persistence` of 0.
+
+A tension in the plane of the slab opens its cracks, but the bending that it adds to bars off the middle does not count.
+Bars of a slab that twists hold its cracks at an angle: against an element that integrates the thickness, a cracked slab differed by up to 7 %. The
+push that fixed sides give to a cracked slab does not count, nor does the shortening that shrinkage leaves in
+its plane, which can crack a slab between stiff walls.
+
 **Columns of a slab.** `columns` shares the moments over each column and compares its punching:
 
 ```toml

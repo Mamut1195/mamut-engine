@@ -2455,6 +2455,38 @@ class SlabService:
     column: str | None = None
 
 
+@dataclass(frozen=True)
+class SlabChord:
+    """Mayor flecha de una losa respecto a la recta entre dos nudos; position desde el primero."""
+
+    id: str
+    length: float
+    node: int
+    position: float
+    deflection: float
+
+
+@dataclass(frozen=True)
+class SlabDeflection:
+    """Flecha de una losa fisurada en un estado o en una suma de estados, positiva hacia su cara
+    inferior.
+
+    node y deflection: la mayor, desde donde el modelo tiene los nudos. nodes: la de cada nudo.
+    load, cracked, iterations y shells son solo de un estado: su carga, la mayor parte fisurada,
+    de 0 a 1, cuántas veces resolvió la estructura y la parte fisurada de cada lámina en las
+    barras along y across."""
+
+    id: str
+    node: int
+    deflection: float
+    nodes: dict[int, float]
+    chords: list[SlabChord]
+    load: str | None = None
+    cracked: float | None = None
+    iterations: int | None = None
+    shells: dict[int, tuple[float, float]] | None = None
+
+
 class ConcreteSlab(_View[ResultConcrete_slab]):
     """Láminas de una losa con lo que piden sus barras en dos direcciones."""
 
@@ -2510,6 +2542,20 @@ class ConcreteSlab(_View[ResultConcrete_slab]):
         return SlabShear(self._value(found["force"], "force_per_length"), found["from"],
                          found["shell"], (found["position"][0], found["position"][1]),
                          found.get("utilization"), found.get("direction"))
+
+    @property
+    def deflections(self) -> list[SlabDeflection]:
+        """Sus estados y después sus sumas."""
+        return [SlabDeflection(
+            d["id"], d["node"], self._value(d["deflection"], "length"),
+            {n["id"]: self._value(n["deflection"], "length") for n in d["nodes"]},
+            [SlabChord(c["id"], self._value(c["length"], "length"), c["node"],
+                       self._value(c["position"], "length"),
+                       self._value(c["deflection"], "length")) for c in d.get("chords", [])],
+            d.get("load"), d.get("cracked"), d.get("iterations"),
+            {s["id"]: (s["cracked"][0], s["cracked"][1]) for s in d["shells"]}
+            if "shells" in d else None)
+            for d in self.data.get("deflections", [])]
 
     @property
     def punching(self) -> list[SlabPunching]:

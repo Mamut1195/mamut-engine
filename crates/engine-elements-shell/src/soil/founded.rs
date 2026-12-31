@@ -39,6 +39,13 @@ impl Founded {
         self
     }
 
+    /// The same ground under a slab with another section.
+    #[must_use]
+    pub fn with_section(mut self, section: Section) -> Self {
+        self.slab = self.slab.with_section(section);
+        self
+    }
+
     /// The slab alone.
     pub fn slab(&self) -> &Slab {
         &self.slab
