@@ -1091,6 +1091,9 @@ pub struct SlabTension {
 pub struct SlabShear {
     /// In the direction with most, per width.
     pub force: f64,
+    /// `along` or `across`: the bars whose ribs take it. `None` in a solid slab.
+    #[serde(default)]
+    pub direction: Option<String>,
     /// Demand over strength: up to 1 it resists.
     #[serde(default)]
     pub utilization: Option<f64>,

@@ -191,6 +191,8 @@ struct Given {
 /// Section ready for its shells.
 pub(crate) struct Ready {
     pub faced: Faced,
+    /// The slab and its ribs, if it has them.
+    pub ribbed: Option<RibbedSlab>,
     /// Whether all its materials say how they expand.
     pub expands: bool,
     /// What it is beyond the stiffness at rest of `faced`.
@@ -279,8 +281,8 @@ impl Section {
             || self.bottom.is_some()
     }
 
-    fn build(&self, materials: &mut Materials<'_>) -> EResult<Faced> {
-        match (self.layers.is_empty(), &self.ribbed, &self.stiffness) {
+    fn build(&self, materials: &mut Materials<'_>) -> EResult<(Faced, Option<RibbedSlab>)> {
+        let faced = match (self.layers.is_empty(), &self.ribbed, &self.stiffness) {
             (false, None, None) => {
                 let mut plies = Vec::with_capacity(self.layers.len());
                 for Object(layer) in &self.layers {
@@ -307,7 +309,7 @@ impl Section {
                     }
                     None => None,
                 };
-                Faced::ribbed(&RibbedSlab {
+                let ribbed = RibbedSlab {
                     slab: materials.ply(&ribbed.slab.0)?,
                     ribs: [
                         materials.rib(ribbed.ribs_x.as_ref())?,
@@ -316,7 +318,8 @@ impl Section {
                     deck,
                     middle: ribbed.middle,
                     ribs_above: ribbed.ribs_above,
-                })
+                };
+                return Ok((Faced::ribbed(&ribbed)?, Some(ribbed)));
             }
             (true, None, Some(Object(given))) if self.bottom.is_none() => {
                 materials.expand &= given.expansion.is_some();
@@ -339,7 +342,8 @@ impl Section {
                  only with `layers`."
                     .into(),
             )),
-        }
+        };
+        Ok((faced?, None))
     }
 }
 
@@ -375,8 +379,10 @@ pub(crate) fn build(e: &Execution) -> EResult<BTreeMap<&str, Ready>> {
         materials.expand = true;
         let mut build = || -> EResult<Ready> {
             let Some(Object(own)) = &section.reinforced else {
+                let (faced, ribbed) = section.build(&mut materials)?;
                 return Ok(Ready {
-                    faced: section.build(&mut materials)?,
+                    faced,
+                    ribbed,
                     expands: materials.expand,
                     reinforced: None,
                 });
@@ -394,6 +400,7 @@ pub(crate) fn build(e: &Execution) -> EResult<BTreeMap<&str, Ready>> {
             };
             Ok(Ready {
                 faced: Faced::given(&rest.stiffness(), mass, own.thickness, 0.0)?,
+                ribbed: None,
                 expands: false,
                 reinforced: Some(reinforced),
             })

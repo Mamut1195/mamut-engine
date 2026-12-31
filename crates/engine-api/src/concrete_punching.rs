@@ -9,6 +9,7 @@ use crate::concrete_sections::within;
 use crate::concrete_slabs::{Column, Slab};
 use crate::extensions::optional;
 use crate::input::{Execution, Object};
+use crate::shell_sections::Body;
 use engine_analysis::strips::Joint;
 use engine_core::math;
 use engine_core::{EResult, EngineError, MemberId};
@@ -16,7 +17,7 @@ use engine_design::punching::{
     Column as Shape, Control, Corners, Perimeter, Reinforcement, Slab as Around,
 };
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 
 /// Corners closer than this to the line of their neighbors are not corners, m.
@@ -128,7 +129,19 @@ impl Punching {
     /// The control perimeters of a column, from its node, in the axes of the slab.
     pub fn perimeters(&self, e: &Execution, slab: &Slab, column: &Column) -> EResult<Vec<Checked>> {
         let shape = shape(column.size, column.diameter)?;
-        let mut loops = outline(e, slab, column)?;
+        let Floor { mut loops, borders } = floor(e, slab, column)?;
+        for Object(perimeter) in &self.perimeters {
+            let leaves = |border: &&[Point; 2]| gap(&border[..], &shape) < perimeter.distance;
+            let far = borders.iter().filter(leaves);
+            let far = far.map(|[a, b]| to_segment([0.0; 2], *a, *b));
+            if let Some(far) = far.reduce(f64::min) {
+                return Err(invalid(format!(
+                    "the perimeter at {} m leaves the shells of the slab, which end {far} m from the column's node: \
+                     put in this slab all those around it, with one solid zone.",
+                    perimeter.distance
+                )));
+            }
+        }
         let mut outer = loops.swap_remove(0);
         if self.overhang < 0.0 {
             return Err(invalid("`overhang` cannot be negative."));
@@ -362,28 +375,76 @@ fn grown(points: &[Point], by: f64) -> Vec<Point> {
     (0..count).map(corner).collect()
 }
 
-/// Edges of the shells of a slab around a column that no other one shares, as closed lines
-/// from its node: the outer one, counterclockwise, and the openings.
-fn outline(e: &Execution, slab: &Slab, column: &Column) -> EResult<Vec<Vec<Point>>> {
+/// A slab and the shells that go on from it at its level, from the node of a column.
+struct Floor {
+    /// Edges that no other shell shares, as closed lines: the outer one, counterclockwise, and
+    /// the openings.
+    loops: Vec<Vec<Point>>,
+    /// Edges between the slab and the rest, such as those of a solid zone among ribs.
+    borders: Vec<[Point; 2]>,
+}
+
+fn floor(e: &Execution, slab: &Slab, column: &Column) -> EResult<Floor> {
     let view = slab.view(e, column.node)?;
-    let mut sides: BTreeMap<[u32; 2], u32> = BTreeMap::new();
+    let sections = crate::shell_sections::build(e)?;
+    // Those of the level, by their sides.
+    let mut level: BTreeMap<u32, (&crate::shells::Input, Vec<Point>)> = BTreeMap::new();
+    let mut beside: BTreeMap<[u32; 2], Vec<u32>> = BTreeMap::new();
+    // Solid ones of the slab.
+    let mut own = BTreeSet::new();
+    let sorted = |[a, b]: [u32; 2]| [a.min(b), a.max(b)];
     for shell in &e.shells {
         let points = shell.nodes.iter().map(|id| view.at(*id));
         let points = points.collect::<EResult<Vec<_>>>()?;
-        if points.iter().any(|p| p[2].abs() > shell.thickness) {
+        let body = Body::of(shell, &sections)?;
+        let thickness = body.thickness();
+        if points.iter().any(|p| p[2].abs() > thickness) {
             continue;
         }
-        if !slab.shells.contains(&shell.id) {
-            if shell.nodes.contains(&column.node) {
+        let around = shell.nodes.contains(&column.node);
+        if matches!(body, Body::Section(ready) if ready.ribbed.is_some()) {
+            if around {
                 return Err(invalid(format!(
-                    "shell {} is around it and not in the slab.",
+                    "shell {} is around it and has ribs: punching needs a solid zone.",
                     shell.id
                 )));
             }
+        } else if slab.shells.contains(&shell.id) {
+            own.insert(shell.id);
+        } else if around {
+            return Err(invalid(format!(
+                "shell {} is around it and not in the slab.",
+                shell.id
+            )));
+        }
+        for side in shell.sides() {
+            beside.entry(sorted(side)).or_default().push(shell.id);
+        }
+        let flat = points.iter().map(|p| [p[0], p[1]]).collect();
+        level.insert(shell.id, (shell, flat));
+    }
+    let mut left: Vec<u32> = own.iter().copied().collect();
+    let mut joined = BTreeSet::new();
+    let mut borders = Vec::new();
+    let mut sides: BTreeMap<[u32; 2], u32> = BTreeMap::new();
+    while let Some(id) = left.pop() {
+        let Some((shell, flat)) = level.get(&id) else {
+            continue;
+        };
+        if !joined.insert(id) {
             continue;
         }
-        let flat: Vec<_> = points.iter().map(|p| [p[0], p[1]]).collect();
-        let against = area(&flat) < 0.0;
+        for side in shell.sides() {
+            let others = beside[&sorted(side)].iter().filter(|other| **other != id);
+            for other in others {
+                left.push(*other);
+                if own.contains(&id) && !own.contains(other) {
+                    let [a, b] = [view.at(side[0])?, view.at(side[1])?];
+                    borders.push([[a[0], a[1]], [b[0], b[1]]]);
+                }
+            }
+        }
+        let against = area(flat) < 0.0;
         for [a, b] in shell.sides() {
             let [a, b] = if against { [b, a] } else { [a, b] };
             // The shell at the other side goes the opposite way.
@@ -422,7 +483,10 @@ fn outline(e: &Execution, slab: &Slab, column: &Column) -> EResult<Vec<Vec<Point
     let (_, outer) = outer.ok_or_else(|| invalid("its node is not in the slab."))?;
     let mut all = vec![outer];
     all.extend(holes);
-    Ok(all)
+    Ok(Floor {
+        loops: all,
+        borders,
+    })
 }
 
 /// Whether the origin is inside a closed line, or on it.

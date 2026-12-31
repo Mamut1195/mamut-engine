@@ -8,16 +8,22 @@ use crate::concrete_punching::Punching;
 use crate::concrete_sections::{unique, within, Choice, Input, Options};
 use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
+use crate::shell_sections::{self, Body, Ready};
 use engine_core::math;
 use engine_core::{EResult, EngineError};
 use engine_design::section::SectionStrength;
 use engine_design::slab::{Mesh, Moments};
+use engine_elements_shell::section::RibbedSlab;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::FRAC_PI_2;
 
 /// Least part of a direction that has to lie on a shell to project it.
 const ON_SHELL: f64 = 0.1;
+/// Largest sine between the bars and the ribs that hold them, about one degree.
+const OFF_RIBS: f64 = 0.02;
+/// Relative difference between a rib and the section with its bars.
+const LIKE: f64 = 0.01;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -108,13 +114,115 @@ pub(crate) struct Panel {
     /// Place of the shell in the model.
     pub index: usize,
     pub mesh: Mesh,
+    /// Between its faces, with the deepest ribs.
+    pub thickness: f64,
+    /// Height over the nodes, along local z, where the bars take `[Mx, My, Mxy]`: the middle
+    /// of the depth of each direction, and that of the solid slab for the torsion.
+    pub middle: [f64; 3],
+    /// What holds the bars of each direction, with ribs.
+    ribs: Option<[Held; 2]>,
     /// Along the first bars, and normal to them.
     axes: [[f64; 2]; 2],
     /// Turns the moments that stretch the local +z face into those that stretch the bottom.
     sign: f64,
 }
 
+/// Ribs, or the slab between them, that hold the bars of one direction.
+#[derive(Clone, Copy)]
+struct Held {
+    /// Distance between ribs; `None` for the solid slab, which has any width.
+    spacing: Option<f64>,
+    /// With the solid slab.
+    depth: f64,
+    /// Whether the solid slab is at the top face.
+    slab_on_top: bool,
+}
+
+/// What a slab of the design takes from the section of a shell.
+struct Depths {
+    thickness: f64,
+    middle: [f64; 3],
+    /// Along local x and local y.
+    ribs: Option<[Held; 2]>,
+}
+
+impl Depths {
+    /// `side` is positive when the top face is the +z one.
+    fn new(body: &Body<'_>, side: f64) -> Option<Self> {
+        let slab = match body {
+            Body::Plain(thickness) => {
+                return Some(Self {
+                    thickness: *thickness,
+                    middle: [0.0; 3],
+                    ribs: None,
+                })
+            }
+            Body::Section(Ready {
+                ribbed: Some(slab), ..
+            }) => slab,
+            Body::Section(_) => return None,
+        };
+        let RibbedSlab {
+            ribs, ribs_above, ..
+        } = slab;
+        let away = if *ribs_above { 0.5 } else { -0.5 };
+        let depths = ribs.map(|rib| rib.map_or(0.0, |rib| rib.depth));
+        let held = |i: usize| Held {
+            spacing: ribs[i].map(|rib| rib.spacing),
+            depth: slab.slab.thickness + depths[i],
+            slab_on_top: (side > 0.0) != *ribs_above,
+        };
+        Some(Self {
+            thickness: body.thickness(),
+            middle: [
+                slab.middle + away * depths[0],
+                slab.middle + away * depths[1],
+                slab.middle,
+            ],
+            ribs: Some([held(0), held(1)]),
+        })
+    }
+}
+
+impl Held {
+    /// Whether a section is that of one rib, or of the slab between them.
+    fn check(&self, section: &Input, strength: &SectionStrength) -> EResult<()> {
+        let like = |size: f64, asked: f64| (size - asked).abs() <= LIKE * asked;
+        let [width, depth] = [0.0, FRAC_PI_2].map(|angle| strength.height(angle));
+        if !like(depth, self.depth) || self.spacing.is_some_and(|s| !like(width, s)) {
+            let id = &section.id;
+            return Err(invalid(match self.spacing {
+                Some(spacing) => format!(
+                    "section {id} measures {width} m by {depth} m; that of a rib is as wide as \
+                     their spacing, {spacing} m along y, and as deep as the rib with its slab, \
+                     {} m along z.",
+                    self.depth
+                ),
+                None => format!(
+                    "section {id} has a depth of {depth} m; without ribs along its bars it is \
+                     that of the solid slab, {} m along z.",
+                    self.depth
+                ),
+            }));
+        }
+        let body = strength.section();
+        let above = body.shape().properties().centroid[1] - body.middle();
+        if above.abs() > LIKE * self.depth && (above > 0.0) != self.slab_on_top {
+            return Err(invalid(format!(
+                "section {} is upside down: +z is the top face of the slab.",
+                section.id
+            )));
+        }
+        Ok(())
+    }
+}
+
 impl Panel {
+    /// Whether each direction of its bars has its own ribs, which take their own shear.
+    pub fn is_ribbed(&self) -> bool {
+        self.ribs.is_some()
+    }
+
     /// From `[Mx, My, Mxy]` of the shell to moments that stretch the bottom when positive.
     pub fn moments(&self, [x, y, xy]: [f64; 3]) -> Moments {
         Moments {
@@ -137,6 +245,9 @@ impl Panel {
     fn turned(&self) -> Self {
         Self {
             index: self.index,
+            thickness: self.thickness,
+            middle: self.middle,
+            ribs: self.ribs,
             mesh: Mesh::ORTHOGONAL,
             axes: [[1.0, 0.0], [0.0, 1.0]],
             sign: 1.0,
@@ -171,10 +282,20 @@ pub(crate) enum Spot<'a> {
     },
 }
 
+impl Spot<'_> {
+    pub fn panel(&self) -> &Panel {
+        match self {
+            Self::Shell(panel) | Self::Band { panel, .. } => panel,
+        }
+    }
+}
+
 /// What one shell adds to the mean over a band.
 pub(crate) struct Part {
     /// Place of the shell in the model.
     pub index: usize,
+    /// See [`Panel::middle`].
+    pub middle: [f64; 3],
     /// Share of the band that it covers.
     pub share: f64,
     /// Take its forces in the plane, and its moments, to the axes of the bars.
@@ -245,18 +366,13 @@ impl Slab {
         let along = direction(self.along, "along")?;
         let across = self.across.map(|v| direction(v, "across")).transpose()?;
         let up = direction(self.up, "up")?;
+        let sections = shell_sections::build(e)?;
         let places: BTreeMap<_, _> = (0..e.shells.len()).map(|i| (e.shells[i].id, i)).collect();
         let mut panels = Vec::with_capacity(self.shells.len());
         for &id in &self.shells {
             let &index = places
                 .get(&id)
                 .ok_or_else(|| EngineError::new("ENG-E-0003", format!("shell {id} is missing.")))?;
-            if let Some(section) = &e.shells[index].section {
-                return Err(invalid(format!(
-                    "shell {id} has the section {section}; design needs shells of one material, \
-                     with `thickness` and `law`."
-                )));
-            }
             let [x, y, z] = all[index];
             let flat = |v: [f64; 3], name: &str| {
                 let v = [dot(v, x), dot(v, y)];
@@ -272,13 +388,39 @@ impl Slab {
                     "`up` lies on shell {id}: it needs the direction that its top face looks at."
                 )));
             }
+            let body = Body::of(&e.shells[index], &sections)?;
+            let depths = Depths::new(&body, side).ok_or_else(|| {
+                let section = e.shells[index].section.as_deref().unwrap_or_default();
+                invalid(format!(
+                    "shell {id} has the section {section}; design needs `thickness` and `law`, or a \
+                     `ribbed` section."
+                ))
+            })?;
             let first = flat(along, "along")?;
             let turn = side.signum();
             let normal = [-turn * first[1], turn * first[0]];
             let second = across.map_or(Ok(normal), |v| flat(v, "across"))?;
+            let ribs = match depths.ribs {
+                Some(_) if across.is_some() => {
+                    return Err(invalid(format!(
+                        "shell {id} has ribs, which are normal to each other: leave out `across`."
+                    )))
+                }
+                Some([x, y]) if first[1].abs() <= OFF_RIBS => Some([x, y]),
+                Some([x, y]) if first[0].abs() <= OFF_RIBS => Some([y, x]),
+                Some(_) => {
+                    return Err(invalid(format!(
+                        "`along` is not the direction of the ribs of shell {id}, its local x or y."
+                    )))
+                }
+                None => None,
+            };
             let angle = |v: [f64; 2]| math::atan2(v[1], v[0]);
             panels.push(Panel {
                 index,
+                thickness: depths.thickness,
+                middle: depths.middle,
+                ribs,
                 mesh: if across.is_none() && first == [1.0, 0.0] {
                     Mesh::ORTHOGONAL
                 } else {
@@ -358,7 +500,7 @@ impl Slab {
                 height: mean(2),
             });
         }
-        let level = |i: usize| flat[i].height.abs() <= e.shells[panels[i].index].thickness;
+        let level = |i: usize| flat[i].height.abs() <= panels[i].thickness;
         let half = bands.map(|w| w / 2.0);
         // The band of the bars along an axis is as wide as the zone is across it.
         let over = |i: usize| {
@@ -386,6 +528,7 @@ impl Slab {
                         let moments = plane.map(|row| row.map(|c| panels[j].sign * c));
                         parts.push(Part {
                             index: panels[j].index,
+                            middle: panels[j].middle,
                             share: length,
                             factors: [plane, moments],
                         });
@@ -441,12 +584,20 @@ impl Slab {
         }
         self.spots(e)?;
         let panels = self.panels(e)?;
-        for section in sections.into_iter().flatten() {
+        let mixed = panels.iter().any(Panel::is_ribbed) && !panels.iter().all(Panel::is_ribbed);
+        if mixed && sections.is_some() {
+            return Err(invalid(
+                "its shells with ribs and its solid ones need other `sections`: put them in two slabs.",
+            ));
+        }
+        for (i, section) in sections.into_iter().flatten().enumerate() {
             let strength = strip_section(options, section, !self.service.is_empty())?;
             for panel in &panels {
-                let shell = &e.shells[panel.index];
-                not_turned(section, &strength, shell.thickness)
-                    .map_err(within(format!("shell {}", shell.id)))?;
+                match &panel.ribs {
+                    Some(ribs) => ribs[i].check(section, &strength),
+                    None => not_turned(section, &strength, panel.thickness),
+                }
+                .map_err(within(format!("shell {}", e.shells[panel.index].id)))?;
             }
         }
         Ok(())

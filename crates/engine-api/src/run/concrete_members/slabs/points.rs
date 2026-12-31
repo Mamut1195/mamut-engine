@@ -60,21 +60,22 @@ pub(super) fn visit<'a>(
             continue;
         };
         let least = rest.first().map_or(first, |(case, _)| case);
-        let range = |index: usize, point: usize| -> Result<Option<Range>, EngineError> {
+        let range = |index: usize, middle: &[f64; 3], point: usize| {
             let [Some(high), Some(low)] = [
                 resultants(e, first, index, point)?,
                 resultants(e, least, index, point)?,
             ] else {
-                return Ok(None);
+                return Ok::<_, EngineError>(None);
             };
-            Ok(Some(std::array::from_fn(|k| [high[k], low[k]])))
+            let range = std::array::from_fn(|k| [high[k], low[k]]);
+            Ok(Some(about(range, middle)))
         };
         for spot in spots {
             match spot {
                 Spot::Shell(panel) => {
                     let shell = e.shells[panel.index].id;
                     for i in 0..count {
-                        let Some(range) = range(panel.index, i)? else {
+                        let Some(range) = range(panel.index, &panel.middle, i)? else {
                             break;
                         };
                         let point = Point {
@@ -94,7 +95,7 @@ pub(super) fn visit<'a>(
                 } => {
                     let mut mean: Range = [[0.0; 2]; 8];
                     for part in parts {
-                        let own = range(part.index, 0)?.unwrap_or_default();
+                        let own = range(part.index, &part.middle, 0)?.unwrap_or_default();
                         for (block, rows) in part.factors.iter().enumerate() {
                             for (k, row) in rows.iter().enumerate() {
                                 let [high, low] = turned(row, &own[3 * block..]);
@@ -115,6 +116,16 @@ pub(super) fn visit<'a>(
         }
     }
     Ok(())
+}
+
+/// Moves the moments from the plane of the nodes to the heights where the bars take them.
+fn about(mut range: Range, middle: &[f64; 3]) -> Range {
+    for (k, arm) in middle.iter().enumerate().filter(|(_, arm)| **arm != 0.0) {
+        let [a, b] = range[k].map(|force| -arm * force);
+        let [high, low] = range[3 + k];
+        range[3 + k] = [high + a.max(b), low + a.min(b)];
+    }
+    range
 }
 
 /// Largest and smallest sum of some ranges with their factors.

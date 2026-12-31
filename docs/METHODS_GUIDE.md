@@ -1467,6 +1467,24 @@ over strength, and one set of bar forces that balances it, with the use of the n
   grows without limit with a finer mesh, so there use `columns` with `bands`.
 - With a spectrum, every combination of the extremes counts, which is on the safe side.
 
+**Slabs with ribs.** `slabs` also takes shells with a `ribbed` section
+([below](#7614-shells-of-layers-with-ribs-or-of-known-stiffness)), of joists or waffles. Each direction
+has the section of what holds its bars:
+
+- Along ribs, it is the T of one rib: as wide along y as their spacing, and as deep along z as the rib
+  with its slab. In a direction without ribs it is a strip of the solid slab. The engine checks both
+  sizes and which side is up.
+- `along` follows the ribs, the local x or y of the shells, and `across` is left out.
+- The moments go from the plane of the nodes to the middle of the depth of each direction, and the
+  torsion to that of the solid slab.
+- Each rib takes the shear along it, and chooses its own stirrups. `shear` has in `direction` the bars
+  whose ribs are closest to their strength.
+- Put the solid zone around a column in another slab, with its own `sections` and its `columns`. Its
+  border with the ribs is not a free edge. A perimeter that would leave the solid zone gives an error, so
+  widen the zone.
+- The slab also bends from rib to rib under its own load, and these moments are not in the results of the
+  shells. Compare it as a strip 1 m wide, continuous over the ribs, with `members`.
+
 **Columns of a slab.** `columns` shares the moments over each column and compares its punching:
 
 ```toml
@@ -3705,11 +3723,12 @@ needs no correction factor.
   and moments are coupled: a slab with ribs that bends without membrane force has Nx = 0, not zero strain.
 - There is no slip between layers, nor between slab and deck. A connection that slips makes the section less
   stiff than this.
-- Ribs are spread over their spacing. The bending of the slab between them is not in the results, and near a
+- Ribs are spread over their spacing. The bending of the slab from rib to rib is not in the results, and near a
   concentrated load the ribs next to it take more.
 - Concrete ribs and slabs are not cracked. Give the cracked stiffness with `stiffness` or lower moduli.
 - The weight acts at the plane of the nodes. A wall whose section is off it has a moment that is not counted.
-- `concrete_design.slabs` rejects them, and the stresses of each layer are not in the results.
+- `concrete_design.slabs` takes those with `ribbed` and rejects the others. The stresses of each layer are not in
+  the results.
 
 Derivations: [ENG-ELM-015](../provenance/ENG-ELM-015.md). Example:
 [timber, ribs, and deck](../crates/engine-api/fixtures/input/valid/shell-sections.json).

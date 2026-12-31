@@ -2272,11 +2272,14 @@ class InputSlab_design(InputSlab_designRequired, total=False):
     The engine gives the moments that the bars of each face need with torsion, with the least
     steel. sections names the section with the bars along each direction: any width along its
     local y, the thickness along z, and the top face on the +z side. With options, it takes the
-    least bars that resist the moment and the tension of each face. The forces in the plane count
-    when they stretch the bars. The shear strength of each section comes from its shear along z, a
-    web or plain. shear_tension adds to the bars the tension that the struts of shear give them.
-    service names the cases for stresses and cracks, which take the service of the sections.
-    columns shares the moments over each column, and compares its punching."""
+    least bars that resist the moment and the tension of each face. Shells with a ribbed section
+    need along to follow the ribs, no across, and the section of one rib with its slab, as wide as
+    their spacing, or a strip of the solid slab in a direction without ribs; solid shells go in
+    another slab. The forces in the plane count when they stretch the bars. The shear strength of
+    each section comes from its shear along z, a web or plain. shear_tension adds to the bars the
+    tension that the struts of shear give them. service names the cases for stresses and cracks,
+    which take the service of the sections. columns shares the moments over each column, and
+    compares its punching."""
     across: list[float]
     up: list[float]
     sections: list[str]
@@ -10139,8 +10142,10 @@ ResultSlab_shearRequired = TypedDict("ResultSlab_shearRequired", {
 
 class ResultSlab_shear(ResultSlab_shearRequired, total=False):
     """Shear in the direction with most, N/m, where it is closest to the strength of the sections, or
-    where it is largest if they give none. The bands of the columns are left out."""
+    where it is largest if they give none. The bands of the columns are left out. With ribs,
+    direction has the bars whose ribs take it."""
     utilization: float
+    direction: Literal['along', 'across']
 
 class ResultPunching_pointRequired(TypedDict):
     shear: float

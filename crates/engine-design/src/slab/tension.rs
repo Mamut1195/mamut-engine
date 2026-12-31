@@ -31,7 +31,8 @@ pub struct StripStrength {
 impl StripStrength {
     /// From a section of any width along its y, with the thickness of the slab along z and the
     /// negative face, the top one, toward +z. Without `tension` it skips the slabs that have
-    /// some, which is faster.
+    /// some, which is faster. The tension acts at the middle of its depth, and the moments are
+    /// about it, wherever the section has its origin.
     ///
     /// Between its points it is a line, below the curve of a section whose factor is constant.
     ///
@@ -40,6 +41,7 @@ impl StripStrength {
     pub fn new(section: &SectionStrength, tension: bool) -> EResult<Self> {
         let width = section.height(0.0);
         let most = section.pure_tension();
+        let middle = section.section().middle();
         let mut points: Vec<[Real; 3]> = Vec::with_capacity(STEPS as usize + 1);
         for step in 0..=if tension { STEPS } else { 0 } {
             let share = Real::from(step) / Real::from(STEPS);
@@ -47,7 +49,7 @@ impl StripStrength {
             // The moment that compresses the +z face is negative about y.
             let toward = |angle: Real| -> EResult<Option<Real>> {
                 let point = section.strength_toward(axial, angle)?;
-                Ok(point.map(|p| -angle.signum() * p.force[1] / width))
+                Ok(point.map(|p| -angle.signum() * (p.force[1] - axial * middle) / width))
             };
             let found = [toward(FRAC_PI_2)?, toward(-FRAC_PI_2)?];
             let [positive, negative] = match points.last() {

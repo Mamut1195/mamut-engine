@@ -123,19 +123,32 @@ impl<'a> Run<'a, '_> {
         let slab = self.slab;
         let mut least = self.least(Load::Strength)?;
         let mut pulled: Most<'_> = None;
-        let mut sheared: Most<'_> = None;
+        let mut sheared: [Most<'_>; 2] = [None; 2];
         self.visit(Load::Strength, |s| {
             for tension in least.clean(s.demand).tension {
                 take(&mut pulled, tension, s.point);
             }
-            take(&mut sheared, math::hypot(s.shear[0], s.shear[1]), s.point);
+            for (most, force) in sheared.iter_mut().zip(self.sheared(&s)) {
+                take(most, force, s.point);
+            }
             Ok(())
         })?;
         let sections = slab.sections(options)?;
-        let shear = sheared.map_or(0.0, |(v, _)| v);
+        let shear = sheared.map(|most| most.map_or(0.0, |(v, _)| v));
+        // Without a strength, the largest one.
+        let governs = usize::from(shear[1] > shear[0]);
+        let unresisted = sheared[governs].map(|(force, point)| {
+            let mut place = point.record();
+            place["force"] = json!(force);
+            if self.is_ribbed() {
+                place["direction"] = json!(DIRECTIONS[governs]);
+            }
+            (force, place)
+        });
         if let (Some(sections), true) = (&sections, slab.shear_tension) {
-            let [first, second] = sections.map(|s| self.stirrups(options, s, shear));
-            self.webs = Some([first?, second?]);
+            let first = self.stirrups(options, sections[0], shear[0])?;
+            let second = self.stirrups(options, sections[1], shear[1])?;
+            self.webs = Some([first, second]);
             least = self.least(Load::Strength)?;
         }
         let mut fronts = self.fronts(Load::Strength, least, Sharing::Least)?;
@@ -148,9 +161,8 @@ impl<'a> Run<'a, '_> {
         }
         let Some(sections) = sections else {
             record["required"] = json!(required(&fronts, None));
-            if let Some((force, point)) = sheared {
-                record["shear"] = point.record();
-                record["shear"]["force"] = json!(force);
+            if let Some((_, place)) = unresisted {
+                record["shear"] = place;
             }
             return Ok(record);
         };
@@ -159,7 +171,7 @@ impl<'a> Run<'a, '_> {
             let mut taken = Vec::with_capacity(2);
             let mut steel = 0.0;
             for (i, section) in sections.iter().enumerate() {
-                let chosen = self.choose(options, section, &fronts[i], &in_service[i], shear)?;
+                let chosen = self.choose(options, section, &fronts[i], &in_service[i], shear[i])?;
                 if !bends(&chosen.parts, &fronts[i])? {
                     steel = f64::INFINITY;
                 }
@@ -203,16 +215,15 @@ impl<'a> Run<'a, '_> {
         else {
             return Err(EngineError::new("ENG-E-0012", "A slab needs two sections.").into());
         };
-        let shear = [shear_strength(one)?, shear_strength(other)?];
+        let web = [shear_strength(one)?, shear_strength(other)?];
         let resisted = Resisted {
             strips,
-            shear: shear[0].zip(shear[1]).map(|(a, b)| [a, b]),
+            shear: web[0].zip(web[1]).map(|(a, b)| [a, b]),
         };
         record["required"] = json!(required(&fronts, Some(&resisted.strips)));
         self.strength(&mut record, &resisted, least)?;
-        if let (Some((force, point)), None) = (sheared, resisted.shear) {
-            record["shear"] = point.record();
-            record["shear"]["force"] = json!(force);
+        if let (Some((force, place)), None) = (unresisted, resisted.shear) {
+            record["shear"] = place;
             unchecked.push(Unchecked {
                 place: format!("slab {}, sections {} and {}", slab.id, first.id, second.id),
                 size: force,
@@ -242,7 +253,7 @@ impl<'a> Run<'a, '_> {
             self.cancel,
             |mut s| {
                 if let Some(webs) = webs {
-                    let added = self.shear_tension(webs, s.shear)?;
+                    let added = self.shear_tension(webs, self.sheared(&s), s.shear)?;
                     s.demand.tension = [0, 1].map(|i| s.demand.tension[i] + added[i]);
                 }
                 each(s)
@@ -250,12 +261,34 @@ impl<'a> Run<'a, '_> {
         )
     }
 
+    fn is_ribbed(&self) -> bool {
+        self.spots
+            .first()
+            .is_some_and(|spot| spot.panel().is_ribbed())
+    }
+
+    /// Shear that the section of each direction has to resist at a point: ribs take their own,
+    /// and a solid slab the whole one, in its direction.
+    fn sheared(&self, s: &Sample<'_>) -> [f64; 2] {
+        if s.panel.is_ribbed() {
+            s.shear
+        } else {
+            [math::hypot(s.shear[0], s.shear[1]); 2]
+        }
+    }
+
     /// Tension per width that the struts of shear give to the bars of each direction. The
-    /// truss follows the whole shear, whose direction shares its tension.
-    fn shear_tension(&self, webs: &[Built; 2], shear: [f64; 2]) -> Result<[f64; 2], EngineError> {
-        let whole = math::hypot(shear[0], shear[1]);
+    /// truss follows the `whole` shear of [`Self::sheared`], whose direction shares its
+    /// tension.
+    fn shear_tension(
+        &self,
+        webs: &[Built; 2],
+        whole: [f64; 2],
+        shear: [f64; 2],
+    ) -> Result<[f64; 2], EngineError> {
         let mut tension = [0.0; 2];
-        for ((tension, parts), own) in tension.iter_mut().zip(webs).zip(shear) {
+        let shears = whole.into_iter().zip(shear);
+        for ((tension, parts), (whole, own)) in tension.iter_mut().zip(webs).zip(shears) {
             if whole > 0.0 {
                 let pull = pull(parts, whole)?;
                 // Bars that are not normal to each other have no such share: each takes all.
@@ -286,10 +319,7 @@ impl<'a> Run<'a, '_> {
             tension = s.demand.tension.iter().fold(tension, |a, v| a.max(*v));
             Ok(())
         })?;
-        let thickness = self.slab.shells.iter().filter_map(|id| {
-            let shell = self.e.shells.iter().find(|s| s.id == *id);
-            shell.map(|s| s.thickness)
-        });
+        let thickness = self.spots.iter().map(|spot| spot.panel().thickness);
         let thickness = thickness.fold(f64::INFINITY, f64::min);
         Ok(Least {
             moment: ROUNDING * moment.max(tension * thickness),
@@ -345,7 +375,7 @@ impl<'a> Run<'a, '_> {
                 if !bends(parts, strength)? {
                     return Ok(false);
                 }
-                for (force, ..) in states(width(parts), cracking) {
+                for (force, ..) in states(parts, cracking) {
                     if !cracks_fit(asked, parts, force)? {
                         return Ok(false);
                     }
@@ -363,7 +393,7 @@ impl<'a> Run<'a, '_> {
         least: Least,
     ) -> Result<(), Failure> {
         let mut worst: Option<(f64, Value)> = None;
-        let mut sheared: Option<(f64, f64, Point<'_>)> = None;
+        let mut sheared: Option<(f64, Value)> = None;
         self.visit(Load::Strength, |s| {
             let demand = least.clean(s.demand);
             let needs = needs(&s, &demand, Sharing::Least)?;
@@ -389,14 +419,24 @@ impl<'a> Run<'a, '_> {
                 }
             }
             if let Some([along, across]) = resisted.shear {
-                let force = math::hypot(s.shear[0], s.shear[1]);
-                let share = if self.slab.is_skew() {
-                    force / along.min(across)
+                let force = self.sheared(&s);
+                let shares = [s.shear[0] / along, s.shear[1] / across];
+                let governs = usize::from(shares[1] > shares[0]);
+                let share = if s.panel.is_ribbed() {
+                    shares[governs]
+                } else if self.slab.is_skew() {
+                    force[0] / along.min(across)
                 } else {
-                    math::hypot(s.shear[0] / along, s.shear[1] / across)
+                    math::hypot(shares[0], shares[1])
                 };
-                if share > sheared.map_or(0.0, |(most, ..)| most) {
-                    sheared = Some((share, force, s.point));
+                if share > sheared.as_ref().map_or(0.0, |(most, _)| *most) {
+                    let mut place = s.point.record();
+                    place["force"] = json!(force[governs]);
+                    place["utilization"] = json!(share);
+                    if s.panel.is_ribbed() {
+                        place["direction"] = json!(DIRECTIONS[governs]);
+                    }
+                    sheared = Some((share, place));
                 }
             }
             Ok(())
@@ -404,10 +444,8 @@ impl<'a> Run<'a, '_> {
         if let Some((_, place)) = worst {
             record["strength"] = place;
         }
-        if let Some((share, force, point)) = sheared {
-            record["shear"] = point.record();
-            record["shear"]["force"] = json!(force);
-            record["shear"]["utilization"] = json!(share);
+        if let Some((_, place)) = sheared {
+            record["shear"] = place;
         }
         Ok(())
     }
@@ -538,12 +576,17 @@ pub(in crate::run) fn width(parts: &Built) -> f64 {
 }
 
 /// Forces `[N, My, Mz]` on a section in service, with their face and pair. Where the bars of a
-/// face have no moment, those of the other one say it all.
-fn states<'f>(width: f64, fronts: &'f [Front<'f>; 2]) -> Vec<([f64; 3], usize, &'f Pair<'f>)> {
+/// face have no moment, those of the other one say it all. The tension acts at the middle of
+/// the depth, and the section takes its moment about its own origin.
+fn states<'f>(parts: &Built, fronts: &'f [Front<'f>; 2]) -> Vec<([f64; 3], usize, &'f Pair<'f>)> {
+    let width = width(parts);
+    let middle = parts.service.as_ref().map_or(0.0, |s| s.middle());
     let mut all = Vec::new();
     for (face, sense) in [(0, -1.0), (1, 1.0)] {
         for pair in fronts[face].pairs().iter().filter(|p| p.moment > 0.0) {
-            let force = [pair.tension * width, sense * pair.moment * width, 0.0];
+            let tension = pair.tension * width;
+            let moment = sense * pair.moment * width + tension * middle;
+            let force = [tension, moment, 0.0];
             all.push((force, face, pair));
         }
     }
@@ -561,7 +604,7 @@ fn service(
         let (Some(section), Some(Object(limits))) = (&parts.service, &input.service) else {
             continue;
         };
-        for (force, face, pair) in states(width(parts), &fronts[i]) {
+        for (force, face, pair) in states(parts, &fronts[i]) {
             let at = |error: EngineError| {
                 let error = error.with("section_id", input.id.as_str());
                 within(format!("section {}, shell {}", input.id, pair.point.shell))(error)

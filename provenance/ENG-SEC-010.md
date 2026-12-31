@@ -74,6 +74,29 @@ Con tracción, `R` de una cara puede ser negativo: barras cerca de la otra cara,
 - El momento sobre una columna crece al afinar la malla: sin `bands` no tiene un valor propio. El ancho lo pone cada norma.
 - El punzonamiento no descuenta la carga dentro del perímetro, y pide que el contorno de la losa no se toque a sí mismo.
 
+## Losas con nervios
+
+La lámina reparte cada nervio en su separación `s` (`ENG-ELM-015`). El momento por metro de una dirección, por `s`, es el de
+un nervio, y su sección es la T de ancho `s` y canto `h` de nervio más losa. Sin nervios en esa dirección es una franja de la losa.
+
+**Altura de las fuerzas.** El análisis da `N` y `M` respecto al plano de los nudos. A una altura `z₀` son `N` y `M − N z₀`. Cada
+dirección usa el centro de su canto, donde `StripStrength` toma la tracción, esté donde esté el origen de la sección. La torsión `Mxy`
+usa el centro de la losa maciza, porque `Nxy` va casi entero por ella. Con espectro, los extremos de `M − N z₀` se
+toman con las dos fuerzas en sus peores signos, del lado seguro.
+
+**Cortante.** Un nervio solo toma el cortante de su dirección, así que se compara `v₁ s` y `v₂ s` por separado y no el principal.
+
+**Zona maciza.** El perímetro de punzonamiento se recorta con el contorno de todo el piso, también los nervios que
+siguen a la losa. El borde entre la zona maciza y los nervios no es libre. Si el perímetro lo cruza, se
+rechaza: fuera no hay una losa maciza que lo resista.
+
+**No se calcula** la flexión de la losa de nervio a nervio, que la lámina no ve al repartirlos. Se comprueba como
+una franja continua apoyada en los nervios.
+
+Pruebas: momentos a media altura contra la cuenta a mano con fuerzas en el plano, cortante de nervios en dos direcciones,
+zona maciza entre nervios con el perímetro completo de cuatro lados y los 160 kN de su carga, y el rechazo de secciones de
+otras medidas, al revés o con barras que no siguen los nervios.
+
 ## Tracción del cortante en las barras
 
 Con `shear_tension`, el cortante total `v = √(v₁² + v₂²)` de cada punto se lleva a la celosía de la sección,

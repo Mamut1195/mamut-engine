@@ -1,7 +1,8 @@
 //! `slabs` of `concrete_design` against plates whose moments follow from equilibrium; see
 //! `provenance/ENG-SEC-010.md`.
 use engine_api::{
-    ConcreteSlab, Results, Spectrum, SpectrumCombination, SpectrumOptions, Structure,
+    ConcreteSlab, Results, RibbedSection, ShellLayer, ShellMaterial, ShellRibs, Spectrum,
+    SpectrumCombination, SpectrumOptions, Structure,
 };
 use engine_core::units::UnitSystem;
 use engine_core::Dof;
@@ -376,6 +377,13 @@ fn wrong_slabs_say_what_is_wrong() {
 /// Strip of slab 1 m wide and 4 m long, hanging from its start, in shells of 0.5 m by
 /// `width / rows`: a cantilever whose forces follow from its loads at any mesh.
 fn cantilever(loads: &[(&str, [f64; 3])]) -> Structure {
+    strip(loads, |s, id, nodes| {
+        s.shell(id, nodes, 0.2, "c", None);
+    })
+}
+
+/// The same with the shells that `add` makes.
+fn strip(loads: &[(&str, [f64; 3])], add: impl Fn(&mut Structure, u32, [u32; 4])) -> Structure {
     let mut s = Structure::space();
     s.material("c", &[("E", 25e9), ("G", 12.5e9)]);
     let at = |i: u32, j: u32| 1 + i + 9 * j;
@@ -391,7 +399,7 @@ fn cantilever(loads: &[(&str, [f64; 3])]) -> Structure {
     for j in 0..2 {
         for i in 0..8 {
             let nodes = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
-            s.shell(100 + i + 8 * j, nodes, 0.2, "c", None);
+            add(&mut s, 100 + i + 8 * j, nodes);
         }
     }
     for (case, force) in loads {
@@ -786,4 +794,283 @@ fn edges_and_openings_come_from_the_shells() {
         let fault = format!("{:?}", length(column, false).unwrap_err());
         assert!(fault.contains(text), "{text}: {fault}");
     }
+}
+
+/// Ribs of 0.1 m every 0.5 m under a slab of 0.05 m, 0.25 m in all.
+fn ribbed(along_x: bool, above: bool, middle: f64) -> RibbedSection {
+    let ribs = Some(ShellRibs {
+        material: "c".into(),
+        width: 0.1,
+        depth: 0.2,
+        spacing: 0.5,
+    });
+    RibbedSection {
+        slab: ShellLayer {
+            material: "c".into(),
+            thickness: 0.05,
+            angle: 0.0,
+        },
+        ribs: if along_x { [ribs, None] } else { [None, ribs] },
+        deck: None,
+        middle,
+        ribs_above: above,
+    }
+}
+
+/// The strip of [`cantilever`] with ribs and `pull` and `force` at its end. `turned` puts local
+/// x across it, and `flipped`, local z downward.
+fn joists(
+    section: &RibbedSection,
+    turned: bool,
+    flipped: bool,
+    [pull, force]: [f64; 2],
+) -> Structure {
+    let mut s = strip(&[("all", [pull, 0.0, -force])], |s, id, mut nodes| {
+        if flipped {
+            nodes.reverse();
+        }
+        let axis = if turned {
+            [0.0, 1.0, 0.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        s.section_shell(id, nodes, "ribs", Some(axis));
+    });
+    s.shell_material("c", &concrete());
+    s.ribbed_section("ribs", section);
+    s
+}
+
+fn concrete() -> ShellMaterial {
+    ShellMaterial {
+        modulus: 25e9,
+        ..ShellMaterial::default()
+    }
+}
+
+/// T of one rib and a strip of the slab between ribs, whose bars are `top` m under the top face
+/// and `raised` over the middle of their depth.
+fn rib_design(raised: f64, change: Value) -> Value {
+    let bars = |points: Value| json!([{"steel": "s", "area": 1e-4, "layout": {"kind": "points", "points": points}}]);
+    let z = |v: f64| v + raised;
+    let t = json!([
+        [-0.05, z(-0.125)],
+        [0.05, z(-0.125)],
+        [0.05, z(0.075)],
+        [0.25, z(0.075)],
+        [0.25, z(0.125)],
+        [-0.25, z(0.125)],
+        [-0.25, z(0.075)],
+        [-0.05, z(0.075)]
+    ]);
+    let common = json!({"concrete": "c", "strength": {"crushing": 0.003},
+        "service": {"cracks": {"spacing": 0.2, "stiffening": 0.0002}},
+        "shear": {"plain": {"z": 30e3}}});
+    let mut rib = common.clone();
+    rib["id"] = json!("rib");
+    rib["shape"] = json!({"kind": "polygon", "points": t});
+    rib["bars"] = bars(json!([[-0.03, z(0.095)], [0.03, z(0.095)]]));
+    let mut flange = common;
+    flange["id"] = json!("flange");
+    flange["shape"] = json!({"kind": "rectangle", "width": 0.05, "height": 1.0});
+    flange["bars"] = bars(json!([[-0.25, 0.0], [0.25, 0.0]]));
+    let mut slab = json!({"id": "s", "along": [1, 0, 0], "strength": ["all"], "centers": true,
+        "service": ["all"], "shells": (100..116).collect::<Vec<_>>(),
+        "sections": ["rib", "flange"]});
+    for (key, value) in change.as_object().unwrap() {
+        slab[key] = value.clone();
+    }
+    slab.as_object_mut().unwrap().retain(|_, v| !v.is_null());
+    let mut design = design(slab, &json!([]));
+    design["sections"] = json!([rib, flange]);
+    design["concretes"][0]["service_modulus"] = json!(1e10);
+    design["steels"][0]["service_modulus"] = json!(2e11);
+    design
+}
+
+#[test]
+fn ribs_take_the_forces_about_the_middle_of_their_depth() {
+    let near = |a: f64, b: f64| assert!((a / b - 1.0).abs() < 1e-6, "{a} is not {b}");
+    let (pull, force) = (20e3, 4e3);
+    // The end pulls at the nodes, `middle` under the middle of the slab, and so 0.1 m less that
+    // over the middle of the depth. The first centers are 3.75 m from it.
+    let asked = |middle: f64| 3.75 * force + pull * (0.1 - middle);
+    for (turned, flipped, middle) in [
+        (false, false, 0.0),
+        (true, false, 0.0),
+        (false, true, 0.0),
+        (true, true, 0.03),
+        (false, false, 0.03),
+    ] {
+        let sense = if flipped { -1.0 } else { 1.0 };
+        let section = ribbed(!turned, flipped, sense * middle);
+        let mut s = joists(&section, turned, flipped, [pull, force]);
+        let results = solve(&mut s, rib_design(0.0, json!({})));
+        let found = &results.concrete_slabs[0];
+        let top = found.required.iter().find(|m| m.face == "top");
+        let top = top.unwrap();
+        assert_eq!(top.direction, "along");
+        near(top.moment, asked(middle));
+        near(top.tension, pull);
+        // By hand for one rib: the bars yield at 0.095 over the middle, and what the pull
+        // leaves of them compresses the 0.1 m of the web from 0.125 under it.
+        let steel = 2.0 * 1e-4 * 4e8;
+        let push = steel - pull * 0.5;
+        let resisted = (steel * 0.095 + push * (0.125 - push / (20e6 * 0.1) / 2.0)) / 0.5;
+        let share = top.resisted.unwrap() / resisted;
+        assert!((0.999..1.0 + 1e-9).contains(&share), "{share}");
+        let shear = found.shear.as_ref().unwrap();
+        near(shear.force, force);
+        near(shear.utilization.unwrap(), force * 0.5 / 30e3);
+        assert_eq!(shear.direction.as_deref(), Some("along"));
+
+        // Where the section has its origin does not matter.
+        let moved = solve(&mut s, rib_design(0.4, json!({})));
+        let moved = &moved.concrete_slabs[0];
+        near(
+            moved.required[0].resisted.unwrap(),
+            found.required[0].resisted.unwrap(),
+        );
+        let use_of = |slab: &ConcreteSlab| slab.strength.as_ref().unwrap().utilization;
+        near(use_of(moved), use_of(found));
+        let steel = |slab: &ConcreteSlab| slab.steel_stress.as_ref().unwrap().stress;
+        near(steel(moved), steel(found));
+        // Cracked: the bars take the moment about the compression, near the end of the web.
+        let arm = 0.22 - 0.07 / 3.0;
+        let about = asked(middle) * 0.5 + pull * 0.5 * (arm - 0.095);
+        let guess = about / arm / 2e-4;
+        assert!(
+            (steel(found) / guess - 1.0).abs() < 0.1,
+            "{} {guess}",
+            steel(found)
+        );
+    }
+}
+
+#[test]
+fn ribs_in_two_directions_take_their_own_shear() {
+    let near = |a: f64, b: f64| assert!((a / b - 1.0).abs() < 1e-9, "{a} is not {b}");
+    let mut waffle = ribbed(true, false, 0.0);
+    waffle.ribs[1] = waffle.ribs[0].clone();
+    let mut s = joists(&waffle, false, false, [0.0, 0.0]);
+    s.node_load("all", 1 + 5, [0.0, 0.0, -9e3, 0.0, 0.0, 0.0]);
+    let mut design = rib_design(0.0, json!({"sections": ["rib", "other"]}));
+    let mut other = design["sections"][0].clone();
+    other["id"] = json!("other");
+    other["shear"]["plain"]["z"] = json!(3e3);
+    design["sections"][1] = other;
+    let results = solve(&mut s, design);
+    let mut worst = (0.0, "", 0.0);
+    for shell in 100..116 {
+        let forces = results.case("all").unwrap().shell(shell).unwrap().points[0].resultants;
+        for (k, name, strength) in [(6, "along", 60e3), (7, "across", 6e3)] {
+            let force = forces[k].abs();
+            if force / strength > worst.0 {
+                worst = (force / strength, name, force);
+            }
+        }
+    }
+    let shear = results.concrete_slabs[0].shear.as_ref().unwrap();
+    assert_eq!(shear.direction.as_deref(), Some(worst.1));
+    near(shear.utilization.unwrap(), worst.0);
+    near(shear.force, worst.2);
+}
+
+#[test]
+fn wrong_ribs_say_what_is_wrong() {
+    let mut turned = rib_design(0.0, json!({}));
+    for point in turned["sections"][0]["shape"]["points"]
+        .as_array_mut()
+        .unwrap()
+    {
+        point[1] = json!(-point[1].as_f64().unwrap());
+    }
+    let swapped = json!({"sections": ["flange", "rib"]});
+    let mut narrow = rib_design(0.0, json!({}));
+    for point in narrow["sections"][0]["shape"]["points"]
+        .as_array_mut()
+        .unwrap()
+    {
+        point[0] = json!(0.8 * point[0].as_f64().unwrap());
+    }
+    for (design, text) in [
+        (turned, "upside down"),
+        (narrow, "as wide as their spacing, 0.5 m"),
+        (
+            rib_design(0.0, swapped),
+            "as deep as the rib with its slab, 0.25 m",
+        ),
+        (
+            rib_design(0.0, json!({"along": [1, 1, 0]})),
+            "not the direction of the ribs",
+        ),
+        (
+            rib_design(0.0, json!({"across": [1, 1, 0]})),
+            "leave out `across`",
+        ),
+        (
+            rib_design(0.0, json!({"shells": [100, 1]})),
+            "put them in two slabs",
+        ),
+    ] {
+        let mut s = joists(&ribbed(true, false, 0.0), false, false, [0.0, 1e3]);
+        s.shell(1, [1, 2, 11, 10], 0.2, "c", None);
+        s.concrete_design(design);
+        let fault = format!("{:?}", s.static_linear().unwrap_err());
+        assert!(fault.contains(text), "{text}: {fault}");
+    }
+}
+
+#[test]
+fn a_solid_zone_among_ribs_has_no_free_edges() {
+    // The solid zone goes 1 m to each side of the column.
+    let solid = |id: u32| (2..6).contains(&(id % 100)) && (2..6).contains(&((id / 100) % 100));
+    let node = 1 + 4 + 100 * 4;
+    let column = |distance: f64| {
+        json!({"id": "C", "node": node, "size": [0.4, 0.4], "punching": {
+            "corners": "square", "moment_shares": [1, 1],
+            "perimeters": [{"distance": distance, "depth": 0.2, "strength": 1e6}]}})
+    };
+    let run = |distance: f64, whole: bool, all_ribs: bool| {
+        let mut s = flat(false, 8);
+        s.shell_material("c", &concrete());
+        s.ribbed_section("ribs", &ribbed(true, false, 0.0));
+        s.concrete_design(punched(column(distance), 8, false));
+        let mut document = s.document(json!({"method": "linearStatic"}));
+        for shell in document["model"]["shells"].as_array_mut().unwrap() {
+            if all_ribs || !solid(shell["id"].as_u64().unwrap() as u32) {
+                let shell = shell.as_object_mut().unwrap();
+                shell.remove("thickness");
+                shell.remove("law");
+                shell.insert("section".into(), json!("ribs"));
+                shell.insert("axis".into(), json!([1, 0, 0]));
+            }
+        }
+        if !whole {
+            let shells = document["concrete_design"]["slabs"][0]["shells"].as_array_mut();
+            shells
+                .unwrap()
+                .retain(|id| solid(id.as_u64().unwrap() as u32));
+        }
+        let outcome = engine_api::run(&document.to_string(), &Default::default(), |_| {});
+        serde_json::from_str::<Value>(&outcome.document).unwrap()
+    };
+    for whole in [false, true] {
+        // 0.6 m from the center: edges at the border, 1 m from it, would shorten it.
+        let found = run(0.4, whole, false);
+        let punching = &found["concrete_slabs"][0]["punching"][0];
+        let near = |key: &str, value: f64| {
+            let found = punching[key].as_f64().unwrap();
+            assert!((found / value - 1.0).abs() < 1e-6, "{key}: {found}");
+        };
+        near("length", 4.0 * 1.2);
+        near("shear", 160e3);
+        let fault = run(0.9, whole, false)["diagnostics"].to_string();
+        assert!(
+            fault.contains("leaves the shells of the slab, which end 1 m"),
+            "{fault}"
+        );
+    }
+    let fault = run(0.1, true, true)["diagnostics"].to_string();
+    assert!(fault.contains("punching needs a solid zone"), "{fault}");
 }

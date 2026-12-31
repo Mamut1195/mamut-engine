@@ -278,6 +278,14 @@ impl Section {
         &self.zones[0].0
     }
 
+    /// Height of the middle between the lowest and the highest point of its outline.
+    pub fn middle(&self) -> Real {
+        let heights = || self.shape().edges().map(|(a, _)| a[1]);
+        let low = heights().fold(Real::INFINITY, Real::min);
+        let high = heights().fold(Real::NEG_INFINITY, Real::max);
+        (low + high) / 2.0
+    }
+
     /// The bars, in the order given.
     pub fn bars(&self) -> impl ExactSizeIterator<Item = Bar> + '_ {
         self.bars.iter().map(|placed| placed.bar)

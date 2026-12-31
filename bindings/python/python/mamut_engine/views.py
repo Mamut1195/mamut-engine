@@ -2362,13 +2362,15 @@ class SlabTension:
 class SlabShear:
     """Cortante por metro donde está más cerca de la resistencia: hasta 1 resiste.
 
-    utilization: None si las secciones no dan resistencia; entonces es el mayor cortante."""
+    utilization: None si las secciones no dan resistencia; entonces es el mayor cortante.
+    direction: `along` o `across`, las barras cuyos nervios lo toman; None en una losa maciza."""
 
     force: float
     source: str
     shell: int
     position: tuple[float, float]
     utilization: float | None = None
+    direction: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2507,7 +2509,7 @@ class ConcreteSlab(_View[ResultConcrete_slab]):
             return None
         return SlabShear(self._value(found["force"], "force_per_length"), found["from"],
                          found["shell"], (found["position"][0], found["position"][1]),
-                         found.get("utilization"))
+                         found.get("utilization"), found.get("direction"))
 
     @property
     def punching(self) -> list[SlabPunching]:
