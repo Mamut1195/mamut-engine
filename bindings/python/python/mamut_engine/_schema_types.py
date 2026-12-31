@@ -1326,9 +1326,13 @@ class InputDesign_steelRequired(TypedDict):
     id: str
 
 class InputDesign_steel(InputDesign_steelRequired, total=False):
+    """Steel of the bars, SI. curve is for strength, and hinge_curve for hinges, which take curve
+    without it. In service the stress is service_modulus by the strain, up to service_yield if it
+    is given and constant past it, as in the deflections of a structure whose bars yield."""
     curve: InputSteel_elastic_plastic | InputCurve_points
     hinge_curve: InputSteel_elastic_plastic | InputCurve_points
     service_modulus: float  # Pa
+    service_yield: float  # Pa
 
 class InputOutline_rectangleRequired(TypedDict):
     kind: Literal['rectangle']
@@ -2277,12 +2281,15 @@ class InputSlab_deflections(InputSlab_deflectionsRequired, total=False):
     """Deflections of a slab that cracks, only with linearStatic. Each state solves the structure
     again until the moments and the cracks agree; the rest of the structure stays linear.
     with_slabs names other slabs that crack with this one, as the solid zones of one with ribs:
-    the results are then those of all of them. sums adds the deflections of some states with a
-    factor, as those after the partitions are built. chords measures them also from the straight
-    line between two nodes, as two columns, at the nodes of the slab on it. The sections need
-    service.curvature and service_modulus, and the bars of both directions are normal to each
-    other."""
+    the results are then those of all of them. with_members names frame3d.euler_elastic members
+    that crack too, with their sections of members of concrete_design, which need
+    service.curvature and give their bending stiffness; their torsion and axial stiffness stay
+    those of the model. sums adds the deflections of some states with a factor, as those after the
+    partitions are built. chords measures them also from the straight line between two nodes, as
+    two columns, at the nodes of the slab on it. The sections need service.curvature and
+    service_modulus, and the bars of both directions are normal to each other."""
     with_slabs: list[str]
+    with_members: list[InputId]
     sums: list[InputSlab_deflections_sums]
     chords: list[InputSlab_deflections_chords]
 
@@ -2298,7 +2305,7 @@ class InputSlab_state(InputSlab_stateRequired, total=False):
     """Slab under a case or a combination, load. creep is the strain of creep of the concrete over
     the elastic one, and divides its service_modulus by 1 + creep. shrinkage and persistence take
     the place of those of service.curvature of the sections. cracked_by names states before this
-    one, whose cracks stay open. member_stiffness gives the part of their stiffness that some
+    one, whose cracks stay open. member_stiffness gives the part of their stiffness that other
     members keep, for their own cracks and creep."""
     creep: float
     shrinkage: float
@@ -10598,6 +10605,10 @@ class ResultSlab_deflection_shells(TypedDict):
     id: ResultId
     cracked: list[float]
 
+class ResultSlab_deflection_members(TypedDict):
+    id: ResultId
+    cracked: float
+
 class ResultSlab_deflectionRequired(TypedDict):
     id: str
     node: ResultId
@@ -10609,12 +10620,14 @@ class ResultSlab_deflection(ResultSlab_deflectionRequired, total=False):
     the largest one with its node, and that of every node, from where the model has them without
     load. chords has the largest one from the line between two nodes, and its position from the
     first one, m. A state also has its load, how many times it solved the structure, and the
-    largest share of the cracked state, with that of each shell for the bars along and across."""
+    largest share of the cracked state, with that of each shell for the bars along and across, and
+    the largest one along each member that cracks too."""
     chords: list[ResultSlab_deflection_chords]
     load: str
     cracked: float
     iterations: int
     shells: list[ResultSlab_deflection_shells]
+    members: list[ResultSlab_deflection_members]
 
 class ResultConcrete_slabRequired(TypedDict):
     slab: str

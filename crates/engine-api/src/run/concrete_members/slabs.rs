@@ -3,6 +3,7 @@
 //!
 //! [`points`] reads the forces, or shares them over a column, and [`front`] keeps those that
 //! can govern. [`punching`] takes the shear around each column.
+mod beams;
 mod deflections;
 mod front;
 mod points;
@@ -32,10 +33,11 @@ fn take<'a>(most: &mut Most<'a>, value: f64, point: Point<'a>) {
     }
 }
 
-/// One record per slab.
+/// One record per slab. `members` has the sections of each check of `members` and the options
+/// that they took.
 pub(super) fn execute(
-    e: &input::Execution,
-    options: &Options,
+    (e, options): (&input::Execution, &Options),
+    members: (&[Built], &[Choice]),
     cancel: &CancelToken,
     document: &Value,
     watched: Vec<Value>,
@@ -65,7 +67,8 @@ pub(super) fn execute(
     // They need the bars that every slab took.
     for (Object(slab), record) in options.slabs.iter().zip(&mut found) {
         if let Some(Object(asked)) = &slab.deflections {
-            let deflected = deflections::execute(e, slab, asked, options, &taken, cancel);
+            let deflected =
+                deflections::execute(e, (slab, asked), options, (&taken, members), cancel);
             let deflected = deflected.map_err(|f| f.with("slab_id", &json!(slab.id)))?;
             record["deflections"] = json!(deflected);
         }

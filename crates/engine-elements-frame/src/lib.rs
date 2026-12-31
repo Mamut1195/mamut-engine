@@ -51,6 +51,7 @@
 //! ```
 #![deny(missing_docs)]
 
+mod bent_ends;
 pub mod condensed;
 mod divided;
 mod elastic_ends;
@@ -69,6 +70,7 @@ pub mod span;
 mod stiffness;
 mod winkler;
 
+pub use bent_ends::{AddedCurvature, BentEnds};
 pub use divided::{DividedMember, MEMBER_PARTS};
 pub use elastic_ends::ElasticEnds;
 use engine_contracts::{

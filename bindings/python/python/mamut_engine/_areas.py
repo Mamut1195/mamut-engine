@@ -731,6 +731,8 @@ def concrete_sections(
     concretes: curve gives the strength, with any reduction of the material already in it;
     service_modulus gives the cracked state.
 
+    steels: Steel of the bars, SI.
+
     sections: centered moves the origin to the centroid of the outline, where the analysis
     puts the member axis.
 

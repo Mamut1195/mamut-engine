@@ -482,6 +482,10 @@ remain identical. Same versions and checks as MAM-67, now with 67 cases.
 MAM-1055, 2026-12-31: `concrete-slabs` has the deflections of a slab that cracks, creeps, and shrinks. The other
 hashes remain identical.
 
+MAM-1055, 2026-12-31: the rounds of a slab that cracks go back when they move away, which changes the cracks of
+`concrete-slabs` by up to 1.4e-4. The shrinkage now shortens the bars, which changes the rounding of
+`concrete-reinforcement`: 4e-7 of a deflection of 4e-18 m. The other hashes remain identical.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -514,12 +518,12 @@ native/wasm and debug/release:
 | spectrum-gravity | `cf26fa8934f54a38c186fa362d1451ad2ad1d9bce3eed5c7293cdf6cb49a2968` |
 | concrete-sections | `c5ab5f3c115377cc01fffe3249a8c14276bdebefc430770a1c2c31b036bbb927` |
 | concrete-design | `f618a374fd11b316f108a8f8b03dc1f13e1a2335e004ef4a38fbbdd4fc81005b` |
-| concrete-reinforcement | `09b98e8d51a726e5046bce8839280d47e40fac5623cb1aee3ed7a319d4c9f321` |
+| concrete-reinforcement | `6464ae13ce043592b73869d2d1f21c8fde4b83c844c85345d5804f5c15aa7d66` |
 | concrete-capacity | `d38f317a7b640ff4a4c3071ad71a19f55997eabeddb8037ee9960cbfad3a8cec` |
 | concrete-walls | `912f30105b4ac6a16ed5fc2772fe484f68241665af9602ec4ac6584c36cec225` |
 | strips | `ec9c75a8c83bce0413344d82ee4b6e91c28ecfa3312ae4a54ce2a49b73f4b233` |
 | concrete-trusses | `23c3f609a893942c8850a129699031f49bebc37995ff7e6254d16dcda47a6617` |
-| concrete-slabs | `3072d65b8aebc1d83e6d05b38c93a03bce0d095d39c3de7c91cd290dec9cbd45` |
+| concrete-slabs | `b4596e01003c871c783e37012814cefd6cbec2a922a1975677a1c52ccaeeefac` |
 | foundations | `7aecc4da0e120110ef05b10432f65ab90949128597b8d89b53d8c56ab4de1289` |
 | combined-foundations | `ee3c9267a11dbcdc315a9249f47bf18035ed1082bb427d5f03e9ab88990383a7` |
 | retaining-walls | `dfcecf0a1df77c9e04c2d5707d67b3419b723035145039e5ceb94efb4fe943ca` |

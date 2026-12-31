@@ -502,10 +502,13 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
                 return Err(place(invalid(text)));
             }
         }
-        let deflects = options
-            .deflections
+        let beams = options.deflections.iter().flat_map(|d| &d.0.members);
+        let slabs = options
+            .slabs
             .iter()
-            .any(|d| d.0.members.iter().any(|m| check.members.contains(m)));
+            .filter_map(|s| s.0.deflections.as_ref());
+        let mut deflected = beams.chain(slabs.flat_map(|d| &d.0.with_members));
+        let deflects = deflected.any(|m| check.members.contains(m));
         // The hinges and the columns of a joint can be all that a section is for.
         let capacity = !(options.capacity_shears.is_empty() && options.joints.is_empty());
         if check.strength.is_empty() && check.service.is_empty() && !deflects && !capacity {

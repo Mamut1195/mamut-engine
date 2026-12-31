@@ -59,6 +59,7 @@ const DESIGN_STEEL: &[Field] = &[
     may("curve", Table(DESIGN_STEEL_CURVE)),
     may("hinge_curve", Table(DESIGN_STEEL_CURVE)),
     may("service_modulus", Number),
+    may("service_yield", Number),
 ];
 
 const SECTION_OUTLINE: &[Field] = &[
@@ -509,6 +510,7 @@ const SLAB_DEFLECTIONS_CHORDS: &[Field] = &[
 
 const SLAB_DEFLECTIONS: &[Field] = &[
     may("with_slabs", Texts),
+    may("with_members", Integers),
     need("states", Tables(SLAB_STATE)),
     may("sums", Tables(SLAB_DEFLECTIONS_SUMS)),
     may("chords", Tables(SLAB_DEFLECTIONS_CHORDS)),

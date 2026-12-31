@@ -1217,6 +1217,52 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(chord.deflection,
                                now.nodes[3] - (now.nodes[1] + now.nodes[5]) / 2, 12)
         self.assertEqual(balcony.deflections, [])
+        self.assertIsNone(now.members)
+
+    def test_slabs_with_beams(self):
+        """Losa en voladizo sobre una viga: con barras que ceden y la viga fisurada baja más."""
+        s = engine.Structure()
+        s.material("c", E=25e9, G=12.5e9)
+        s.section("b", A=0.1, Iy=1e-3, Iz=1e-3, J=1e-3)
+        for i in range(5):
+            for j in range(2):
+                s.node(1 + i + 5 * j, (i * 0.5, j * 0.5, 0))
+        s.fixed(1, 6)
+        for i in range(4):
+            s.member(1 + i, (1 + i, 2 + i), "b", "c")
+            s.shell(10 + i, (1 + i, 2 + i, 7 + i, 6 + i), 0.2, "c")
+        s.node_load("q", 5, fz=-20e3)
+        s.allow_experimental()
+        points = [[-0.1, 0.06], [0.1, 0.06], [-0.1, -0.06], [0.1, -0.06]]
+
+        def deflect(members: dict[str, Any], service_yield: dict[str, Any]) -> Any:
+            design: Any = {
+                "concretes": [{"id": "c", "service_modulus": 25e9,
+                               "curve": {"kind": "block", "stress": 20e6, "depth_ratio": 0.8}}],
+                "steels": [{"id": "s", "service_modulus": 2e11,
+                            "curve": {"kind": "elastic_plastic", "modulus": 2e11, "yield_stress": 4e8},
+                            **service_yield}],
+                "sections": [{
+                    "id": "strip", "concrete": "c",
+                    "shape": {"kind": "rectangle", "width": 0.2, "height": 0.5},
+                    "bars": [{"steel": "s", "area": 3e-4, "layout": {"kind": "points", "points": points}}],
+                    "strength": {"crushing": 0.003},
+                    "service": {"curvature": {"tensile_strength": 2.5e6, "persistence": 0.5}}}],
+                "members": [{"members": [1, 2, 3, 4], "section": "strip", "strength": ["q"]}],
+                "slabs": [{"id": "s", "along": [1, 0, 0], "strength": ["q"], "sections": ["strip", "strip"],
+                           "shells": [10, 11, 12, 13],
+                           "deflections": {"states": [{"id": "now", "load": "q"}], **members}}]}
+            s.concrete_design(design)
+            return s.static_linear().concrete_slabs[0].deflections[0]
+
+        whole, cracked = deflect({}, {}), deflect({"with_members": [1, 2, 3, 4]}, {})
+        self.assertIsNone(whole.members)
+        assert cracked.members
+        self.assertEqual(set(cracked.members), {1, 2, 3, 4})
+        self.assertTrue(0.5 < cracked.members[1] <= 1)
+        self.assertGreater(cracked.deflection, whole.deflection)
+        yielded = deflect({"with_members": [1, 2, 3, 4]}, {"service_yield": 200e6})
+        self.assertGreater(yielded.deflection, cracked.deflection)
 
     def test_foundations(self):
         """Dos zapatas con las reacciones del análisis, en SI y en kN-m."""

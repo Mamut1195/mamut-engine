@@ -2473,8 +2473,8 @@ class SlabDeflection:
 
     node y deflection: la mayor, desde donde el modelo tiene los nudos. nodes: la de cada nudo.
     load, cracked, iterations y shells son solo de un estado: su carga, la mayor parte fisurada,
-    de 0 a 1, cuántas veces resolvió la estructura y la parte fisurada de cada lámina en las
-    barras along y across."""
+    de 0 a 1, cuántas veces resolvió la estructura, la parte fisurada de cada lámina en las
+    barras along y across, y members, la mayor a lo largo de cada barra que se fisura con ella."""
 
     id: str
     node: int
@@ -2485,6 +2485,7 @@ class SlabDeflection:
     cracked: float | None = None
     iterations: int | None = None
     shells: dict[int, tuple[float, float]] | None = None
+    members: dict[int, float] | None = None
 
 
 class ConcreteSlab(_View[ResultConcrete_slab]):
@@ -2554,7 +2555,8 @@ class ConcreteSlab(_View[ResultConcrete_slab]):
                        self._value(c["deflection"], "length")) for c in d.get("chords", [])],
             d.get("load"), d.get("cracked"), d.get("iterations"),
             {s["id"]: (s["cracked"][0], s["cracked"][1]) for s in d["shells"]}
-            if "shells" in d else None)
+            if "shells" in d else None,
+            {m["id"]: m["cracked"] for m in d["members"]} if "members" in d else None)
             for d in self.data.get("deflections", [])]
 
     @property

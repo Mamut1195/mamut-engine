@@ -223,6 +223,11 @@ impl Steel {
         Ok(if stress < 0.0 { -strain } else { strain })
     }
 
+    /// Strain where the first straight line ends.
+    pub(super) fn straight(&self) -> Real {
+        self.0[1][0]
+    }
+
     pub(super) fn tangent(&self, strain: Real) -> Real {
         slope(&self.0, strain.abs())
     }

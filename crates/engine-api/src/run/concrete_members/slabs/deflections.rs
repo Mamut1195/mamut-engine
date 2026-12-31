@@ -1,11 +1,13 @@
 //! Deflections of a slab whose concrete cracks, creeps, and shrinks.
 //!
 //! Each state solves the structure again with a stiffness of its own in every shell of the
-//! slab and of those that crack with it, until the moments that it gives are those that bend its strips as much. The rest of
-//! the structure stays linear.
+//! slab and in what cracks with it, until the moments that it gives are those that bend it as
+//! much. [`beams`] has the members; the rest of the structure stays linear.
+use super::beams::{self, Beam, Fiber, Seen, CURVATURES};
 use super::*;
 use crate::concrete_slab_deflections::{Chord, Deflections, State};
 use engine_contracts::{MemberLoad, SurfaceElement};
+use engine_core::math;
 use engine_core::{Dof, NodeId};
 use engine_design::section::{Section, Stiffening};
 use engine_elements_shell::ShellElement;
@@ -16,6 +18,8 @@ const TOLERANCE: f64 = 1e-6;
 const ROUNDS: usize = 200;
 /// Earlier rounds that help to find the next one.
 const MEMORY: usize = 8;
+/// Rounds whose worst change the next one cannot pass: the changes may grow for a while.
+const PATIENCE: usize = 3;
 /// Least moment to find how a strip bends, over the one that cracks it.
 const LEAST: f64 = 1e-6;
 /// Moment that stretches the bottom, and the top.
@@ -32,12 +36,13 @@ const OPENING: f64 = 0.05;
 const TURN: f64 = 0.2;
 
 /// Model as it was solved, without the changes of each state.
-struct Base {
-    members: Vec<Member>,
+pub(super) struct Base {
+    /// Those with a contribution go first in `contributions`, in their order.
+    pub members: Vec<Member>,
     model: engine_model::Model,
-    map: DofMap,
+    pub map: DofMap,
     shells: Vec<crate::shells::Built>,
-    contributions: Vec<ElementContribution>,
+    pub contributions: Vec<ElementContribution>,
 }
 
 impl Base {
@@ -68,6 +73,8 @@ struct Strip {
     whole: f64,
     /// The same with cracks, by the face that it stretches; zero without bars there.
     broken: [f64; 2],
+    /// Moment per width that makes a bar yield, by that face.
+    straight: [f64; 2],
     /// Tension that a unit moment gives to the concrete without cracks, by that face.
     pulled: [f64; 2],
 }
@@ -94,15 +101,16 @@ struct Line<'a> {
 struct Solved {
     nodes: Vec<f64>,
     shells: Vec<[Bent; 2]>,
+    /// Cracks of each place of the members, one after another.
+    places: Vec<[f64; 4]>,
     rounds: usize,
 }
 
 pub(super) fn execute(
     e: &input::Execution,
-    slab: &Slab,
-    asked: &Deflections,
+    (slab, asked): (&Slab, &Deflections),
     options: &Options,
-    taken: &[Taken<'_>],
+    (taken, (built, choices)): (&[Taken<'_>], (&[Built], &[Choice])),
     cancel: &CancelToken,
 ) -> Result<Vec<Value>, Failure> {
     let base = Base::new(e)?;
@@ -116,10 +124,14 @@ pub(super) fn execute(
         panels.append(&mut own.panels(e)?);
         owners.resize(panels.len(), k);
     }
+    let beams = asked.with_members.iter();
+    let beams = beams.map(|id| Beam::new(e, options, &base, built, *id));
+    let beams = beams.collect::<Result<Vec<_>, _>>()?;
     let solver = Solver {
         e,
         base: &base,
         panels: &panels,
+        beams: &beams,
         names: owners.iter().map(|k| slabs[*k].id.as_str()).collect(),
         nodes: &nodes,
         up: slab.view(e, nodes[0])?.axes[2],
@@ -147,7 +159,9 @@ pub(super) fn execute(
             sections.push(strips(options, taken, state).map_err(place)?);
         }
         let strips: Vec<&[Strip]> = owners.iter().map(|k| sections[*k].as_slice()).collect();
+        let fibers = beams::fibers(options, &beams, choices, state).map_err(place)?;
         let mut open = vec![[[0.0_f64; 2]; 2]; panels.len()];
+        let mut open_places = vec![[0.0_f64; 4]; beams.iter().map(|b| b.checks().count()).sum()];
         for (_, before) in solved
             .iter()
             .filter(|(id, _)| state.cracked_by.iter().any(|n| n == id))
@@ -157,8 +171,13 @@ pub(super) fn execute(
                     *open = [0, 1].map(|face| open[face].max(bent.cracked[face]));
                 }
             }
+            for (open, before) in open_places.iter_mut().zip(&before.places) {
+                *open = [0, 1, 2, 3].map(|face| open[face].max(before[face]));
+            }
         }
-        let own = solver.solve(state, &strips, open).map_err(place)?;
+        let own = solver
+            .solve(state, (&strips, &fibers), (open, open_places))
+            .map_err(place)?;
         let mut record = solver.record(&state.id, &own.nodes, &lines);
         let shells = panels.iter().zip(&own.shells).map(|(panel, bent)| {
             let share = bent.map(|b| b.cracked[0].max(b.cracked[1]));
@@ -174,6 +193,14 @@ pub(super) fn execute(
         record["iterations"] = json!(own.rounds);
         let shells = shells.iter().map(|(id, s)| json!({"id": id, "cracked": s}));
         record["shells"] = json!(shells.collect::<Vec<_>>());
+        if !beams.is_empty() {
+            let mut places = own.places.iter();
+            let members = beams.iter().map(|beam| {
+                let own = places.by_ref().take(beam.checks().count()).flatten();
+                json!({"id": beam.id, "cracked": own.fold(0.0, |m: f64, s| m.max(*s))})
+            });
+            record["members"] = json!(members.collect::<Vec<_>>());
+        }
         found.push(record);
         solved.push((&state.id, own));
     }
@@ -211,27 +238,22 @@ fn strips(
             .strength
             .as_ref()
             .map_or(0.0, |s| s.height(std::f64::consts::FRAC_PI_2));
-        let (Some(section), Some(mut stiffening)) = (parts.service, stiffening) else {
+        let (Some(section), Some(stiffening)) = (parts.service, stiffening) else {
             let text = "A slab section has nothing to deflect.";
             return Err(EngineError::new("ENG-E-0012", text).into());
         };
-        if let Some(shrinkage) = state.shrinkage {
-            stiffening.shrinkage = shrinkage;
-        }
-        if let Some(persistence) = state.persistence {
-            stiffening.persistence = persistence;
-        }
         let Some(fresh) = options.build(input, fresh)?.service else {
             return Err(EngineError::new("ENG-E-0012", "A slab section has no service.").into());
         };
         let mut strip = Strip {
             section,
             fresh,
-            stiffening,
+            stiffening: state.stiffening(stiffening),
             width,
             thickness,
             whole: 0.0,
             broken: [0.0; 2],
+            straight: [0.0; 2],
             pulled: [0.0; 2],
         };
         let still = strip.curvature(0.0, 0.0, false)?;
@@ -241,6 +263,8 @@ fn strips(
             // Without bars there it finds no balance, and whoever cracks it says so.
             if let Ok(bent) = strip.curvature(sense, 1.0, false) {
                 strip.broken[face] = (sense * bent).max(strip.whole);
+                let state = strip.section.service_state(strip.force(sense, 0.0))?;
+                strip.straight[face] = 1.0 / strip.section.elastic_use(&state);
             }
         }
         strips.push(strip);
@@ -279,25 +303,26 @@ impl Strip {
         } else {
             self.pulled[face] * m
         };
-        let past = pulled / self.stiffening.tensile_strength - 1.0;
-        let own = self
-            .stiffening
-            .cracked(pulled)
-            .min((past / OPENING).max(0.0));
-        Ok(own.max(open))
+        Ok(opened(&self.stiffening, pulled).max(open))
     }
 
-    /// Curvature over moment with some cracks, when the moment stretches `face`.
-    fn secant(&self, face: usize, cracked: f64) -> Result<f64, EngineError> {
+    /// Curvature over moment with some cracks, when a moment stretches `face`. None if its bars
+    /// yield before.
+    fn secant(&self, face: usize, cracked: f64, m: f64) -> Result<Option<f64>, EngineError> {
         if cracked == 0.0 {
-            return Ok(self.whole);
+            return Ok(Some(self.whole));
         }
         let mut most = self.broken[face];
-        if most == 0.0 {
+        if most == 0.0 || m > self.straight[face] {
             let sense = SENSES[face];
-            most = (sense * self.curvature(sense, 1.0, false)?).max(self.whole);
+            let at = if most == 0.0 { 1.0 } else { m };
+            most = match self.curvature(sense * at, 1.0, false) {
+                Ok(bent) => (sense * bent / at).max(self.whole),
+                Err(error) if most > 0.0 && error.code == "ENG-E-0007" => return Ok(None),
+                Err(error) => return Err(error),
+            };
         }
-        Ok(self.whole + cracked * (most - self.whole))
+        Ok(Some(self.whole + cracked * (most - self.whole)))
     }
 
     /// Moment too small to matter.
@@ -316,13 +341,16 @@ impl Strip {
             0.0
         };
         let faces = self.faces(bent, turned.abs());
-        let line = |m: f64| -> Result<([f64; 2], [f64; 2]), EngineError> {
+        let line = |m: f64| -> Result<Option<Faces>, EngineError> {
             let (mut secants, mut cracked) = ([self.whole; 2], open);
             for face in (0..2).filter(|face| faces[*face] > 0.0) {
                 cracked[face] = self.cracks(face, m, tension, open[face])?;
-                secants[face] = self.secant(face, cracked[face])?;
+                match self.secant(face, cracked[face], m)? {
+                    Some(secant) => secants[face] = secant,
+                    None => return Ok(None),
+                }
             }
-            Ok((secants, cracked))
+            Ok(Some((secants, cracked)))
         };
         // Rounding never leaves it stiffer than whole.
         let mean = |secants: [f64; 2]| {
@@ -330,41 +358,40 @@ impl Strip {
             self.whole + faces[0] * added[0] + faces[1] * added[1]
         };
         let asked = bent.abs() + turned.abs();
-        let mut m = 0.0;
-        if asked > 0.0 {
-            // Cracks only add curvature, so it lies under that of the whole section.
-            let (mut low, mut high) = (0.0, asked / self.whole);
-            m = high;
-            for _ in 0..50 {
-                let more = mean(line(m)?.0) * m - asked;
-                if more.abs() <= 1e-9 * asked {
-                    break;
-                }
-                if more > 0.0 {
-                    high = m;
-                } else {
-                    low = m;
-                }
-                m = 0.5 * (low + high);
-            }
-        }
-        let (secants, cracked) = line(m)?;
+        // Cracks only add curvature, so the moment lies under that of the whole section.
+        let m = balance(asked, (0.0, asked / self.whole), |m| {
+            Ok(line(m)?.map(|(secants, _)| mean(secants) * m))
+        })?;
+        let (secants, cracked) = line(m)?.unwrap_or(([self.whole; 2], open));
         let face = usize::from(bent < 0.0);
         let mut sides = faces;
         if self.broken.iter().all(|broken| *broken > 0.0) {
-            let turn = TURN * self.stiffening.tensile_strength / self.pulled[face];
-            sides[1 - face] = faces[1 - face].max(0.5 * (1.0 - m / turn));
+            let turned = turning(m * self.pulled[face] / self.stiffening.tensile_strength);
+            sides[1 - face] = faces[1 - face].max(turned[1]);
             sides[face] = 1.0 - sides[1 - face];
         }
         let mut rest = 0.0;
         for face in (0..2).filter(|face| sides[*face] > 0.0) {
             let cracked = self.cracks(face, m, tension, open[face])?;
-            let at = SENSES[face] * m.max(self.least());
-            let bent = self.curvature(at, cracked, true)?;
-            rest += sides[face] * (bent - self.secant(face, cracked)? * at);
+            // Past the yield the whole curvature grows, but not what the shrinkage adds.
+            let mut at = m.max(self.least());
+            if cracked > 0.0 && self.broken[face] > 0.0 {
+                at = at.min(self.straight[face]);
+            }
+            let secant = self.secant(face, cracked, at)?.unwrap_or(self.whole);
+            let at = SENSES[face] * at;
+            rest += sides[face] * (self.curvature(at, cracked, true)? - secant * at);
         }
+        // Past what it resists the moment stays there while the curvature grows, so that a load
+        // that nothing balances never settles.
+        let secant = mean(secants);
+        let secant = if past(secant * m, asked) {
+            asked / m
+        } else {
+            secant
+        };
         Ok(Bent {
-            secant: mean(secants),
+            secant,
             rest,
             cracked,
         })
@@ -394,6 +421,7 @@ struct Solver<'a> {
     e: &'a input::Execution,
     base: &'a Base,
     panels: &'a [Panel],
+    beams: &'a [Beam<'a>],
     /// Slab of each panel.
     names: Vec<&'a str>,
     nodes: &'a [u32],
@@ -402,20 +430,32 @@ struct Solver<'a> {
 }
 
 impl Solver<'_> {
+    /// `open` has the cracks that the strips and the places of the members already had.
     fn solve(
         &self,
         state: &State,
-        strips: &[&[Strip]],
-        open: Vec<[[f64; 2]; 2]>,
+        (strips, fibers): (&[&[Strip]], &[Option<Fiber>]),
+        (open, open_places): (Vec<[[f64; 2]; 2]>, Vec<[f64; 4]>),
     ) -> Result<Solved, Failure> {
         let terms = state.load(self.e)?;
         let contributions = self.members(state)?;
-        let panels = self.panels.len();
-        // Two curvatures of each strip, its tension, and the deflections.
-        let mut guess = vec![0.0; 6 * panels + self.nodes.len()];
+        let mut loaded = Vec::with_capacity(self.beams.len());
+        for beam in self.beams {
+            let own = beam.loads(self.e, self.base, &terms)?;
+            loaded.push((beam.between_hinges(self.base, &own.0)?, own));
+        }
+        let (panels, places) = (self.panels.len(), open_places.len());
+        // The curvatures come first: two of each strip and those of each place of a member. Then,
+        // the tension of the strips, the axial force of the places, and the deflections.
+        let bends = 4 * panels + CURVATURES * places;
+        let pulls = bends + 2 * panels;
+        let moves = pulls + places;
+        let mut guess = vec![0.0; moves + self.nodes.len()];
         let mut last: Option<[Vec<f64>; 2]> = None;
         let mut older: Vec<[Vec<f64>; 2]> = Vec::with_capacity(MEMORY + 1);
-        let mut least = f64::INFINITY;
+        let mut recent: Vec<f64> = Vec::with_capacity(PATIENCE + 1);
+        // Moment of each place in the last round, close to the one that balances the next.
+        let mut close = vec![0.0; places];
         for round in 1..=ROUNDS {
             self.cancel.check()?;
             let mut shells = Vec::with_capacity(panels);
@@ -429,47 +469,82 @@ impl Solver<'_> {
                         within(format!("shell {shell}, bars {}", DIRECTIONS[i]))(error)
                     };
                     let at = 4 * k + 2 * i;
-                    let seen = [guess[at], guess[at + 1], guess[4 * panels + 2 * k + i]];
+                    let seen = [guess[at], guess[at + 1], guess[bends + 2 * k + i]];
                     *bent = strips[k][i].bend(seen, open[i]).map_err(place)?;
                 }
                 shells.push(bent);
             }
-            let (nodes, moments) = self.round(&terms, &contributions, strips, &shells)?;
+            let mut turned = Vec::with_capacity(places);
+            for beam in self.beams {
+                for check in beam.checks() {
+                    let k = turned.len();
+                    let at = 4 * panels + CURVATURES * k;
+                    let seen = ([guess[at], guess[at + 1]], guess[pulls + k]);
+                    let fiber = fibers[check].as_ref();
+                    let fiber = fiber.ok_or_else(|| {
+                        EngineError::new("ENG-E-0012", "A member has no section to bend.")
+                    })?;
+                    let bent = fiber.bend(seen, open_places[k], close[k]);
+                    turned.push(bent.map_err(|error| {
+                        let error = error.with("member_id", beam.id as usize);
+                        within(format!("member {}", beam.id))(error)
+                    })?);
+                }
+            }
+            let (nodes, moments, forces) = self.round(
+                (&terms, &loaded),
+                &contributions,
+                strips,
+                (&shells, &turned),
+            )?;
+            for (close, ([y, z], _)) in close.iter_mut().zip(&forces) {
+                *close = math::hypot(*y, *z);
+            }
             let mut found = Vec::with_capacity(guess.len());
             for (bent, ([along, across, torsion], _)) in shells.iter().zip(&moments) {
                 for (bent, moment) in bent.iter().zip([along, across]) {
                     found.extend([bent.secant * moment, bent.secant * torsion]);
                 }
             }
+            for (bent, (moment, _)) in turned.iter().zip(&forces) {
+                found.extend(bent.along(*moment));
+            }
             found.extend(moments.iter().flat_map(|(_, tension)| tension));
+            found.extend(forces.iter().map(|(_, axial)| axial));
             found.extend(&nodes);
             let change: Vec<_> = found.iter().zip(&guess).map(|(a, b)| a - b).collect();
             let most = |all: &[f64]| all.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
-            if most(&change[6 * panels..]) <= TOLERANCE * most(&nodes) {
+            if most(&change[moves..]) <= TOLERANCE * most(&nodes) {
                 return Ok(Solved {
                     nodes,
                     shells,
+                    places: turned.iter().map(|bent| bent.cracked).collect(),
                     rounds: round,
                 });
             }
-            let size = dot(&change[..4 * panels], &change[..4 * panels]);
+            let size = dot(&change[..bends], &change[..bends]);
+            let worst = recent.iter().fold(0.0, |m: f64, v| m.max(*v));
             if let Some([before, changed]) = last.take() {
+                // The mean of several rounds can move away. Then it goes back to the one before,
+                // and takes from there a round alone, which always comes closer.
+                if size > worst {
+                    older.clear();
+                    recent.clear();
+                    guess = before;
+                    continue;
+                }
                 let less = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a - b).collect();
                 older.insert(0, [less(&change, &changed), less(&found, &before)]);
                 older.truncate(MEMORY);
             }
-            // One round alone never moves away, and starts again.
-            if size > 4.0 * least {
-                older.clear();
-                least = size;
-            }
-            least = least.min(size);
-            guess = mix(&found, &change, &older, 4 * panels);
+            recent.insert(0, size);
+            recent.truncate(PATIENCE);
+            guess = mix(&found, &change, &older, bends);
             last = Some([found, change]);
         }
         let text = format!(
             "The cracks of the slab do not settle after {ROUNDS} analyses: check that it is stable \
-             with cracked sections."
+             with cracked sections, and that bars that yield resist the load."
         );
         Err(EngineError::new("ENG-E-0007", text).into())
     }
@@ -482,23 +557,22 @@ impl Solver<'_> {
         for (own, member) in all.iter_mut().zip(members) {
             let mut factors = state.member_stiffness.iter();
             if let Some(Object(found)) = factors.find(|s| s.0.members.contains(&member.id.0)) {
-                let k = &own.stiffness;
-                let kept = k.values().iter().map(|v| v * found.factor).collect();
-                own.stiffness = engine_linalg::DMat::new(k.rows(), k.cols(), kept)?;
+                own.stiffness = beams::kept(&own.stiffness, found.factor)?;
             }
         }
         Ok(all)
     }
 
-    /// Deflections with some strips, and the moments and tensions at the center of each shell.
+    /// Deflections with some strips, the moments and tensions at the center of each shell, and
+    /// the forces at each place of the members.
     #[allow(clippy::type_complexity)]
     fn round(
         &self,
-        terms: &[(usize, f64)],
+        (terms, loaded): (&[(usize, f64)], &[Loaded]),
         contributions: &[ElementContribution],
         strips: &[&[Strip]],
-        bent: &[[Bent; 2]],
-    ) -> Result<(Vec<f64>, Vec<([f64; 3], [f64; 2])>), Failure> {
+        (bent, turned): (&[[Bent; 2]], &[beams::Bent]),
+    ) -> Result<(Vec<f64>, Vec<([f64; 3], [f64; 2])>, Vec<Seen>), Failure> {
         let (e, base) = (self.e, self.base);
         // The free strain goes with the first case of the load, whose factor it undoes.
         let (first, factor) = terms[0];
@@ -523,6 +597,17 @@ impl Solver<'_> {
         let start = all.len() - base.shells.len();
         for (panel, own) in self.panels.iter().zip(own) {
             all[start + panel.index] = own;
+        }
+        let mut cracked = Vec::with_capacity(self.beams.len());
+        let mut rest = turned;
+        for (beam, (hinged, _)) in self.beams.iter().zip(loaded) {
+            let (own, after) = rest.split_at(hinged.len());
+            rest = after;
+            let name = e.model.cases[first].name.as_str();
+            let own = beam.softened(base, own, hinged, (name, factor));
+            let own = own.map_err(|error| error.with("member_id", beam.id as usize))?;
+            all[beam.index()] = own.contribution.clone();
+            cracked.push(own);
         }
         let mut system = linear_system(e, &base.model, &all)?;
         let requested: Vec<_> = terms
@@ -553,6 +638,10 @@ impl Solver<'_> {
                 shell.with_ctx(|ctx| shell.element().recover_loaded_surface(ctx, &own, loads))?;
             moments.push(panel.strips(&points[0].resultants));
         }
+        let mut forces = Vec::with_capacity(turned.len());
+        for ((beam, own), (_, loads)) in self.beams.iter().zip(&cracked).zip(loaded) {
+            forces.append(&mut beam.cracked_forces(base, own, &moved, loads)?);
+        }
         let mut nodes = Vec::with_capacity(self.nodes.len());
         for &id in self.nodes {
             let mut down = 0.0;
@@ -562,7 +651,7 @@ impl Solver<'_> {
             }
             nodes.push(down);
         }
-        Ok((nodes, moments))
+        Ok((nodes, moments, forces))
     }
 
     /// The largest deflection, that of each node, and those from the chords.
@@ -604,6 +693,77 @@ impl Solver<'_> {
     }
 }
 
+/// Curvature over moment of a strip when a moment stretches each of its faces, and their cracks.
+type Faces = ([f64; 2], [f64; 2]);
+
+/// Moments that the loads of a member give it between two hinges, its loads, and their
+/// equivalent on its nodes.
+type Loaded = (Vec<[f64; 2]>, (Vec<MemberLoad>, Vec<f64>));
+
+/// Share of the cracks that a tension of the whole concrete opens.
+pub(super) fn opened(stiffening: &Stiffening, pulled: f64) -> f64 {
+    let past = pulled / stiffening.tensile_strength - 1.0;
+    let open = stiffening.cracked(pulled);
+    open.min((past / OPENING).max(0.0))
+}
+
+/// Part of what the shrinkage bends to the side of a moment and to the other one, with the
+/// moment over the one that cracks.
+pub(super) fn turning(moment: f64) -> [f64; 2] {
+    let other = (0.5 * (1.0 - moment / TURN)).max(0.0);
+    [1.0 - other, other]
+}
+
+/// Whether the moment that `balance` found bends less than what was asked: nothing resists more.
+pub(super) fn past(bent: f64, asked: f64) -> bool {
+    bent > 0.0 && bent < (1.0 - 1e-6) * asked
+}
+
+/// Moment, up to `most`, that bends as much as `asked`, from a guess. `bends` gives the
+/// curvature of one, and none past what the section resists.
+pub(super) fn balance(
+    asked: f64,
+    (guess, most): (f64, f64),
+    bends: impl Fn(f64) -> Result<Option<f64>, EngineError>,
+) -> Result<f64, EngineError> {
+    if asked <= 0.0 {
+        return Ok(0.0);
+    }
+    let (mut low, mut high) = (0.0, most);
+    // The line through the last two moments gives the next one, inside what is left.
+    let mut before = (0.0, -asked);
+    let mut m = if guess > 0.0 && guess < most {
+        guess
+    } else {
+        most
+    };
+    for round in 1..=80 {
+        let mut next = None;
+        match bends(m)?.map(|bent| bent - asked) {
+            Some(more) => {
+                if more.abs() <= 1e-9 * asked {
+                    return Ok(m);
+                }
+                if more > 0.0 {
+                    high = m;
+                } else {
+                    low = m;
+                }
+                next = Some(m - more * (m - before.0) / (more - before.1));
+                before = (m, more);
+            }
+            None => high = m,
+        }
+        m = next
+            .filter(|next| *next > low && *next < high && round % 8 != 0)
+            .unwrap_or(0.5 * (low + high));
+        if m <= low || m >= high {
+            break;
+        }
+    }
+    Ok(low)
+}
+
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
@@ -628,7 +788,7 @@ fn mix(found: &[f64], change: &[f64], older: &[[Vec<f64>; 2]], count: usize) -> 
         if left <= 1e-12 * whole {
             continue;
         }
-        let size = engine_core::math::sqrt(left);
+        let size = math::sqrt(left);
         for value in own.iter_mut().flatten() {
             *value /= size;
         }

@@ -1519,16 +1519,29 @@ shrinks. It works with solid and ribbed slabs, only with `linearStatic`:
 - `with_slabs = ["zone"]` names other slabs of the design that crack in the same analysis, each with its bars:
   the solid zones of a slab with ribs, or the panels of the floor with other bars. The results are then those of
   all of them. A slab that nobody names stays whole and without creep, and the floor deflects less than it should.
-- The rest of the structure stays linear. `member_stiffness = [{ members = [1, 2], factor = 0.35 }]` gives
-  what some members keep, for their own cracks and creep. Do it with the beams that hold the slab.
+- `with_members = [1, 2]` names beams and columns that crack too, each with its sections of
+  `concrete_design.members`, which need `service.curvature`. Their bending stiffness then comes from those
+  sections at several places along them, with their axial force, and not from the `Iy` and `Iz` of the
+  model. Their torsion and axial stiffness stay those of the model. **Name the beams that hold the slab:** in a floor of
+  two by two bays of 6 m, on beams of 0.3 by 0.5 m and with 14 kN/m², the deflection went from 12.5 to
+  21.2 mm when they cracked.
+- `member_stiffness = [{ members = [3], factor = 0.35 }]` in a state gives what a member that is not there keeps,
+  for its own cracks and creep. The rest of the structure stays linear.
+- `service_yield` in a steel is the stress at which its bars yield in service. Without it they stay elastic,
+  which is right for the loads of every day. With it, the slab and the members share their moments again
+  when some bars yield, and a load that they cannot resist gives an error.
 
 `deflections` of `concrete_slabs` has, for each state and sum, the largest deflection with its node and that of
-every node, positive away from the top face. A state also has the share of cracks of each shell.
+every node, positive away from the top face. A state also has the share of cracks of each shell and of each of
+`with_members`.
 
 Every shell bends as its center does, so compare two meshes. **A load just over the one that cracks the slab
-needs care:** the zone with cracks grows with the mesh. A slab 6 m wide on four sides went down 10, 11, 14, and 17 mm after
-years with 6, 12, 24, and 48 shells per side, and with twice that load, 83, 84, and 84 mm with 6, 12, and 24. For the
-largest deflection that it can have, give a small `tensile_strength` and a `persistence` of 0.
+needs care,** because the slab itself changes a lot there. One 6 m wide and 0.2 m thick on four sides goes
+down 3.3 mm with 11 kN/m² and about 24 mm with 14 kN/m². In between, a mesh that finds a moment 2 % larger gives another
+deflection: 4.1, 11.4, and 17.8 mm with 12, 12.5, and 13 kN/m² and 12 shells per side. Far from there the mesh hardly
+matters: 40.7, 42.0, 42.5, and 42.6 mm with 18 kN/m² and 6, 12, 24, and 48. If two meshes do not agree, the
+deflection is that sensitive to the load and to the strength of the concrete too. For the largest one that it can
+have, give a small `tensile_strength` and a `persistence` of 0, or in `cracked_by` a state with the load of the works.
 
 A tension in the plane of the slab opens its cracks, but the bending that it adds to bars off the middle does not count.
 Bars of a slab that twists hold its cracks at an angle: against an element that integrates the thickness, a cracked slab differed by up to 7 %. The

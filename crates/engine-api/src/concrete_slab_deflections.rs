@@ -3,11 +3,13 @@
 //! See [`crate::run`] for the calculation.
 use crate::analysis_input::Analysis;
 use crate::concrete_deflections::curves;
+use crate::concrete_line::{changes, section_at};
 use crate::concrete_sections::{unique, within, Input, Options};
 use crate::concrete_slabs::Slab;
 use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
 use engine_core::{EResult, EngineError};
+use engine_design::section::Stiffening;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 
@@ -17,6 +19,9 @@ pub(crate) struct Deflections {
     /// Other slabs of the design that crack in the same analysis.
     #[serde(default)]
     pub with_slabs: Vec<String>,
+    /// Members that crack too, with their sections of `members`.
+    #[serde(default)]
+    pub with_members: Vec<u32>,
     pub states: Vec<Object<State>>,
     #[serde(default)]
     pub sums: Vec<Object<Sum>>,
@@ -183,6 +188,17 @@ impl Deflections {
                 )));
             }
         }
+        let mut cracked = BTreeSet::new();
+        for id in &self.with_members {
+            let place = within(format!("`with_members`, {id}"));
+            cracks(e, options, *id).map_err(&place)?;
+            if !cracked.insert(*id) {
+                return Err(place(EngineError::new(
+                    "ENG-E-0002",
+                    "it is already there.",
+                )));
+            }
+        }
         if self.states.is_empty() {
             return Err(invalid("they need at least one of `states`."));
         }
@@ -195,7 +211,7 @@ impl Deflections {
         let mut before = BTreeSet::new();
         for Object(state) in &self.states {
             state
-                .check(e, &before)
+                .check(e, &before, &cracked)
                 .map_err(within(format!("state {}", state.id)))?;
             before.insert(state.id.as_str());
         }
@@ -225,8 +241,52 @@ impl Deflections {
     }
 }
 
+/// Checks that a member can crack: a frame in space with sections that bend all along it.
+fn cracks(e: &Execution, options: &Options, id: u32) -> EResult<()> {
+    let index = e.model.members.iter().position(|m| m.id.0 == id);
+    let index = index.ok_or_else(|| missing(format!("member {id} is missing.")))?;
+    let element = &e.elements[index];
+    let section = e.model.sections.iter();
+    let own = |s: &&engine_model::Section| s.id == e.model.members[index].section;
+    let warps = section.filter(own).any(|s| {
+        let walls = engine_elements_frame3d::THIN_WALLS;
+        s.properties
+            .iter()
+            .any(|p| walls.contains(&p.name.as_str()))
+    });
+    let plain = matches!(element.kind.as_str(), "" | "frame3d.euler_elastic");
+    if !plain || warps || element.hinges != [None, None] {
+        return Err(invalid(
+            "only a `frame3d.euler_elastic` without warping or plastic hinges cracks with a slab.",
+        ));
+    }
+    for pair in changes(options, id).windows(2) {
+        if section_at(options, id, (pair[0] + pair[1]) / 2.0, curves).is_none() {
+            return Err(missing(format!(
+                "no section of `members` with `service.curvature` covers it from x/L {} to {}.",
+                pair[0], pair[1]
+            )));
+        }
+    }
+    Ok(())
+}
+
 impl State {
-    fn check(&self, e: &Execution, before: &BTreeSet<&str>) -> EResult<()> {
+    /// How the concrete holds between cracks at this time, from that of a section.
+    pub fn stiffening(&self, own: Stiffening) -> Stiffening {
+        Stiffening {
+            shrinkage: self.shrinkage.unwrap_or(own.shrinkage),
+            persistence: self.persistence.unwrap_or(own.persistence),
+            ..own
+        }
+    }
+
+    fn check(
+        &self,
+        e: &Execution,
+        before: &BTreeSet<&str>,
+        cracked: &BTreeSet<u32>,
+    ) -> EResult<()> {
         self.load(e)?;
         let more = [Some(self.creep), self.shrinkage];
         if more.iter().flatten().any(|v| !(v.is_finite() && *v >= 0.0)) {
@@ -252,6 +312,11 @@ impl State {
             for id in &stiffness.members {
                 if !e.model.members.iter().any(|m| m.id.0 == *id) {
                     return Err(missing(format!("member {id} is missing.")));
+                }
+                if cracked.contains(id) {
+                    let text =
+                        format!("member {id} is in `with_members`, which gives its stiffness.");
+                    return Err(invalid(text));
                 }
                 if !seen.insert(id) {
                     let text = format!("member {id} appears twice.");

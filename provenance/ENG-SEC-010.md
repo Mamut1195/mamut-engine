@@ -116,6 +116,10 @@ Un momento abre una cara y una torsión las dos. Con `|T| > |M|`, `k` y `κ_r` s
 **Solución.** En cada vuelta la lámina lleva la recta de `κ_r` a `κ(M)`, tomada en la curvatura de la vuelta anterior (método de
 Kačanov): estable porque la sección solo se ablanda, pero lento junto a la fisuración. El método de Anderson (1965) lo acelera
 con las ocho últimas vueltas. Con la recta tangente oscilaba. Para cuando la flecha cambia menos de 1e-6.
+La media de varias vueltas puede alejarse. Si el cambio de las curvaturas supera al mayor de las tres vueltas anteriores,
+se vuelve a la última y se da desde ella una vuelta sola. Sin eso, una placa apoyada con cargas poco mayores que la
+que la fisura agotaba las 200 vueltas en 7 de 24 casos. Con ello convergen todos, con la misma flecha que dan las
+vueltas una a una.
 La primera fisura se abre mientras la tracción crece un 5 %. Sin eso, con `β < 1` la curvatura salta en un solo momento y
 una zona de losa en ese momento no tiene equilibrio.
 
@@ -124,6 +128,26 @@ a media altura: esa curvatura cambia de lado a la vez que el momento, y las vuel
 `κ_r` pasa de una cara a la otra poco a poco cuando `|M|` baja del 20 % del momento que fisura, con peso
 `(1 − |M|/0,2 M_cr)/2` para la cara que `M` no tracciona. Una reticular con viguetas y columnas, con 300 kN/m sobre una malla
 de una sola capa, agotaba 200 vueltas, y así se para en 44 como mucho.
+
+**Barras que ceden.** Con `service_yield`, el acero es recto hasta esa tensión y constante después. `k(m)` es la de la sección
+fisurada hasta el momento en que cede una barra, y desde ahí la que equilibra la sección. El momento que da una curvatura se busca
+entre cero y el de la sección entera; uno que la sección no equilibra es demasiado grande. `κ_r` se toma con el momento en que cede la
+barra, porque lo que crece después es la curvatura entera. La retracción acorta las barras antes de cargar, así que ceden con su
+tensión total.
+
+**Vigas y columnas.** Con `with_members`, la barra se curva `κ = S M + κ_r` alrededor de sus dos ejes. `M` son los momentos de la
+vuelta y `S = W + e eᵀ/(e·M)`: `W` es la flexibilidad de la sección entera y `e` lo que suman las fisuras, así que `S M` es la
+curvatura exacta y `S` es simétrica. El axil de compresión entra en la sección; el de tracción solo abre fisuras, como en la losa. La
+curvatura que excede a la elástica, `ΔS M + κ_r`, gira los extremos de una barra biapoyada
+
+`s = C m + s₀`, con `C = ∫ a aᵀ ΔS dx`, `s₀ = ∫ a (ΔS M₀ + κ_r) dx` y `a = [−(1−ξ), ξ]`,
+
+donde `m` son los momentos en los extremos y `M₀` los de las cargas en el tramo. La barra elástica ve `u − P s`. Al eliminar `s`,
+`K' = K − K P (I + C PᵀKP)⁻¹ C PᵀK` y `f' = f − K P (I + C PᵀKP)⁻¹ (C Pᵀf − s₀)`. `P` gira el nudo y lo mueve lo que su brazo
+rígido movería el extremo. Así sirve cualquier barra elástica, con sus brazos, articulaciones y cortante, sin otra formulación. Las
+integrales usan dos puntos de Gauss en tramos no más largos que el canto, cortados donde cambia la sección o la carga. Las
+fisuras se guardan por cara. Un momento entre dos ejes cuenta con cada cara según lo que la curva; con una sola cara, una columna
+de esquina a 45° saltaba de una a otra sin asentarse.
 
 **Varios armados.** Con `with_slabs`, cada lámina se curva con las secciones de su armado, ya elegidas, y todas entran en la
 misma solución. La flecha se da en los nudos de todos ellos.
@@ -135,7 +159,19 @@ con retracción, que se asienta; la rigidez de una barra. Losa cuadrada sin trac
 (`ENG-ELM-018`), que integra el espesor: apoyada, −7 %, −3 % y +1 % con barras a 0°, 22,5° y 45°; empotrada, +2 %, +2 % y +1 %. Las
 de 22,5° y las empotradas no están entre las pruebas guardadas.
 
-Límites: el resto de la estructura es lineal; no cuenta la compresión que dan los bordes fijos ni el
+Una franja con barras que ceden, a 1e-4, y con más carga de la que resiste, que da error. Un voladizo con carga en el tramo,
+fluencia, retracción y fisuras de otra carga, en una y en tres barras y con un brazo rígido, y una barra con un extremo guiado,
+cuyos momentos dependen de sus fisuras: contra la integral a mano de sus secciones, a 2e-3 y 3e-3. Una placa justo por encima
+de la fisuración. Una franja con los dos extremos fijos, cuyo mecanismo a mano son tres rótulas entre centros de láminas: se
+asienta con el 85 % de su carga, cuando ya cedió un extremo, y da error con el 103 %. Fuera de las guardadas, un piso de dos por
+dos vanos de 6 m con vigas y columnas que se fisuran se asienta con 20,5 kN/m² y no con 22.
+
+Donde las barras ceden, el momento se queda en lo que resiste la sección y la curvatura crece en cada vuelta. Así el momento pasa a
+otras zonas, y una carga que nada equilibra no se asienta nunca. Con la curvatura acotada, un voladizo cargado un 20 % por encima de
+lo que resisten sus barras se asentaba con una flecha falsa.
+
+Límites: el resto de la estructura es lineal, y también la torsión y el axil de las barras que se fisuran; no cuenta la
+compresión que dan los bordes fijos ni el
 acortamiento de la retracción en el plano. El momento de cada lámina es el de su centro: con la carga
 justo por encima de la fisuración, la losa de 6 m dio 10,0, 11,0, 13,8 y 17,0 mm con 6, 12, 24 y 48 láminas por lado.
 

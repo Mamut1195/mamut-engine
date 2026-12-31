@@ -1048,6 +1048,18 @@ pub struct SlabDeflection {
     /// Share of the cracked state in each shell of a state.
     #[serde(default)]
     pub shells: Vec<SlabCracking>,
+    /// Largest share of the cracked state along each member that cracks too.
+    #[serde(default)]
+    pub members: Vec<SlabMemberCracking>,
+}
+
+/// Member that cracks with a slab, in a [`SlabDeflection`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SlabMemberCracking {
+    /// Member ID.
+    pub id: u32,
+    /// Share of the cracked state, 0 to 1.
+    pub cracked: f64,
 }
 
 /// Node of a [`SlabDeflection`].

@@ -62,7 +62,8 @@ pub(crate) struct Options {
 }
 
 /// One material for every check: `curve` for strength, `service_modulus` for service, and
-/// `hinge_curve` for hinges, which take `curve` without it.
+/// `hinge_curve` for hinges, which take `curve` without it. In service a steel is straight up
+/// to `service_yield`, or without limit when it is missing.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, bound = "T: serde::de::DeserializeOwned")]
 struct Material<T> {
@@ -74,6 +75,8 @@ struct Material<T> {
     hinge_curve: Option<Object<T>>,
     #[serde(default, deserialize_with = "optional")]
     service_modulus: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    service_yield: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -1260,7 +1263,13 @@ impl Options {
             let steel = |id: &str| {
                 let m = material(&self.steels, id)?;
                 let built = match using {
-                    Use::Service => needed(m.service_modulus, Steel::linear, "`service_modulus`"),
+                    Use::Service => {
+                        let straight = |e| match m.service_yield {
+                            Some(stress) => Steel::elastic_plastic(e, stress),
+                            None => Steel::linear(e),
+                        };
+                        needed(m.service_modulus, straight, "`service_modulus`")
+                    }
                     _ => needed(m.of(using), |c| c.0.build(), "`curve`"),
                 };
                 built.map_err(within(format!("Steel {id}")))
@@ -1373,6 +1382,9 @@ impl Options {
 
     pub fn validate(&self) -> EResult<()> {
         unique("concrete", self.concretes.iter().map(|m| &m.0.id))?;
+        if self.concretes.iter().any(|m| m.0.service_yield.is_some()) {
+            return Err(invalid("`service_yield` is only for steel."));
+        }
         unique("steel", self.steels.iter().map(|m| &m.0.id))?;
         unique("section", self.sections.iter().map(|s| &s.0.id))?;
         let bare = self.slabs.is_empty() && self.footings.is_empty();

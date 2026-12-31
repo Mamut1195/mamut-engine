@@ -6,7 +6,7 @@
 //! hold back, which bends a section with more steel on one side.
 use super::joined::strain;
 use super::parts::{Placed, Section};
-use super::service::solve;
+use super::service::{solve, ServiceState};
 use crate::{finite, invalid, positive};
 use engine_core::{EResult, EngineError, Real};
 
@@ -60,7 +60,8 @@ impl Stiffening {
 impl Section {
     /// Mean strains under service forces `[axial, My, Mz]`.
     ///
-    /// Build the section with [`super::Concrete::linear`] and [`super::Steel::linear`]. With a
+    /// Build the section with [`super::Concrete::linear`], and with [`super::Steel::linear`] or a
+    /// curve that yields. With a
     /// modulus of the concrete reduced by creep, the strains are those of a long load. The
     /// stress that cracks counts the forces but not the shrinkage.
     ///
@@ -101,29 +102,48 @@ impl Section {
         if !(0.0..=1.0).contains(&finite(cracked, "cracked share")?) {
             return Err(invalid("The cracked share goes from 0 to 1."));
         }
-        // Concrete that shrinks and bars that do not are like whole concrete with bars that
-        // push: strains measured from the free concrete, less the shrinkage at the end.
-        let mut total = force;
-        for placed in &self.bars {
-            let bar = placed.bar;
-            let push = self.elastic(placed) * bar.area * stiffening.shrinkage;
-            total[0] += push;
-            total[1] += push * bar.z;
-            total[2] -= push * bar.y;
-        }
-        for part in self.joined.iter().filter(|part| part.steel) {
-            let push = part
-                .stiffness([0.0; 3])
-                .map(|row| row[0] * stiffening.shrinkage);
-            total = [0, 1, 2].map(|i| total[i] + push[i]);
-        }
-        let (mut strains, _) = self.whole_state(total)?;
+        // Strains are measured from the concrete that shrinks free, where the bars are already
+        // shorter than the concrete by all of it.
+        let shrunk;
+        let section = if stiffening.shrinkage > 0.0 {
+            shrunk = self.shrunk(stiffening.shrinkage);
+            &shrunk
+        } else {
+            self
+        };
+        let (mut strains, _) = section.whole_state(force)?;
         if cracked > 0.0 {
-            let state = self.service_state(total)?.strains;
+            let state = section.service_state(force)?.strains;
             strains = [0, 1, 2].map(|i| strains[i] + cracked * (state[i] - strains[i]));
         }
         strains[0] -= stiffening.shrinkage;
         Ok(MeanState { strains, cracked })
+    }
+
+    /// The section with its steel compressed by a strain.
+    fn shrunk(&self, strain: Real) -> Self {
+        let mut own = self.clone();
+        for placed in &mut own.bars {
+            placed.initial -= strain;
+        }
+        for part in own.joined.iter_mut().filter(|part| part.steel) {
+            part.initial[0] -= strain;
+        }
+        own
+    }
+
+    /// Part of the straight start of their curves that the bars use in a state, over one when
+    /// some bar yields. Infinite with profiles, whose curves it does not follow.
+    pub fn elastic_use(&self, state: &ServiceState) -> Real {
+        if self.joined.iter().any(|part| part.steel) {
+            return Real::INFINITY;
+        }
+        let bars = self.bars.iter().zip(&state.bars);
+        let used = bars.filter(|(placed, _)| placed.fixed.is_none());
+        used.fold(0.0, |most: Real, (placed, [strain, _])| {
+            let limit = self.steels[placed.steel].straight();
+            most.max((strain + placed.initial).abs() / limit)
+        })
     }
 
     /// Strains of the section without cracks and the largest tension of its concrete, Pa.

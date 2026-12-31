@@ -80,6 +80,7 @@ pub(super) fn execute(
     }
     let (mut found, mut strips) = (vec![], vec![]);
     let mut built = Vec::with_capacity(options.members.len());
+    let mut choices = Vec::with_capacity(options.members.len());
     let mut unchecked = Vec::new();
     let staged = tendons::Tendons::new(e)?;
     for Object(check) in &options.members {
@@ -139,11 +140,19 @@ pub(super) fn execute(
             list.push(record);
         }
         built.push(chosen.parts);
+        choices.push(chosen.choice);
     }
     let walls = walls::execute(e, options, cancel, document, &mut unchecked)?;
     let carried = trusses::execute(e, options, cancel, document, &mut strips, &mut unchecked)?;
     let watched = slabs::punching::take_watched(document);
-    let flat = slabs::execute(e, options, cancel, document, watched, &mut unchecked)?;
+    let flat = slabs::execute(
+        (e, options),
+        (&built, &choices),
+        cancel,
+        document,
+        watched,
+        &mut unchecked,
+    )?;
     let based = footings::execute(e, options, cancel, document, &mut unchecked)?;
     let tied = straps::execute(e, options, cancel, document, &mut unchecked)?;
     let moved = deflections::execute(e, options, &built, cancel, document)?;
