@@ -199,7 +199,7 @@ impl Options {
         for Object(pullout) in &self.pullouts {
             let place = within(format!("pullout of footing {}", pullout.footing));
             let footing = self.footing(&pullout.footing).map_err(&place)?;
-            if self.strap_of(&footing.id).is_some() {
+            if self.straps_of(&footing.id).next().is_some() {
                 return Err(place(invalid("a footing with a strap has none.")));
             }
             pullout.check(footing, known).map_err(place)?;

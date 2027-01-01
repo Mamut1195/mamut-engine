@@ -1,0 +1,508 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [],
+    "members": [],
+    "sections": [],
+    "laws": [],
+    "supports": [],
+    "masses": []
+  },
+  "cases": [],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "footings",
+      "options": {
+        "columns": [
+          {
+            "node": 1,
+            "at": [
+              0.2,
+              0.2
+            ]
+          },
+          {
+            "node": 2,
+            "at": [
+              5.7,
+              0.7
+            ]
+          },
+          {
+            "node": 3,
+            "at": [
+              0.8,
+              4.9
+            ]
+          }
+        ],
+        "cases": [
+          {
+            "id": "dead",
+            "forces": [
+              {
+                "node": 1,
+                "force": [
+                  4000,
+                  3000,
+                  -520000
+                ],
+                "moment": [
+                  6000,
+                  -5000
+                ]
+              },
+              {
+                "node": 2,
+                "force": [
+                  -3000,
+                  0,
+                  -880000
+                ]
+              },
+              {
+                "node": 3,
+                "force": [
+                  0,
+                  -2000,
+                  -690000
+                ]
+              }
+            ]
+          },
+          {
+            "id": "push",
+            "forces": [
+              {
+                "node": 1,
+                "force": [
+                  -35000,
+                  20000,
+                  -430000
+                ],
+                "moment": [
+                  -25000,
+                  -60000
+                ]
+              },
+              {
+                "node": 2,
+                "force": [
+                  -42000,
+                  18000,
+                  -960000
+                ],
+                "moment": [
+                  -21000,
+                  -70000
+                ]
+              },
+              {
+                "node": 3,
+                "force": [
+                  -30000,
+                  24000,
+                  -610000
+                ],
+                "moment": [
+                  -28000,
+                  -52000
+                ]
+              }
+            ]
+          },
+          {
+            "id": "quake",
+            "forces": [
+              {
+                "node": 1,
+                "force": [
+                  4000,
+                  3000,
+                  -480000
+                ],
+                "moment": [
+                  6000,
+                  -5000
+                ],
+                "force_swing": [
+                  30000,
+                  24000,
+                  70000
+                ],
+                "moment_swing": [
+                  32000,
+                  45000
+                ]
+              },
+              {
+                "node": 2,
+                "force": [
+                  -3000,
+                  0,
+                  -820000
+                ],
+                "force_swing": [
+                  36000,
+                  27000,
+                  60000
+                ],
+                "moment_swing": [
+                  35000,
+                  52000
+                ]
+              },
+              {
+                "node": 3,
+                "force": [
+                  0,
+                  -2000,
+                  -640000
+                ],
+                "force_swing": [
+                  28000,
+                  22000,
+                  50000
+                ],
+                "moment_swing": [
+                  30000,
+                  41000
+                ]
+              }
+            ]
+          }
+        ],
+        "footings": [
+          {
+            "id": "corner",
+            "node": 1,
+            "size": [
+              1.6,
+              1.8
+            ],
+            "thickness": 0.5,
+            "weight": 36000,
+            "soil": "clay",
+            "strength": [
+              "dead",
+              "push",
+              "quake"
+            ],
+            "results_by_case": true,
+            "offset": [
+              0.6,
+              0.7
+            ]
+          },
+          {
+            "id": "x",
+            "node": 2,
+            "size": [
+              2.2,
+              2
+            ],
+            "thickness": 0.5,
+            "weight": 55000,
+            "soil": "clay",
+            "strength": [
+              "dead",
+              "push",
+              "quake"
+            ],
+            "results_by_case": true,
+            "offset": [
+              0.1,
+              0
+            ]
+          },
+          {
+            "id": "y",
+            "node": 3,
+            "size": [
+              2,
+              2.2
+            ],
+            "thickness": 0.5,
+            "weight": 55000,
+            "soil": "clay",
+            "strength": [
+              "dead",
+              "push",
+              "quake"
+            ],
+            "results_by_case": true
+          }
+        ],
+        "straps": [
+          {
+            "id": "along-x",
+            "footings": [
+              "corner",
+              "x"
+            ],
+            "weight": 11250
+          },
+          {
+            "id": "along-y",
+            "footings": [
+              "corner",
+              "y"
+            ],
+            "weight": 9000
+          }
+        ],
+        "soils": [
+          {
+            "id": "clay",
+            "pressure": 300000
+          }
+        ],
+        "weight_factors": [
+          {
+            "from": "push",
+            "factor": 0.9
+          }
+        ],
+        "concrete_design": {
+          "concretes": [
+            {
+              "id": "c",
+              "service_modulus": 25000000000,
+              "curve": {
+                "kind": "block",
+                "stress": 20400000,
+                "depth_ratio": 0.85
+              }
+            }
+          ],
+          "steels": [
+            {
+              "id": "s",
+              "service_modulus": 200000000000,
+              "curve": {
+                "kind": "elastic_plastic",
+                "modulus": 200000000000,
+                "yield_stress": 420000000
+              }
+            }
+          ],
+          "sections": [
+            {
+              "id": "strap",
+              "concrete": "c",
+              "shape": {
+                "kind": "rectangle",
+                "width": 0.9,
+                "height": 0.5
+              },
+              "bars": [
+                {
+                  "steel": "s",
+                  "options": [
+                    {
+                      "area": 0.0003,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.18,
+                            -0.38
+                          ],
+                          [
+                            -0.06,
+                            -0.38
+                          ],
+                          [
+                            0.06,
+                            -0.38
+                          ],
+                          [
+                            0.18,
+                            -0.38
+                          ],
+                          [
+                            -0.18,
+                            0.38
+                          ],
+                          [
+                            -0.06,
+                            0.38
+                          ],
+                          [
+                            0.06,
+                            0.38
+                          ],
+                          [
+                            0.18,
+                            0.38
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.0005,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.18,
+                            -0.38
+                          ],
+                          [
+                            -0.06,
+                            -0.38
+                          ],
+                          [
+                            0.06,
+                            -0.38
+                          ],
+                          [
+                            0.18,
+                            -0.38
+                          ],
+                          [
+                            -0.18,
+                            0.38
+                          ],
+                          [
+                            -0.06,
+                            0.38
+                          ],
+                          [
+                            0.06,
+                            0.38
+                          ],
+                          [
+                            0.18,
+                            0.38
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "area": 0.0007,
+                      "layout": {
+                        "kind": "points",
+                        "points": [
+                          [
+                            -0.18,
+                            -0.38
+                          ],
+                          [
+                            -0.06,
+                            -0.38
+                          ],
+                          [
+                            0.06,
+                            -0.38
+                          ],
+                          [
+                            0.18,
+                            -0.38
+                          ],
+                          [
+                            -0.18,
+                            0.38
+                          ],
+                          [
+                            -0.06,
+                            0.38
+                          ],
+                          [
+                            0.06,
+                            0.38
+                          ],
+                          [
+                            0.18,
+                            0.38
+                          ]
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ],
+              "strength": {
+                "crushing": 0.003,
+                "uniform": 0.002,
+                "factors": [
+                  [
+                    0.002,
+                    0.65
+                  ],
+                  [
+                    0.005,
+                    0.9
+                  ]
+                ]
+              },
+              "shear": {
+                "plain": {
+                  "z": 700000
+                }
+              },
+              "service": {}
+            }
+          ],
+          "straps": [
+            {
+              "strap": "along-x",
+              "columns": [
+                {
+                  "size": [
+                    0.4,
+                    0.4
+                  ]
+                },
+                {
+                  "size": [
+                    0.4,
+                    0.5
+                  ]
+                }
+              ],
+              "section": "strap",
+              "strength": [
+                "dead",
+                "push",
+                "quake"
+              ],
+              "service": [
+                "dead"
+              ],
+              "shear_distance": 0.8,
+              "results_by_case": true,
+              "stations": 11
+            },
+            {
+              "strap": "along-y",
+              "columns": [
+                {
+                  "size": [
+                    0.4,
+                    0.4
+                  ]
+                },
+                {
+                  "diameter": 0.5
+                }
+              ],
+              "strength": [
+                "dead",
+                "push",
+                "quake"
+              ],
+              "stations": 11
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

@@ -277,6 +277,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/nonlinear-history-states.json"),
     ),
     (
+        "strap-corner",
+        include_str!("../../fixtures/input/valid/strap-corner.json"),
+    ),
+    (
         "earth-dam",
         include_str!("../../fixtures/input/valid/earth-dam.json"),
     ),

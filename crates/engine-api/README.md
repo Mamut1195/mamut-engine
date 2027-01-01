@@ -90,8 +90,9 @@ que piden las barras de una losa de láminas, con la torsión, y lo compara con 
 `foundations` lleva las reacciones a zapatas rígidas, las compara con su suelo y da asientos en
 `footings`; con `footings` en `concrete_design`, calcula sus barras, cortante y punzonamiento en
 `concrete_footings`. Admite varias columnas en una zapata (`more_nodes`) y vigas de enlace (`straps`,
-con `concrete_straps`). Es experimental; véanse [ENG-GEO-010](../../provenance/ENG-GEO-010.md) y
-[ENG-GEO-019](../../provenance/ENG-GEO-019.md). Con `piles` pone grupos de pilotes bajo los apoyos y
+con `concrete_straps`), también dos en una zapata de esquina. Es experimental; véanse
+[ENG-GEO-010](../../provenance/ENG-GEO-010.md), [ENG-GEO-019](../../provenance/ENG-GEO-019.md) y
+[ENG-GEO-031](../../provenance/ENG-GEO-031.md). Con `piles` pone grupos de pilotes bajo los apoyos y
 escribe `piles` y `pile_groups`; véase [ENG-GEO-017](../../provenance/ENG-GEO-017.md). Aquí y en el
 método `piles`, `concrete` compara un grupo con las secciones de su `concrete_design`. `pullouts`,
 `base_springs`, `settlement.flexibility` y `lower` en `bearing` dan el arranque, los resortes, la

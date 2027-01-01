@@ -899,7 +899,8 @@ pub struct ConcreteStrip {
 pub struct ConcreteStrap {
     /// Strap ID.
     pub strap: String,
-    /// Section ID.
+    /// Section ID; empty if the strap only asks for diagrams.
+    #[serde(default)]
     pub section: String,
     /// Axial force and moments.
     #[serde(default)]
@@ -931,9 +932,79 @@ pub struct ConcreteStrap {
     /// Bars and stirrups taken, when the section has options.
     #[serde(default)]
     pub chosen: Option<ChosenOptions>,
+    /// Each case apart, if the strap asks for `results_by_case`.
+    #[serde(default)]
+    pub cases: Vec<ConcreteStrapCase>,
+    /// Moment and shear of each case, if it asks for `stations`.
+    #[serde(default)]
+    pub force_diagrams: Vec<StrapDiagram>,
     /// Cases where a footing lifts or tips, which are not compared.
     #[serde(default)]
     pub unstable: Vec<String>,
+}
+
+/// A [`ConcreteStrap`] in one case, with the bars that all of them take.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ConcreteStrapCase {
+    /// Case or combination.
+    pub from: String,
+    /// Whether the ground balances all the footings joined to it. If it does not, the rest is
+    /// not complete.
+    pub stable: bool,
+    /// Axial force and moments.
+    #[serde(default)]
+    pub strength: Option<ConcreteBending>,
+    /// Stirrups, with shear and torsion together.
+    #[serde(default)]
+    pub stirrups: Option<ConcreteShear>,
+    /// Concrete struts, with shear and torsion together.
+    #[serde(default)]
+    pub struts: Option<ConcreteShear>,
+    /// Shear and torsion that the section resists without stirrups.
+    #[serde(default)]
+    pub plain: Option<ConcreteShear>,
+    /// Shear and torsion that nothing in the section resists, so they are not checked.
+    #[serde(default)]
+    pub unresisted: Option<Unresisted>,
+    /// Compression of the concrete under service loads.
+    #[serde(default)]
+    pub concrete_stress: Option<ServiceStress>,
+    /// Tension of the bars under service loads.
+    #[serde(default)]
+    pub steel_stress: Option<ServiceStress>,
+    /// Wall of its profiles nearest to its local buckling under service loads.
+    #[serde(default)]
+    pub wall_stress: Option<ServiceWall>,
+    /// Widest crack.
+    #[serde(default)]
+    pub crack_width: Option<ServiceCrack>,
+}
+
+/// Moment and shear along a [`ConcreteStrap`] in one case.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StrapDiagram {
+    /// Case or combination.
+    pub from: String,
+    /// From end to end.
+    pub stations: Vec<StrapStation>,
+}
+
+/// Section of a [`StrapDiagram`], with the footing under it if there is one. Each value is the
+/// least and the largest one, equal unless the forces of the case do not act together.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StrapStation {
+    /// 0 at the outer end of the first footing and 1 at that of the second.
+    pub position: f64,
+    /// From the center of the first footing toward the second.
+    pub at: f64,
+    /// `before` or `after`, where the forces jump: at the center of a column, or of a footing
+    /// with another strap.
+    #[serde(default)]
+    pub beside: Option<String>,
+    /// Positive when it stretches the bottom.
+    pub moment: [f64; 2],
+    /// Positive when what is before the section is pushed up.
+    pub shear: [f64; 2],
 }
 
 /// A reinforced concrete section compared with the forces of a wall in one story. In every
@@ -6682,6 +6753,22 @@ impl Scale {
         self.walled(&mut s.wall_stress);
         self.cracked(&mut s.crack_width);
         self.chosen(&mut s.chosen);
+        for s in &mut s.cases {
+            self.bending(&mut s.strength);
+            self.sheared(
+                [&mut s.stirrups, &mut s.struts, &mut s.plain],
+                &mut s.unresisted,
+            );
+            self.stressed(&mut s.concrete_stress);
+            self.stressed(&mut s.steel_stress);
+            self.walled(&mut s.wall_stress);
+            self.cracked(&mut s.crack_width);
+        }
+        for s in s.force_diagrams.iter_mut().flat_map(|d| &mut d.stations) {
+            s.at = self.length.from_si(s.at);
+            s.moment = s.moment.map(|v| self.moment.from_si(v));
+            s.shear = s.shear.map(|v| self.force.from_si(v));
+        }
     }
 
     fn concrete_wall(&self, w: &mut ConcreteWall) {

@@ -1,6 +1,7 @@
 //! Footings under several columns and strap footings, against statics by hand, integrals and
 //! sections taken here without the module, and equilibrium.
 use engine_core::math;
+use engine_core::EResult;
 use engine_geo::footing::*;
 
 fn close(actual: f64, expected: f64, tolerance: f64) {
@@ -437,61 +438,86 @@ fn pair(n: [f64; 2], press: [f64; 2], weight: f64, angle: f64) -> [StrapFooting;
     ]
 }
 
+/// Footings joined by one strap without weight.
+fn tied(footings: &[StrapFooting; 2]) -> EResult<Result<Straps, StrapFailure>> {
+    Straps::new(footings, &[line(0, 1, 0.0)])
+}
+
+fn line(first: usize, second: usize, weight: f64) -> StrapLine {
+    StrapLine {
+        footings: [first, second],
+        weight,
+    }
+}
+
 #[test]
 fn strap_by_hand_in_any_direction() {
     for angle in [0.0, 0.7, 2.9, -1.6] {
-        let strap = Strap::new(&pair([800e3, 1200e3], [0.0; 2], 25e3, angle));
+        let strap = tied(&pair([800e3, 1200e3], [0.0; 2], 25e3, angle));
         let strap = strap.unwrap().unwrap();
         // Moments about the center of the interior footing: R₁·5.2 = 800·5.8.
         let first = 800e3 * 5.8 / 5.2;
-        let [r1, r2] = strap.reactions();
+        let &[r1, r2] = strap.reactions() else {
+            panic!()
+        };
         close(r1, first, 1e-5);
         close(r2, 2000e3 - first, 1e-5);
         // Uniform pressure, with the weight.
-        let [p1, p2] = strap.pressures();
+        let [p1, p2] = strap.pressures() else {
+            panic!()
+        };
         close(p1.max, first / (1.6 * 2.4) + 25e3, 1e-4);
         close(p2.max, r2 / 6.25 + 25e3, 1e-4);
         close(p2.plane.pressure([0.0, 0.0]), p2.max, 1e-3);
-        close(strap.clear()[0], 0.8, 1e-12);
-        close(strap.clear()[1], 5.2 - 1.25, 1e-12);
+        close(strap.straps()[0].clear()[0], 0.8, 1e-12);
+        close(strap.straps()[0].clear()[1], 5.2 - 1.25, 1e-12);
         // Over the clear strap, constant shear and M = R₁·s − 800·(s + 0.6).
         for s in [0.8, 2.0, 3.95] {
-            let found = strap.section(s).unwrap().after;
+            let found = strap.straps()[0].section(s).unwrap().after;
             close(found.shear, first - 800e3, 1e-5);
             close(found.moment, first * s - 800e3 * (s + 0.6), 1e-4);
         }
         // Zero shear at x = 800·1.6/R₁ from the boundary, where M = 400·x − 800·(x − 0.2).
-        let bending = strap.bending().unwrap();
+        let bending = strap.straps()[0].bending().unwrap();
         let x = 800e3 * 1.6 / first;
         peak(bending.top, x - 0.8, 160e3 - 400e3 * x);
         // 1.05 m of ground stick out of the interior column. At its first face there is less, by
         // the −800·5.6 + R₁·5 = −18.5 kN·m that the strap brings.
         peak(bending.bottom, 5.4, r2 / 2.5 * 1.05 * 1.05 / 2.0);
-        let first_face = strap.section(5.0).unwrap().after.moment;
+        let first_face = strap.straps()[0].section(5.0).unwrap().after.moment;
         let brought = first * 5.0 - 800e3 * 5.6;
         close(first_face, r2 / 2.5 * 1.05 * 1.05 / 2.0 + brought, 1e-4);
         // At 0.5 m before the interior column: that of the strap plus 0.55 m of ground. By the
         // boundary column it is less, R₁·0.9/1.6 − 800 = −298 kN.
         let before = first - 800e3 + r2 / 2.5 * 0.55;
-        peak(strap.shear(0.5).unwrap(), 4.5, before);
-        close(strap.ends()[0], -0.8, 1e-12);
-        free_ends(|s| strap.section(s).unwrap(), strap.ends(), 2000e3);
+        peak(strap.straps()[0].shear(0.5).unwrap(), 4.5, before);
+        close(strap.straps()[0].ends()[0], -0.8, 1e-12);
+        free_ends(
+            |s| strap.straps()[0].section(s).unwrap(),
+            strap.straps()[0].ends(),
+            2000e3,
+        );
     }
 }
 
 #[test]
 fn moments_of_the_columns_go_through_the_strap() {
-    let strap = Strap::new(&pair([800e3, 1200e3], [-70e3, 180e3], 0.0, 0.7));
+    let strap = tied(&pair([800e3, 1200e3], [-70e3, 180e3], 0.0, 0.7));
     let strap = strap.unwrap().unwrap();
     // R₂ = (−800·0.6 − 70 + 1200·5.2 + 180)/5.2.
     close(strap.reactions()[1], 5870e3 / 5.2, 1e-5);
-    let jump = strap.section(-0.6).unwrap();
+    let jump = strap.straps()[0].section(-0.6).unwrap();
     close(jump.after.moment - jump.before.moment, -70e3, 1e-5);
-    let jump = strap.section(strap.position([6.0 * math::cos(0.7), 6.0 * math::sin(0.7)]));
+    let jump = strap.straps()[0]
+        .section(strap.straps()[0].position([6.0 * math::cos(0.7), 6.0 * math::sin(0.7)]));
     let jump = jump.unwrap();
     close(jump.after.shear - jump.before.shear, -1200e3, 1e-5);
     close(jump.after.moment - jump.before.moment, 180e3, 1e-5);
-    free_ends(|s| strap.section(s).unwrap(), strap.ends(), 2000e3);
+    free_ends(
+        |s| strap.straps()[0].section(s).unwrap(),
+        strap.straps()[0].ends(),
+        2000e3,
+    );
 }
 
 #[test]
@@ -516,17 +542,19 @@ fn oblique_strap() {
         column: column(1000e3, [4.1, 2.9], 0.25),
         weight: 20e3,
     };
-    let strap = Strap::new(&[first.clone(), second.clone()]);
+    let strap = tied(&[first.clone(), second.clone()]);
     let strap = strap.unwrap().unwrap();
     // The first column acts at −0.48 − 0.12 = −0.6 m and presses −30·0.8 − 20·0.6 = −36 kN·m;
     // the second, at 5 + 0.08 − 0.06 = 5.02 m.
     let r2 = (-700e3 * 0.6 - 36e3 + 1000e3 * 5.02) / 5.0;
     close(strap.reactions()[1], r2, 1e-5);
     let r1 = 1700e3 - r2;
-    let found = strap.section(2.5).unwrap().after;
+    let found = strap.straps()[0].section(2.5).unwrap().after;
     close(found.shear, r1 - 700e3, 1e-5);
     close(found.moment, r1 * 2.5 - 700e3 * 3.1 - 36e3, 1e-4);
-    let [p1, p2] = strap.pressures();
+    let [p1, p2] = strap.pressures() else {
+        panic!()
+    };
     let (n1, n2) = (r1 + 15e3 * 4.68, r2 + 20e3 * 4.4);
     // Across the strap, along (−0.6, 0.8): 700·(0.36 − 0.16) + 30·0.6 − 20·0.8 = 142, and
     // 1000·(−0.06 − 0.08) = −140 kN·m. Along it the resultants stay at the centers.
@@ -534,19 +562,23 @@ fn oblique_strap() {
         close(p.resultant[0], center[0] - 0.6 * turn / n, 1e-9);
         close(p.resultant[1], center[1] + 0.8 * turn / n, 1e-9);
     }
-    free_ends(|s| strap.section(s).unwrap(), strap.ends(), 1700e3);
+    free_ends(
+        |s| strap.straps()[0].section(s).unwrap(),
+        strap.straps()[0].ends(),
+        1700e3,
+    );
     // The extremes against a search outside the columns. The strap leaves the first one at
     // min(0.2/0.8, 0.3/0.6) = 0.25 m from its center.
-    let bending = strap.bending().unwrap();
+    let bending = strap.straps()[0].bending().unwrap();
     let (mut high, mut low) = (0.0_f64, 0.0_f64);
-    let [start, end] = strap.ends();
+    let [start, end] = strap.straps()[0].ends();
     for k in 0..=6000 {
         let s = start + (end - start) * f64::from(k) / 6000.0;
         // Half of the second column along the strap: 0.25 over the larger cosine, that of 0.3
         // rad with the strap, atan(3/4).
         let half = 0.25 / math::cos(math::atan(0.75) - 0.3);
         if (s + 0.6).abs() >= 0.25 && (s - 5.02).abs() >= half {
-            let moment = strap.section(s).unwrap().after.moment;
+            let moment = strap.straps()[0].section(s).unwrap().after.moment;
             (high, low) = (high.max(moment), low.min(moment));
         }
     }
@@ -562,24 +594,24 @@ fn oblique_strap() {
 fn the_interior_footing_lifts() {
     // The strap pulls it up with 800·0.6/5.2 = 92.3 kN.
     let pull = 800e3 * 0.6 / 5.2;
-    let failure = Strap::new(&pair([800e3, 90e3], [0.0; 2], 0.0, 0.7));
+    let failure = tied(&pair([800e3, 90e3], [0.0; 2], 0.0, 0.7));
     let failure = failure.unwrap().unwrap_err();
     assert_eq!(failure.footing, 1);
     assert_eq!(failure.reason, NoEquilibrium::NotCompressed);
     close(failure.force, 90e3 - pull, 1e-5);
-    let held = Strap::new(&pair([800e3, 95e3], [0.0; 2], 0.0, 0.7));
+    let held = tied(&pair([800e3, 95e3], [0.0; 2], 0.0, 0.7));
     close(held.unwrap().unwrap().reactions()[1], 95e3 - pull, 1e-5);
     // The weight of the footing, 6.25 m² × 1 kPa, holds it down too.
-    let held = Strap::new(&pair([800e3, 90e3], [0.0; 2], 1e3, 0.7));
+    let held = tied(&pair([800e3, 90e3], [0.0; 2], 1e3, 0.7));
     let held = held.unwrap().unwrap();
     close(held.reactions()[1], 90e3 - pull, 1e-5);
     close(held.pressures()[1].max, (96.25e3 - pull) / 6.25, 1e-4);
     // The boundary footing can lift too, and either can overturn across the strap.
-    let failure = Strap::new(&pair([-100e3, 900e3], [0.0; 2], 0.0, 0.0));
+    let failure = tied(&pair([-100e3, 900e3], [0.0; 2], 0.0, 0.0));
     assert_eq!(failure.unwrap().unwrap_err().footing, 0);
     let mut tipped = pair([800e3, 1200e3], [0.0; 2], 0.0, 0.0);
     tipped[1].column.load.mx = 1500e3;
-    let failure = Strap::new(&tipped).unwrap().unwrap_err();
+    let failure = tied(&tipped).unwrap().unwrap_err();
     assert_eq!(failure.footing, 1);
     assert!(matches!(
         failure.reason,
@@ -590,7 +622,7 @@ fn the_interior_footing_lifts() {
 #[test]
 fn strap_rejects() {
     let good = || pair([800e3, 1200e3], [0.0; 2], 0.0, 0.0);
-    let code = |footings: &[StrapFooting; 2]| Strap::new(footings).unwrap_err().code;
+    let code = |footings: &[StrapFooting; 2]| tied(footings).unwrap_err().code;
     let square = |x: f64| Plan::rectangle(2.0, 2.0, [x, 0.0], 0.0).unwrap();
     let with = |x: f64| {
         let mut footings = good();
@@ -599,7 +631,7 @@ fn strap_rejects() {
         footings[1].column = column(1200e3, [x, 0.0], 0.2);
         footings
     };
-    assert!(Strap::new(&with(3.01)).is_ok());
+    assert!(tied(&with(3.01)).is_ok());
     assert_eq!(code(&with(3.0)), "ENG-E-0010"); // They touch.
     assert_eq!(code(&with(1.0)), "ENG-E-0010"); // Same center.
     let mut bad = good();
@@ -617,7 +649,262 @@ fn strap_rejects() {
     let mut bad = good();
     bad[0].column.load.my = f64::INFINITY;
     assert_eq!(code(&bad), "ENG-E-0008");
-    let strap = Strap::new(&good()).unwrap().unwrap();
-    assert_eq!(strap.section(-0.81).unwrap_err().code, "ENG-E-0010");
-    assert_eq!(strap.shear(-0.1).unwrap_err().code, "ENG-E-0010");
+    let strap = tied(&good()).unwrap().unwrap();
+    assert_eq!(
+        strap.straps()[0].section(-0.81).unwrap_err().code,
+        "ENG-E-0010"
+    );
+    assert_eq!(
+        strap.straps()[0].shear(-0.1).unwrap_err().code,
+        "ENG-E-0010"
+    );
+}
+
+#[test]
+fn the_strap_weighs_on_its_clear_part() {
+    for angle in [0.0, 0.7, 2.9] {
+        let pair = pair([800e3, 1200e3], [0.0; 2], 25e3, angle);
+        let found = Straps::new(&pair, &[line(0, 1, 7e3)]).unwrap().unwrap();
+        // 7 kN/m from 0.8 to 3.95 m, whose middle is at 2.375 of 5.2 m.
+        let load = 7e3 * 3.15;
+        let first = 800e3 * 5.8 / 5.2 + load * 2.825 / 5.2;
+        close(found.reactions()[0], first, 1e-5);
+        close(found.reactions()[1], 2000e3 + load - first, 1e-5);
+        let strap = &found.straps()[0];
+        for s in [0.8, 2.0, 3.95] {
+            let forces = strap.section(s).unwrap().after;
+            let hung = 7e3 * (s - 0.8);
+            close(forces.shear, first - 800e3 - hung, 1e-5);
+            let moment = first * s - 800e3 * (s + 0.6) - hung * (s - 0.8) / 2.0;
+            close(forces.moment, moment, 1e-4);
+        }
+        free_ends(|s| strap.section(s).unwrap(), strap.ends(), 2000e3);
+    }
+}
+
+/// Three columns at their centers but the first, at the corner of a site.
+fn corner(angle: f64) -> Vec<StrapFooting> {
+    let turn = |[x, y]: Point| {
+        let (sin, cos) = math::sin_cos(angle);
+        [x * cos - y * sin, x * sin + y * cos]
+    };
+    let footing = |size: Point, center: Point, n: f64, at: Point, m: Point| {
+        let m = turn(m);
+        StrapFooting {
+            plan: Plan::rectangle(size[0], size[1], turn(center), angle).unwrap(),
+            column: Column {
+                load: Load {
+                    n,
+                    mx: m[0],
+                    my: m[1],
+                    about: turn(at),
+                },
+                half: [0.15, 0.2],
+            },
+            weight: 0.0,
+        }
+    };
+    vec![
+        footing([1.6, 1.8], [0.0, 0.0], 600e3, [-0.5, -0.6], [30e3, -20e3]),
+        footing([2.2, 2.0], [5.0, 0.0], 900e3, [5.1, 0.2], [0.0, 40e3]),
+        footing([2.0, 2.4], [0.0, 4.0], 700e3, [0.0, 4.0], [25e3, 0.0]),
+    ]
+}
+
+#[test]
+fn two_straps_center_a_corner_footing() {
+    for angle in [0.0, 0.4, -2.0] {
+        let footings = corner(angle);
+        // The second strap goes toward the corner, and the first away from it.
+        let lines = [line(0, 1, 6e3), line(2, 0, 5e3)];
+        let found = Straps::new(&footings, &lines).unwrap().unwrap();
+        // Toward x: −600·0.5 − 20 = −320 at the corner, and 900·0.1 + 40 = 130 at the other
+        // end. The strap hangs from 0.8 to 3.9 m.
+        let hung_x = 6e3 * 3.1;
+        let push_x = (-320e3 + 130e3 + hung_x * 2.35) / 5.0;
+        // Toward y: −600·0.6 − 30 = −390, and −25 at the third. From 0.9 to 2.8 m.
+        let hung_y = 5e3 * 1.9;
+        let push_y = (-390e3 - 25e3 + hung_y * 1.85) / 4.0;
+        let hand = [
+            600e3 + hung_x - push_x + hung_y - push_y,
+            900e3 + push_x,
+            700e3 + push_y,
+        ];
+        for (found, hand) in found.reactions().iter().zip(hand) {
+            close(*found, hand, 1e-5);
+        }
+        // Even pressure at the corner. The second keeps 900·0.2 across its strap.
+        let [p0, p1, _] = found.pressures() else {
+            panic!()
+        };
+        for corner in footings[0].plan.vertices() {
+            close(p0.at(*corner), hand[0] / 2.88, 1e-4);
+        }
+        close(p1.max, hand[1] / 4.4 + 180e3 * 6.0 / (2.2 * 4.0), 1e-3);
+        // Each strap between its footings: what its end gives, and no more.
+        let [along_x, along_y] = found.straps() else {
+            panic!()
+        };
+        for s in [0.8, 2.0, 3.9] {
+            let forces = along_x.section(s).unwrap().after;
+            let before = s - 0.8;
+            close(forces.shear, hung_x - push_x - 6e3 * before, 1e-5);
+            let moment = -320e3 + (hung_x - push_x) * s - 6e3 * before * before / 2.0;
+            close(forces.moment, moment, 1e-4);
+        }
+        // From the third footing, at 4 m, down to the corner. Its own 25 press back.
+        let (start, end) = (along_y.section(1.2).unwrap(), along_y.section(3.1).unwrap());
+        close(start.after.shear, push_y, 1e-5);
+        close(start.after.moment, 25e3 + push_y * 1.2, 1e-4);
+        close(end.after.moment, (hung_y - push_y) * 0.9 - 390e3, 1e-4);
+        // At the center of the corner the other strap joins: its push, and no moment.
+        let jump = along_x.section(0.0).unwrap();
+        close(
+            jump.after.shear - jump.before.shear,
+            -(hung_y - push_y),
+            1e-5,
+        );
+        close(jump.after.moment, jump.before.moment, 1e-4);
+        for strap in found.straps() {
+            free_ends(|s| strap.section(s).unwrap(), strap.ends(), 2200e3);
+            extremes(strap);
+        }
+        // All of it: forces, and moments about the center of the corner.
+        let total: f64 = found.reactions().iter().sum();
+        close(total, 2200e3 + hung_x + hung_y, 1e-4);
+    }
+}
+
+/// The governing values of a strap against a search outside its columns.
+fn extremes(strap: &Strap) {
+    let [start, end] = strap.ends();
+    let (mut high, mut low, mut most) = (0.0_f64, 0.0_f64, 0.0_f64);
+    let clear = |s: f64, room: f64| {
+        let mut all = strap.columns().into_iter();
+        all.all(|[from, to]| s <= from - room || s >= to + room)
+    };
+    for k in 0..=4000 {
+        let s = start + (end - start) * f64::from(k) / 4000.0;
+        let section = strap.section(s).unwrap();
+        for side in [section.before, section.after] {
+            if clear(s, 0.0) {
+                (high, low) = (high.max(side.moment), low.min(side.moment));
+            }
+            if clear(s, 0.3) {
+                most = most.max(side.shear.abs());
+            }
+        }
+    }
+    let bending = strap.bending().unwrap();
+    let value = |p: Option<Peak>| p.map_or(0.0, |p| p.value);
+    let shear = strap.shear(0.3).unwrap().unwrap().value.abs();
+    for (found, seen) in [
+        (value(bending.bottom), high),
+        (-value(bending.top), -low),
+        (shear, most),
+    ] {
+        assert!(
+            found >= seen - 1e-3 && found <= seen + 2e3,
+            "{found} {seen}"
+        );
+    }
+    // Between the jumps, the zeros leave the shear and the moment with one sign.
+    for at in strap.zeros().unwrap() {
+        let found = strap.section(at).unwrap().after;
+        assert!(found.shear.abs() < 1e-2 || found.moment.abs() < 1e-2);
+    }
+}
+
+#[test]
+fn oblique_straps_share_the_moment_of_their_footing() {
+    // Straps at 0° and at 120° from a footing with its moment vector at (−300, −250) kN·m.
+    let far = [-4.0 * 0.5, 4.0 * math::sqrt(0.75)];
+    let mut footings = corner(0.0);
+    footings[0].column = column(500e3, [-0.6, -0.5], 0.2);
+    footings[1].column = column(900e3, [5.0, 0.0], 0.2);
+    footings[2].plan = Plan::rectangle(2.0, 2.0, far, 0.3).unwrap();
+    footings[2].column = column(800e3, far, 0.2);
+    let found = Straps::new(&footings, &[line(0, 1, 0.0), line(0, 2, 0.0)]);
+    let found = found.unwrap().unwrap();
+    // m₂·sin 120° = −250, and m₁ − m₂/2 = −300.
+    let second = -250e3 / math::sqrt(0.75);
+    let first = -300e3 + second / 2.0;
+    close(found.reactions()[1], 900e3 + first / 5.0, 1e-5);
+    close(found.reactions()[2], 800e3 + second / 4.0, 1e-5);
+    close(
+        found.reactions()[0],
+        500e3 - first / 5.0 - second / 4.0,
+        1e-5,
+    );
+    let clear = found.straps()[0].section(2.0).unwrap().after;
+    close(clear.shear, -first / 5.0, 1e-5);
+    close(clear.moment, first * 3.0 / 5.0, 1e-4);
+    for strap in found.straps() {
+        free_ends(|s| strap.section(s).unwrap(), strap.ends(), 2200e3);
+        extremes(strap);
+    }
+}
+
+#[test]
+fn a_ring_of_straps_is_in_equilibrium() {
+    // Four corners of a site of 6 m by 5 m, each column 0.4 m out in both directions.
+    let centers = [[0.0, 0.0], [6.0, 0.0], [6.0, 5.0], [0.0, 5.0]];
+    let loads = [500e3, 650e3, 800e3, 400e3];
+    let out = |v: f64| if v > 0.0 { 0.4 } else { -0.4 };
+    let footings: Vec<StrapFooting> = centers
+        .iter()
+        .zip(loads)
+        .map(|(c, n)| StrapFooting {
+            plan: Plan::rectangle(1.4, 1.4, *c, 0.0).unwrap(),
+            column: column(n, [c[0] + out(c[0]), c[1] + out(c[1])], 0.2),
+            weight: 0.0,
+        })
+        .collect();
+    let ring = [0, 1, 2, 3].map(|i| line(i, (i + 1) % 4, 0.0));
+    let found = Straps::new(&footings, &ring).unwrap().unwrap();
+    // First: 500·0.4 to both sides less 650·0.4 over 6 m and 400·0.4 over 5 m.
+    let hand = 500e3 - 0.4 * (650e3 - 500e3) / 6.0 - 0.4 * (400e3 - 500e3) / 5.0;
+    close(found.reactions()[0], hand, 1e-5);
+    let (mut force, mut x, mut y) = (0.0, 0.0, 0.0);
+    for (r, [cx, cy]) in found.reactions().iter().zip(centers) {
+        (force, x, y) = (force + r, x + r * cx, y + r * cy);
+    }
+    let sum = |k: usize| -> f64 {
+        let all = footings.iter().map(|f| f.column.load);
+        all.map(|l| l.n * l.about[k]).sum()
+    };
+    close(force, 2350e3, 1e-4);
+    close(x, sum(0), 1e-3);
+    close(y, sum(1), 1e-3);
+}
+
+#[test]
+fn straps_that_equilibrium_does_not_solve() {
+    let code = |footings: &[StrapFooting], lines: &[StrapLine]| {
+        let error = Straps::new(footings, lines).unwrap_err();
+        assert_eq!(error.code, "ENG-E-0010");
+        error.message
+    };
+    let row: Vec<StrapFooting> = [0.0, 4.0, 9.0]
+        .map(|x| StrapFooting {
+            plan: Plan::rectangle(1.5, 1.5, [x, 0.0], 0.0).unwrap(),
+            column: column(500e3, [x, 0.0], 0.2),
+            weight: 0.0,
+        })
+        .into();
+    let lines = [line(0, 1, 0.0), line(1, 2, 0.0)];
+    assert!(code(&row, &lines).contains("30°"));
+    // The third at 29° and at 31° from that line.
+    for (degrees, solved) in [(29.0, false), (31.0, true)] {
+        let mut bent = row.clone();
+        let (sin, cos) = math::sin_cos(degrees * std::f64::consts::PI / 180.0);
+        let at = [4.0 + 5.0 * cos, 5.0 * sin];
+        bent[2].plan = Plan::rectangle(1.5, 1.5, at, 0.0).unwrap();
+        bent[2].column = column(500e3, at, 0.2);
+        assert_eq!(Straps::new(&bent, &lines).is_ok(), solved);
+    }
+    let footings = corner(0.0);
+    assert!(code(&footings, &[line(0, 1, 0.0)]).contains("one strap or two"));
+    assert!(code(&footings, &[line(0, 1, -1.0), line(0, 2, 0.0)]).contains("negative"));
+    assert!(code(&footings, &[line(0, 1, 0.0), line(0, 3, 0.0)]).contains("not there"));
 }

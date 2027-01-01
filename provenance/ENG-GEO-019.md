@@ -16,7 +16,7 @@
 
 Una zapata con `more_nodes` es un solo bloque rígido. Cada columna da su reacción en su nudo, con `±t H` en los momentos por el canto. La suma respecto al primer nudo, con el peso y el agua en el centro, entra en `Plan::contact`. En el vuelco, cada columna es una acción aparte.
 
-Con `straps`, la viga centra la fuerza del suelo bajo cada zapata a lo largo de la viga (ENG-GEO-011). En la otra dirección, cada zapata toma el momento de su columna. La viga es rígida, sin peso y sin suelo debajo. El deslizamiento usa la fuerza horizontal de la propia zapata: la viga no la reparte.
+Con `straps`, la viga centra la fuerza del suelo bajo cada zapata a lo largo de la viga (ENG-GEO-011). En la otra dirección, cada zapata toma el momento de su columna. La viga es rígida y sin suelo debajo; su peso y las zapatas con dos vigas están en [ENG-GEO-031](ENG-GEO-031.md). El deslizamiento usa la fuerza horizontal de la propia zapata: la viga no la reparte.
 
 ## 2. Hormigón a lo largo de la fila
 
@@ -56,6 +56,6 @@ Es una búsqueda local, no una cota.
 
 - Una fila de columnas y zapata rectangular rígida. Lo demás, con láminas sobre resortes.
 - Todas las columnas de una zapata están al mismo nivel.
-- Cada zapata admite una sola viga de enlace, con una sola columna en cada extremo.
-- La viga de enlace no lleva peso, suelo ni torsión.
+- Cada zapata admite hasta dos vigas de enlace que no estén en línea, con una sola columna en cada zapata.
+- La viga de enlace no lleva suelo ni torsión.
 - Con espectro y despegue, la búsqueda puede perder un pico estrecho.

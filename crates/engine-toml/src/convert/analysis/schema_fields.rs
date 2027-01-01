@@ -568,11 +568,13 @@ const STRAP_DESIGN_COLUMNS: &[Field] = &[
 const STRAP_DESIGN: &[Field] = &[
     need("strap", Text),
     need("columns", Tables(STRAP_DESIGN_COLUMNS)),
-    need("section", Text),
+    may("section", Text),
     may("strength", Texts),
     may("service", Texts),
     may("shear_distance", Number),
     may("shear_tension", Flag),
+    may("results_by_case", Flag),
+    may("stations", Integer),
 ];
 
 const BEAM_DEFLECTION: &[Field] = &[
@@ -641,6 +643,7 @@ const FOUNDATION_FOOTING: &[Field] = &[
 const FOUNDATIONS_STRAPS: &[Field] = &[
     need("id", Text),
     need("footings", Texts),
+    may("weight", Number),
 ];
 
 const FOUNDATION_SOIL_SLIDING: &[Field] = &[

@@ -13,7 +13,7 @@ from .types import (
     ResultCase_value, ResultDam_section, ResultDam_stress, ResultElevated_tank, ResultGravity_dam, ResultSilo, ResultSilo_peak, ResultTank_cells, ResultTank_flotation, ResultTank_liquid, ResultTank_peak, ResultTank_pressures, ResultTank_wall,
     ResultInfinite_slope, ResultLiquefaction_profile, ResultLiquefaction_result, ResultSheet_wall, ResultSheet_wall_equilibrium, ResultSheet_wall_stage, ResultRecord_spectrum, ResultSoil_test, ResultStone_columns, ResultImpedance, ResultSoil_structure, ResultRigid_inclusions, ResultSite_column, ResultSite_motion, ResultSlope, ResultSlope_displacement, ResultSlope_solution, ResultWall_section,
     ResultCap_cut, ResultCap_force, ResultCap_punching_force, ResultGroup_concrete, ResultPile_concrete, ResultPile, ResultPile_group, ResultPile_use,
-    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_footing_case, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_station, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
+    ResultBuckling_mode, ResultCase, ResultChosen_options, ResultConcrete_capacity_shear, ResultConcrete_deflection, ResultConcrete_footing, ResultConcrete_footing_case, ResultConcrete_joint, ResultConcrete_member, ResultConcrete_slab, ResultConcrete_strap, ResultConcrete_strap_case, ResultConcrete_strip, ResultConcrete_truss, ResultConcrete_wall, ResultDrift_range, ResultEnvelope, ResultFooting, ResultFooting_bending, ResultFooting_case, ResultFooting_check, ResultFooting_crack, ResultFooting_shear, ResultFooting_stress, ResultHistory_peak, ResultMember, ResultRetaining_breakdown, ResultRetaining_crack, ResultRetaining_face_pressure, ResultRetaining_slab_action, ResultRetaining_slab_station, ResultRetaining_slab_total, ResultRetaining_part, ResultRetaining_stress, ResultRetaining_wall, ResultSlab_crack, ResultSlab_options, ResultSlab_stress, ResultSteel_member, ResultSteel_profile,
     ResultPropped_case, ResultPropped_wall, ResultRetaining_counterforts, ResultRetaining_joint, ResultRetaining_joint_stress,
     ResultReinforcement, ResultReinforcement_layer,
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
@@ -34,8 +34,8 @@ _P = TypeVar("_P", ResultPile, ResultPile_group)
 _F = TypeVar("_F", ResultFooting, ResultFooting_case)
 _CF = TypeVar("_CF", ResultConcrete_footing, ResultConcrete_footing_case)
 _S = TypeVar("_S", ResultRetaining_part, ResultCap_cut)
-_C = TypeVar("_C", ResultPile_concrete, ResultConcrete_member, ResultConcrete_strap, ResultConcrete_strip,
-             ResultConcrete_wall)
+_C = TypeVar("_C", ResultPile_concrete, ResultConcrete_member, ResultConcrete_strap, ResultConcrete_strap_case,
+             ResultConcrete_strip, ResultConcrete_wall)
 Force = Literal["N", "Vy", "Vz", "T", "My", "Mz"]
 _MOTION: tuple[Quantity, ...] = ("length",) * 3 + ("angle",) * 3
 _ACCELERATION: tuple[Quantity, ...] = ("acceleration",) * 3 + ("angle",) * 3
@@ -2217,7 +2217,8 @@ class _Checks(_View[_C]):
 
     @property
     def section(self) -> str:
-        return self.data["section"]
+        """Vacío si no hay una propia: una viga de enlace solo con diagramas, o uno de sus casos."""
+        return cast("dict[str, Any]", self.data).get("section", "")
 
     def _place(self, key: str, value: str,
                quantity: Quantity | None = None) -> ConcretePlace | None:
@@ -2345,6 +2346,48 @@ class ConcreteMember(_Checks[ResultConcrete_member]):
         return None if found is None else (found[0], found[1])
 
 
+@dataclass(frozen=True)
+class StrapSection:
+    """Momento y cortante en una sección de una viga de enlace, con la zapata que tenga debajo.
+
+    position va de 0 a 1 como en ConcreteStrap, y at es la distancia desde el centro de la primera
+    zapata hacia la segunda. Cada valor es (menor, mayor): iguales salvo que las fuerzas del caso
+    no actúen a la vez. moment: positivo si estira la cara de abajo. shear: positivo si lo anterior
+    a la sección sube. beside: lado de un punto donde las fuerzas saltan, el centro de una columna
+    o el de una zapata con otra viga."""
+
+    position: float
+    at: float
+    moment: tuple[float, float]
+    shear: tuple[float, float]
+    beside: Literal["before", "after"] | None = None
+
+
+@dataclass(frozen=True)
+class StrapDiagram:
+    """Momento y cortante de extremo a extremo de una viga de enlace, en un caso."""
+
+    source: str
+    stations: tuple[StrapSection, ...]
+
+
+class ConcreteStrapCase(_Checks[ResultConcrete_strap_case]):
+    """Viga de enlace en un caso, con results_by_case y las barras de todos ellos."""
+
+    __slots__ = ()
+
+    @property
+    def source(self) -> str:
+        """Caso o combinación."""
+        return self.data["from"]
+
+    @property
+    def stable(self) -> bool:
+        """Si el suelo equilibra todas las zapatas unidas a ella; si no, lo demás no está
+        completo."""
+        return self.data["stable"]
+
+
 class ConcreteStrap(_Checks[ResultConcrete_strap]):
     """Sección de hormigón armado comparada a lo largo de una viga de enlace y sus dos zapatas.
 
@@ -2356,6 +2399,22 @@ class ConcreteStrap(_Checks[ResultConcrete_strap]):
     @property
     def strap(self) -> str:
         return self.data["strap"]
+
+    @property
+    def cases(self) -> list[ConcreteStrapCase]:
+        """Cada caso por separado, si la viga pide results_by_case."""
+        return [ConcreteStrapCase(c, self._scale) for c in self.data.get("cases", [])]
+
+    @property
+    def force_diagrams(self) -> list[StrapDiagram]:
+        """En cada caso que el suelo equilibra, si se pide stations."""
+        def pair(found: Sequence[float], quantity: Quantity) -> tuple[float, float]:
+            return self._value(found[0], quantity), self._value(found[1], quantity)
+
+        return [StrapDiagram(d["from"], tuple(
+            StrapSection(s["position"], self._value(s["at"], "length"),
+                         pair(s["moment"], "moment"), pair(s["shear"], "force"), s.get("beside"))
+            for s in d["stations"])) for d in self.data.get("force_diagrams", [])]
 
     @property
     def unstable(self) -> list[str]:

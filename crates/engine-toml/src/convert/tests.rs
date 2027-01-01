@@ -1314,6 +1314,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "concrete-slabs.json",
         "foundations.json",
         "combined-foundations.json",
+        "strap-corner.json",
         "pile-foundations.json",
         "member-beds.json",
         "footings.json",

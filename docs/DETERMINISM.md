@@ -494,6 +494,8 @@ and, within the tolerance of the iteration, the results of `nonlinear-history`, 
 `pushover-angle`, `pushover-building`, `pushover-hinges`, and `pushover-space`: up to 8.0e-10 of the greatest value.
 The other hashes remain identical.
 
+MAM-1055, 2027-01-01: new case `strap-corner`. The other hashes remain identical.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -616,6 +618,7 @@ native/wasm and debug/release:
 | masonry-confinement | `c25af7ad7e72bc472f1b98aa3a286156810ef8cdaa9a6977faff0264adafc540` |
 | masonry-shared-ties | `a7477d65896af23db0c0ece16ce0fb4b2d97ac3fdff85ff743d6a13aab4c49d4` |
 | nonlinear-history-states | `c03374510374191e935a21a39a73a3f001311374d51c0e7df3e8973cdcb10b09` |
+| strap-corner | `a16154d6e1adc2ad521b4ae1f8fd8928d420119846f6d9604de6d8485dd5f750` |
 
 The hashes record this version of the contract, engine and cases; legitimate changes
 may alter them. The table is the reproducible reference; tests compare

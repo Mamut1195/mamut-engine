@@ -1380,6 +1380,13 @@ impl Options {
         })
     }
 
+    /// Rows of the cases, cuts, and diagrams of its footings and straps.
+    pub fn foundation_rows(&self) -> usize {
+        let footings = self.footings.iter().map(|f| f.0.rows());
+        let straps = self.straps.iter().map(|s| s.0.rows());
+        footings.chain(straps).fold(0, usize::saturating_add)
+    }
+
     pub fn validate(&self) -> EResult<()> {
         unique("concrete", self.concretes.iter().map(|m| &m.0.id))?;
         if self.concretes.iter().any(|m| m.0.service_yield.is_some()) {
@@ -1387,10 +1394,10 @@ impl Options {
         }
         unique("steel", self.steels.iter().map(|m| &m.0.id))?;
         unique("section", self.sections.iter().map(|s| &s.0.id))?;
-        let bare = self.slabs.is_empty() && self.footings.is_empty();
+        let bare = self.slabs.is_empty() && self.footings.is_empty() && self.straps.is_empty();
         if self.sections.is_empty() && self.trusses.is_empty() && bare {
             return Err(invalid(
-                "It needs at least one section, truss, slab, or footing.",
+                "It needs at least one section, truss, slab, footing, or strap.",
             ));
         }
         for Object(section) in &self.sections {

@@ -1196,6 +1196,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-strap-corner-run",
+      "bytes": 40708,
+      "sha256": "aec1cc4051a6d32c5d959af4a7818ead77192766c404e8c1a70c8f2ab1762d25"
+    },
+    {
+      "name": "input-strap-corner-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-strips-run",
       "bytes": 410850,
       "sha256": "0eeb16710dabb3e36267b23e1be0b7496024beaec8ce6108c1c0efde7ee62de1"

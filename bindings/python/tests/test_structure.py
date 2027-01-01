@@ -1369,6 +1369,26 @@ class ConcreteDesign(unittest.TestCase):
         self.assertLess(strap.strength.value, 1.0)
         self.assertEqual(strap.strength.source, "dead+quake")
 
+    def test_strap_corner(self):
+        """Una esquina con dos vigas de enlace: cada caso, y el diagrama con y sin sección."""
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        found = engine.run(json.loads((path / "strap-corner.json").read_text()))
+        along, across = found.concrete_straps
+        self.assertEqual([c.source for c in along.cases], ["dead", "push", "quake"])
+        assert all(c.stable and c.strength and c.section == "" for c in along.cases)
+        assert along.strength and along.cases[2].strength
+        self.assertEqual(along.strength.value, along.cases[2].strength.value)
+        self.assertEqual((across.section, across.strength, across.cases), ("", None, []))
+        dead, _, quake = along.force_diagrams
+        self.assertEqual([dead.stations[0].position, dead.stations[-1].position], [0, 1])
+        self.assertEqual([s.beside for s in dead.stations if s.beside], ["before", "after"] * 3)
+        assert all(s.moment[0] == s.moment[1] for s in dead.stations)
+        assert any(s.shear[0] < s.shear[1] for s in quake.stations)
+        # Entre las zapatas solo cae el peso de la viga, 11,25 kN/m.
+        free = [s for s in dead.stations if s.beside is None and 0.9 < s.at < 3.8]
+        fall = free[0].shear[0] - free[-1].shear[0]
+        self.assertAlmostEqual(fall, 11250 * (free[-1].at - free[0].at), delta=1e-6)
+
     def test_vibration(self):
         """Un oscilador: masa en la punta de un voladizo, con k = 3EI/L³."""
         k, mass, force = 3 * 2e6 / 4**3, 500.0, 1500.0

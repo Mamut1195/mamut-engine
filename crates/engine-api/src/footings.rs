@@ -132,9 +132,8 @@ impl Options {
     /// Rows that the results will have, for the limit on their memory.
     pub fn rows(&self) -> usize {
         let ground = self.inner.foundations.as_ref().map_or(0, |f| f.rows());
-        let design = self.inner.concrete_design.iter();
-        let design = design.flat_map(|d| &d.footings);
-        design.fold(ground, |sum, f| sum.saturating_add(f.0.rows()))
+        let design = self.inner.concrete_design.as_ref();
+        ground.saturating_add(design.map_or(0, |d| d.foundation_rows()))
     }
 
     fn check(&self) -> EResult<()> {

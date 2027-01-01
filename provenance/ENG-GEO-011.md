@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, zapatas combinadas y zapatas con viga de enlace. Sin PR.
 - Autor: Amp, subagente · 2026-12-24 (America/Guayaquil).
 - Rol: implementador.
-- Contrato implementado: `Combined` y `Strap` en `engine_geo::footing` (`footing/combined.rs` y `footing/strap.rs`).
+- Contrato implementado: `Combined` y `Strap`, ahora `Straps`, en `engine_geo::footing` (`footing/combined.rs` y `footing/strap.rs`).
 - Fuentes permitidas usadas: ninguna externa. La estática de vigas y la hipótesis clásica de la viga de enlace, con la resultante de cada zapata en su centro, son conocimiento general, no verificado en una fuente. No se abrió ninguna norma.
 - Derivaciones propias: las de este documento. La presión de contacto es la de ENG-GEO-007.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -69,5 +69,5 @@ Aquí se evita sin tocar esa función: con contacto completo, la menor presión 
 - Las fuerzas son totales de todo el ancho. No dicen cómo se concentra el momento cerca de cada columna: en la dirección corta de una zapata larga, promediar en todo el largo es inseguro y hay que repartir en bandas. Tampoco se da la torsión de la sección.
 - Zapata rígida: con un suelo rígido y una zapata delgada, la presión se concentra bajo las columnas.
 - La viga de enlace es equilibrio puro. No comprueba su rigidez, ni que las presiones de las dos zapatas se parezcan, ni su asiento.
-- Una columna de esquina pide dos vigas de enlace; no está cubierto.
+- Una columna de esquina pide dos vigas de enlace: está en [ENG-GEO-031](ENG-GEO-031.md), con el peso de la viga.
 - Sobre las zapatas, el diagrama de la viga supone que la zapata la empuja donde el suelo empuja a la zapata.

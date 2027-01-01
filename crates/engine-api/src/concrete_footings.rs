@@ -324,21 +324,15 @@ impl Footing {
                 "a combined footing needs `bands`: near each column, the bars across the row take its load in their own width.",
             ));
         }
-        let tied = e.foundations.as_ref().and_then(|f| f.strap_of(&base.id));
+        let tied = e.foundations.as_ref();
+        let tied = tied.and_then(|f| f.straps_of(&base.id).next());
         if let (Some(strap), true) = (tied, self.punching.is_some()) {
             return Err(invalid(format!(
                 "`punching` has no meaning with strap {}, which crosses the perimeter and carries part of the load. Compare the shear of the strap in `straps`.",
                 strap.id
             )));
         }
-        if self
-            .stations
-            .is_some_and(|n| !(2..=MAX_STATIONS).contains(&n))
-        {
-            return Err(invalid(format!(
-                "`stations` must be between 2 and {MAX_STATIONS}."
-            )));
-        }
+        check_stations(self.stations)?;
         for (side, at) in self.cuts()? {
             let [low, high] = limits(base, side, [0.0; 2]);
             if !(low..=high).contains(&at) {
@@ -387,6 +381,16 @@ impl Footing {
         }
         (0..spots.len()).try_for_each(|k| self.perimeters(base, &spots, k).map(|_| ()))
     }
+}
+
+/// Checks the number of even sections of a diagram.
+pub(crate) fn check_stations(stations: Option<usize>) -> EResult<()> {
+    if stations.is_some_and(|n| !(2..=MAX_STATIONS).contains(&n)) {
+        return Err(invalid(format!(
+            "`stations` must be between 2 and {MAX_STATIONS}."
+        )));
+    }
+    Ok(())
 }
 
 /// Ends of a footing along one of its sides, from a point.

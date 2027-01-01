@@ -1,4 +1,4 @@
-//! Rigid footing under several columns, and the beam analysis that it shares with the strap:
+//! Rigid footing under several columns, and the beam analysis that it shares with the straps:
 //! shear and moment on sections normal to a direction, with their exact extremes.
 use super::{
     finite, geometry, invalid, Contact, Line, Load, NoEquilibrium, Plan, Plane, Point, Pressure,
@@ -169,6 +169,7 @@ impl Combined {
                 [0.0, length],
                 vec![Ground::new(plan, pressure.plane, weight)],
                 loads.collect(),
+                Hung::default(),
             )
         };
         Ok(Ok(Self {
@@ -287,11 +288,12 @@ impl Ground {
     }
 }
 
-/// Column seen along the beam.
+/// Column, or another beam that joins this one, seen along the beam.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Applied {
     pub at: Real,
-    pub half: Real,
+    /// Half of the column; `None` for a beam, which has no faces where the forces are taken.
+    pub half: Option<Real>,
     /// Downward.
     pub force: Real,
     /// Positive presses the part after it.
@@ -302,11 +304,20 @@ impl Applied {
     pub fn new(load: &Load, origin: Point, axis: Point, half: Real) -> Self {
         Self {
             at: along(load.about, origin, axis),
-            half,
+            half: Some(half),
             force: load.n,
             moment: load.my * axis[0] - load.mx * axis[1],
         }
     }
+}
+
+/// Uniform load down on a stretch of the beam.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Hung {
+    pub from: Real,
+    pub to: Real,
+    /// N/m.
+    pub weight: Real,
 }
 
 /// Stretch without columns; `faces` says which ends are faces of a column.
@@ -324,6 +335,7 @@ pub(super) struct Beam {
     ends: [Real; 2],
     grounds: Vec<Ground>,
     loads: Vec<Applied>,
+    hung: Hung,
 }
 
 impl Beam {
@@ -333,6 +345,7 @@ impl Beam {
         ends: [Real; 2],
         grounds: Vec<Ground>,
         loads: Vec<Applied>,
+        hung: Hung,
     ) -> Self {
         Self {
             origin,
@@ -340,6 +353,7 @@ impl Beam {
             ends,
             grounds,
             loads,
+            hung,
         }
     }
 
@@ -349,6 +363,11 @@ impl Beam {
 
     pub fn ends(&self) -> [Real; 2] {
         self.ends
+    }
+
+    /// Positions of its loads at a point, where the forces jump.
+    pub fn jumps(&self) -> impl Iterator<Item = Real> + '_ {
+        self.loads.iter().map(|l| l.at)
     }
 
     fn length(&self) -> Real {
@@ -379,6 +398,12 @@ impl Beam {
             shear -= load.force;
             moment += load.moment - load.force * (at - load.at);
         }
+        let Hung { from, to, weight } = self.hung;
+        let before = at.min(to) - from;
+        if before > 0.0 {
+            shear -= weight * before;
+            moment -= weight * before * (at - from - before / 2.0);
+        }
         Ok(Forces {
             shear: finite(shear, "shear (N)")?,
             moment: finite(moment, "bending moment (N·m)")?,
@@ -403,11 +428,12 @@ impl Beam {
     pub fn bending(&self) -> EResult<Bending> {
         let (mut bottom, mut top): (Option<Peak>, Option<Peak>) = (None, None);
         let least = SAME * self.size();
-        for gap in self.gaps() {
-            let limit = middle(gap.from, gap.to);
-            let mut sections = self.monotone(gap.from, gap.to, limit)?;
+        let gaps = self.gaps();
+        for [from, to] in gaps.iter().flat_map(|gap| self.pieces(gap.from, gap.to)) {
+            let limit = middle(from, to);
+            let mut sections = self.monotone(from, to, limit)?;
             for i in 1..sections.len() {
-                let root = self.zero_shear(sections[i - 1], sections[i], limit)?;
+                let root = self.zero(sections[i - 1], sections[i], limit, |f| f.shear)?;
                 sections.extend(root);
             }
             for at in sections {
@@ -438,15 +464,58 @@ impl Beam {
                 }
                 (from, to) = (to.max(gap.from), from.min(gap.to));
             }
-            let limit = middle(gap.from, gap.to);
-            for at in self.monotone(from, to, limit)? {
-                let value = self.forces(at, limit)?.shear;
-                if most.is_none_or(|p| value.abs() > p.value.abs()) {
-                    most = Some(Peak { at, value });
+            for [from, to] in self.pieces(from, to) {
+                let limit = middle(from, to);
+                for at in self.monotone(from, to, limit)? {
+                    let value = self.forces(at, limit)?.shear;
+                    if most.is_none_or(|p| value.abs() > p.value.abs()) {
+                        most = Some(Peak { at, value });
+                    }
                 }
             }
         }
         Ok(most)
+    }
+
+    /// Positions between the loads, inside the columns too, where the shear or the moment
+    /// crosses zero. What only rounding takes across does not count.
+    pub fn zeros(&self) -> EResult<Vec<Real>> {
+        let moment = SAME * self.size();
+        let shear = moment / self.length();
+        let mut found = Vec::new();
+        for [from, to] in self.pieces(self.ends[0], self.ends[1]) {
+            let limit = middle(from, to);
+            let mut sections = self.monotone(from, to, limit)?;
+            // Between the zeros of the shear the moment only rises or only falls.
+            for (bends, least) in [(false, shear), (true, moment)] {
+                let part = |f: Forces| if bends { f.moment } else { f.shear };
+                let mut roots = Vec::new();
+                for ends in sections.windows(2) {
+                    let [a, b] = [ends[0], ends[1]];
+                    let least_end = part(self.forces(a, limit)?)
+                        .abs()
+                        .min(part(self.forces(b, limit)?).abs());
+                    if least_end > least {
+                        roots.extend(self.zero(a, b, limit, part)?);
+                    }
+                }
+                sections.extend(&roots);
+                sections.sort_by(Real::total_cmp);
+                found.append(&mut roots);
+            }
+        }
+        Ok(found)
+    }
+
+    /// A stretch cut at the loads inside it. Between columns, only other beams are.
+    fn pieces(&self, from: Real, to: Real) -> Vec<[Real; 2]> {
+        let mut cuts: Vec<Real> = self.jumps().filter(|at| from < *at && *at < to).collect();
+        cuts.push(to);
+        cuts.sort_by(Real::total_cmp);
+        cuts.dedup();
+        let mut start = from;
+        let piece = |end| [std::mem::replace(&mut start, end), end];
+        cuts.into_iter().map(piece).collect()
     }
 
     /// Size of the moments, to tell them from rounding.
@@ -455,12 +524,13 @@ impl Beam {
         let columns = columns.map(|l| l.force.abs() * self.length() + l.moment.abs());
         let grounds = self.grounds.iter();
         let grounds = grounds.map(|g| g.weight.abs() * g.plan.area() * self.length());
-        columns.chain(grounds).sum()
+        let hung = self.hung.weight * (self.hung.to - self.hung.from) * self.length();
+        columns.chain(grounds).sum::<Real>() + hung
     }
 
     fn gaps(&self) -> Vec<Gap> {
-        let spans = self.loads.iter().map(|l| [l.at - l.half, l.at + l.half]);
-        let mut spans: Vec<[Real; 2]> = spans.collect();
+        let columns = self.loads.iter().filter_map(|l| Some((l.at, l.half?)));
+        let mut spans: Vec<[Real; 2]> = columns.map(|(at, half)| [at - half, at + half]).collect();
         spans.sort_by(|a, b| a[0].total_cmp(&b[0]));
         let mut gaps = Vec::with_capacity(spans.len() + 1);
         let slack = SAME * self.length();
@@ -529,10 +599,16 @@ impl Beam {
         Ok(sections)
     }
 
-    /// Where the shear crosses zero between two sections, by bisection.
-    fn zero_shear(&self, mut a: Real, mut b: Real, limit: Real) -> EResult<Option<Real>> {
-        let first = self.forces(a, limit)?.shear;
-        if first * self.forces(b, limit)?.shear.signum() >= 0.0 {
+    /// Where a part of the forces crosses zero between two sections, by bisection.
+    fn zero(
+        &self,
+        mut a: Real,
+        mut b: Real,
+        limit: Real,
+        part: impl Fn(Forces) -> Real,
+    ) -> EResult<Option<Real>> {
+        let first = part(self.forces(a, limit)?);
+        if first * part(self.forces(b, limit)?).signum() >= 0.0 {
             return Ok(None);
         }
         while b - a > 1e-15 * self.length() {
@@ -540,7 +616,7 @@ impl Beam {
             if at <= a || at >= b {
                 break;
             }
-            if self.forces(at, limit)?.shear * first.signum() > 0.0 {
+            if part(self.forces(at, limit)?) * first.signum() > 0.0 {
                 a = at;
             } else {
                 b = at;

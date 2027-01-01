@@ -56,7 +56,7 @@ pub use combined::{Bending, Column, Combined, Forces, Peak, Section, Side};
 pub use extremes::{largest_in_box, largest_in_wide_box, Extreme};
 use geometry::{clip_into, linear, pressed, Moments};
 pub use stability::{sliding, EdgeMoments, Friction, Sliding, SlidingInput, Uplift};
-pub use strap::{Strap, StrapFailure, StrapFooting};
+pub use strap::{Strap, StrapFailure, StrapFooting, StrapLine, Straps};
 
 /// Point of the plan, `[x, y]` in m.
 pub type Point = [Real; 2];

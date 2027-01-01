@@ -1665,7 +1665,12 @@ worst case of each check:
 - Footings do not change the stiffness of the supports. For that, use springs.
 - `more_nodes = [2]` puts more columns on the same footing. `[[foundations.straps]]`, with an `id` and
   two `footings`, joins them with a rigid beam that centers the ground under each one, as for a column at
-  the edge of a lot.
+  the edge of a lot. Its `weight`, N/m, acts on the stretch between the footings, with the factor of
+  `weight_factors`.
+- A footing can have two straps, as under a column at the corner of a lot, if they are at 30° or more from
+  the same line. Then the pressure under it is even. With three straps, or in a row of footings, the
+  stiffnesses of the beams and of the ground share the load, and the engine rejects it: put the beams in
+  the model as members, over the springs of `base_springs`.
 
 `footings` in `concrete_design` compares their concrete, and `concrete_footings` has the results:
 
@@ -1719,6 +1724,8 @@ With several columns, each of the others goes in `more_columns`, and the beam of
   section = "strap"              # its local x goes along the strap, and z up
   strength = ["dead"]
   shear_distance = 0.8
+  results_by_case = true         # optional
+  stations = 21                  # optional
 ```
 
 - The columns must be in a row along one side. Along the row the footing is a beam, and `at` says where
@@ -1726,13 +1733,23 @@ With several columns, each of the others goes in `more_columns`, and the beam of
   and `node` says which one governs.
 - `concrete_straps` compares the beam as a member: `strength`, `plain` or the web, and service. Its
   footings can also go in `footings`, without `punching`, because the beam carries part of the load.
+- In a strap, `results_by_case = true` adds `cases`, each with the checks of one case of `strength` or
+  `service` and the bars that all of them take. `stable` is false if a footing joined to it lifts.
+- `stations = 21` adds `force_diagrams`, the whole moment and shear in each case, in 21 even sections and
+  in those that can govern: the faces of the columns, `shear_distance` from them, the edges of the
+  footings, the largest values and, when the forces act together, the zeros. `at` is from the center of
+  the first footing toward the second, and `position` goes from 0 to 1. Where the forces jump there are
+  two sections, with `beside` `before` and `after`: at the center of each column and at that of a footing
+  with another strap. The signs and the pairs are those of `cuts`. Under a column the moment can be
+  larger than the one compared, which is taken at its faces. Without `section` there are only diagrams.
 - With a spectrum the extremes of several columns have too many combinations, so the engine searches for
   the worst one of each check. ENG-GEO-019 gives its measured error.
 
-Examples: [single footings](../crates/engine-api/fixtures/input/valid/foundations.json) and
-[a combined footing and a strap](../crates/engine-api/fixtures/input/valid/combined-foundations.json).
+Examples: [single footings](../crates/engine-api/fixtures/input/valid/foundations.json),
+[a combined footing and a strap](../crates/engine-api/fixtures/input/valid/combined-foundations.json), and
+[a corner with two straps](../crates/engine-api/fixtures/input/valid/strap-corner.json).
 Derivation and limits: [ENG-GEO-010](../provenance/ENG-GEO-010.md),
-[ENG-GEO-019](../provenance/ENG-GEO-019.md), [ENG-GEO-020](../provenance/ENG-GEO-020.md), [ENG-GEO-007](../provenance/ENG-GEO-007.md),
+[ENG-GEO-019](../provenance/ENG-GEO-019.md), [ENG-GEO-031](../provenance/ENG-GEO-031.md), [ENG-GEO-020](../provenance/ENG-GEO-020.md), [ENG-GEO-007](../provenance/ENG-GEO-007.md),
 [ENG-GEO-008](../provenance/ENG-GEO-008.md), and [ENG-GEO-009](../provenance/ENG-GEO-009.md).
 
 ### Footings with given forces

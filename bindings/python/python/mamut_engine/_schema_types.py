@@ -2093,9 +2093,12 @@ class InputFoundation_pullout(InputFoundation_pulloutRequired, total=False):
     bearing_above: InputFoundation_pullout_bearing_above
     resistance_factor: float
 
-class InputFoundation_strap(TypedDict):
+class InputFoundation_strapRequired(TypedDict):
     id: str
     footings: list[str]
+
+class InputFoundation_strap(InputFoundation_strapRequired, total=False):
+    weight: float  # N/m
 
 InputFoundation_weight_factor = TypedDict("InputFoundation_weight_factor", {
     "from": "str",
@@ -2120,16 +2123,20 @@ class InputFoundations(TypedDict, total=False):
     footings of the results have the worst case of each check. weight_factors multiplies the
     weight of the footings in a case or combination, and resistance_factors what the ground
     resists; each is 1 unless given. straps joins two footings of one column each, from center to
-    center, with a rigid beam without weight or ground under it: it takes the moments along it,
-    and leaves each footing with a centered resultant in that direction. With several columns, or
-    a strap, each extreme force of a spectrum can come with any other of the same or another
-    column, which is on the safe side. settlement takes the mean pressure of every footing above
-    its overburden, in cases whose forces act together, to the layers from the base down: the
-    bases are at the same level, and their sides parallel to X and Y. flexibility asks for how
-    much each footing settles per newton on each one. Footings do not change the stiffness of the
-    supports. base_springs gives springs to put in the model, and pullouts compares a column that
-    pulls with the ground over its footing. piles has groups of piles under supports; it needs
-    footings, piles, or both. The engine knows no code."""
+    center, with a rigid beam without ground under it: it takes the moments along it, and leaves
+    each footing with a centered resultant in that direction. weight is that of the beam, N/m, on
+    its stretch between the footings, with the same weight_factors. A footing, as that at the
+    corner of a site, can have two straps, at 30° or more from the same line, and then its
+    pressure is even; with more, or in a row, how they share the load depends on stiffnesses that
+    are not here, and it is an error. With several columns, or a strap, each extreme force of a
+    spectrum can come with any other of the same or another column, which is on the safe side.
+    settlement takes the mean pressure of every footing above its overburden, in cases whose
+    forces act together, to the layers from the base down: the bases are at the same level, and
+    their sides parallel to X and Y. flexibility asks for how much each footing settles per newton
+    on each one. Footings do not change the stiffness of the supports. base_springs gives springs
+    to put in the model, and pullouts compares a column that pulls with the ground over its
+    footing. piles has groups of piles under supports; it needs footings, piles, or both. The
+    engine knows no code."""
     footings: list[InputFoundation_footing]
     straps: list[InputFoundation_strap]
     soils: list[InputFoundation_soil]
@@ -2200,7 +2207,6 @@ class InputStrap_column(TypedDict, total=False):
 class InputStrap_designRequired(TypedDict):
     strap: str
     columns: list[InputStrap_column]
-    section: str
 
 class InputStrap_design(InputStrap_designRequired, total=False):
     """Concrete of a strap of foundations, SI. columns has those of its two footings, in their order:
@@ -2208,11 +2214,17 @@ class InputStrap_design(InputStrap_designRequired, total=False):
     its moment about y stretches the top when it is positive. The moment is compared outside the
     columns, their faces included, and the shear at shear_distance or more from them; over a
     footing they are those of strap and footing together. shear_tension adds to the bars, where
-    the shear is compared, the tension of its struts."""
+    the shear is compared, the tension of its struts. stations asks for the moment and the shear
+    in as many even sections from end to end, and in those that can govern, in every case of
+    strength and service; with it, section can be left out. results_by_case adds cases to the
+    result, with each case of strength and service apart and the bars that all of them take."""
+    section: str
     strength: list[str]
     service: list[str]
     shear_distance: float  # m
     shear_tension: bool
+    results_by_case: bool
+    stations: int
 
 class InputFooting_columnRequired(TypedDict):
     node: InputId
@@ -10289,12 +10301,14 @@ class ResultStrip(TypedDict):
 
 class ResultConcrete_strapRequired(TypedDict):
     strap: str
-    section: str
 
 class ResultConcrete_strap(ResultConcrete_strapRequired, total=False):
     """A section of concrete_design compared along a strap, as in concrete_member. position goes from
     0, at the outer end of the first footing, to 1, at that of the second. unstable names the
-    cases where a footing lifts or tips, which are not compared."""
+    cases where a footing lifts or tips, which are not compared. cases has each case apart, and
+    force_diagrams, the moment and the shear, when they are asked for. Without section there are
+    only diagrams."""
+    section: str
     strength: ResultMember_strength
     stirrups: ResultMember_shear
     struts: ResultMember_shear
@@ -10305,7 +10319,48 @@ class ResultConcrete_strap(ResultConcrete_strapRequired, total=False):
     crack_width: ResultMember_crack
     plain: ResultMember_shear
     chosen: ResultChosen_options
+    cases: list[ResultConcrete_strap_case]
+    force_diagrams: list[ResultStrap_diagram]
     unstable: list[str]
+
+ResultConcrete_strap_caseRequired = TypedDict("ResultConcrete_strap_caseRequired", {
+    "from": "str",
+    "stable": "bool",
+})
+
+class ResultConcrete_strap_case(ResultConcrete_strap_caseRequired, total=False):
+    """Strap of concrete_straps in one case, only with results_by_case, with the options that the
+    strap took for all its cases. stable is false when a footing joined to it lifts or tips, and
+    then the rest is not complete."""
+    strength: ResultMember_strength
+    stirrups: ResultMember_shear
+    struts: ResultMember_shear
+    unresisted: ResultMember_unresisted
+    concrete_stress: ResultMember_stress
+    steel_stress: ResultMember_stress
+    wall_stress: ResultMember_wall
+    crack_width: ResultMember_crack
+    plain: ResultMember_shear
+
+class ResultStrap_stationRequired(TypedDict):
+    position: float
+    at: float
+    moment: list[float]
+    shear: list[float]
+
+class ResultStrap_station(ResultStrap_stationRequired, total=False):
+    """Forces on the whole section of a strap and the footing under it, if there is one. position is
+    that of concrete_strap, and at is from the center of the first footing toward the second, m.
+    moment, N·m, is positive when it stretches the bottom, and shear, N, when what is before the
+    section is pushed up. Each has its least and its largest value, equal unless the forces of the
+    case do not act together. beside is the side of a place where the forces jump: the center of a
+    column, or that of a footing with another strap."""
+    beside: Literal['before', 'after']
+
+ResultStrap_diagram = TypedDict("ResultStrap_diagram", {
+    "from": "str",
+    "stations": "list[ResultStrap_station]",
+})
 
 class ResultConcrete_stripRequired(TypedDict):
     strip: str

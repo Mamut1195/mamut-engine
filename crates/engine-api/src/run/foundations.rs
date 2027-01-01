@@ -14,7 +14,7 @@ use engine_core::math;
 use engine_geo::bearing::{self, Case};
 use engine_geo::footing::{
     largest_in_box, largest_in_wide_box, sliding, Contact, EdgeMoments, Friction, Load, Plan,
-    Point, Pressure, Sliding, SlidingInput, Strap, StrapFooting, Uplift,
+    Point, Pressure, Sliding, SlidingInput, StrapFooting, StrapLine, Straps, Uplift,
 };
 use engine_geo::settlement::{self, Ground};
 use std::collections::btree_map::{BTreeMap, Entry};
@@ -28,7 +28,7 @@ const LONG: f64 = 1e9;
 #[derive(Clone)]
 pub(super) struct State<'a> {
     pub from: &'a str,
-    /// At the base, each about its own node. With a strap, what it leaves to the footing.
+    /// At the base, each about its own node. With straps, what they leave to the footing.
     pub columns: Vec<Load>,
     /// All of them about the first node.
     pub column: Load,
@@ -39,8 +39,8 @@ pub(super) struct State<'a> {
     pub buoyancy: f64,
     /// `None` if the ground cannot balance the loads.
     pub contact: Option<Pressure>,
-    /// Both footings of its strap, with the loads of their columns.
-    pub pair: Option<[StrapFooting; 2]>,
+    /// The straps of its group, if it has any and the ground holds all their footings.
+    pub straps: Option<Straps>,
 }
 
 impl State<'_> {
@@ -148,29 +148,34 @@ impl<'e> Seat<'e> {
         (columns, horizontal)
     }
 
-    /// What a strap sees, in the axes of the model.
+    /// What its straps see, in the axes of the model. `half` is the size of its column.
     fn strapped(
         &self,
         e: &input::Execution,
         own: f64,
         f: &[f64],
+        half: [f64; 2],
     ) -> Result<StrapFooting, EngineError> {
         let [x, y, _] = place(e, self.footing.node)?;
         let t = self.footing.thickness;
         let column = load(f[0] - own, f[3] - t * f[2], f[4] + t * f[1], [x, y]);
         let weight = own / self.plan.area();
-        self.footing.strapped(e, column, [0.0; 2], weight)
+        self.footing.strapped(e, column, half, weight)
     }
 }
 
-/// A footing ready to take the reactions, with the one at the other end of its strap.
+/// A footing ready to take the reactions, with those that straps join to it.
 pub(super) struct Site<'e> {
     e: &'e input::Execution,
     options: &'e Options,
-    /// Both footings of a strap, in its order, or the footing alone.
+    /// The footings that straps join, or the footing alone.
     seats: Vec<Seat<'e>>,
     /// Which of them is this one.
     index: usize,
+    /// The straps between them, with their weight without factor.
+    lines: Vec<StrapLine>,
+    /// Half the sides of the column of each one, which only the concrete of a strap needs.
+    halves: Vec<[f64; 2]>,
 }
 
 impl<'e> Site<'e> {
@@ -179,20 +184,41 @@ impl<'e> Site<'e> {
         options: &'e Options,
         footing: &'e Footing,
     ) -> Result<Self, EngineError> {
-        let (all, index) = match options.strap_of(&footing.id) {
-            Some(strap) => {
-                let index = usize::from(strap.footings[0] != footing.id);
-                (options.pair(strap)?.to_vec(), index)
-            }
-            None => (vec![footing], 0),
-        };
+        let (mut all, lines) = options.joined(&options.group(&footing.id))?;
+        if all.is_empty() {
+            all.push(footing);
+        }
+        let index = all.iter().position(|f| f.id == footing.id);
+        let halves = vec![[0.0; 2]; all.len()];
         let seats = all.into_iter().map(|footing| Seat::new(e, footing));
         Ok(Self {
             e,
             options,
             seats: seats.collect::<Result<_, _>>()?,
-            index,
+            index: index.unwrap_or(0),
+            lines,
+            halves,
         })
+    }
+
+    /// The first footing of a strap, with half the sides of the columns of both, and the place
+    /// of the strap in [`State::straps`].
+    pub fn of_strap(
+        e: &'e input::Execution,
+        options: &'e Options,
+        strap: &crate::foundations::Strap,
+        halves: [[f64; 2]; 2],
+    ) -> Result<(Self, usize), EngineError> {
+        let first = &strap.footings[0];
+        let mut site = Self::new(e, options, options.footing(first)?)?;
+        let group = options.group(first);
+        let place = group.iter().position(|s| s.id == strap.id);
+        let place =
+            place.ok_or_else(|| EngineError::new("ENG-E-0012", "Validation missed a strap."))?;
+        for (footing, half) in site.lines[place].footings.into_iter().zip(halves) {
+            site.halves[footing] = half;
+        }
+        Ok((site, place))
     }
 
     pub fn footing(&self) -> &'e Footing {
@@ -342,24 +368,27 @@ impl<'e> Site<'e> {
             }
         }
         let mut normal: f64 = forces_own.iter().step_by(FORCES).sum();
-        let mut pair = None;
-        let mut hangs = false;
-        if let [one, other] = self.seats.as_slice() {
-            let (f, g) = forces.split_at(FORCES);
-            let both = [
-                one.strapped(self.e, own[0], f)?,
-                other.strapped(self.e, own[1], g)?,
-            ];
-            match Strap::new(&both)? {
-                Ok(strap) => {
-                    let up = strap.reactions()[self.index];
-                    columns = vec![self.left(&both, columns[0], up)];
-                    normal = up + own_weight;
-                }
-                Err(_) => hangs = true,
+        let mut straps = None;
+        if !self.lines.is_empty() {
+            let mut all = Vec::with_capacity(self.seats.len());
+            // Each of them has one column.
+            let seats = self.seats.iter().zip(&self.halves);
+            for (((seat, half), own), f) in seats.zip(own).zip(forces.chunks_exact(FORCES)) {
+                all.push(seat.strapped(self.e, *own, f, *half)?);
             }
-            pair = Some(both);
+            let factor = self.options.weight_factor(from);
+            let lines = self.lines.iter().map(|line| StrapLine {
+                weight: factor * line.weight,
+                ..*line
+            });
+            straps = Straps::new(&all, &lines.collect::<Vec<_>>())?.ok();
+            if let Some(straps) = &straps {
+                let up = straps.reactions()[self.index];
+                columns = vec![self.left(&all, columns[0], up)];
+                normal = up + own_weight;
+            }
         }
+        let hangs = straps.is_none() && !self.lines.is_empty();
         let column = match (columns.as_slice(), seat.spots.as_slice()) {
             ([column], _) => *column,
             (all, spots) => {
@@ -394,20 +423,25 @@ impl<'e> Site<'e> {
             weight: seat.footing.weight * self.options.weight_factor(from),
             buoyancy: seat.footing.water_pressure * seat.plan.area(),
             contact,
-            pair,
+            straps,
         })
     }
 
-    /// What a strap leaves to the footing, about its node: `up` at its center, and the moment
-    /// of its column across the strap.
-    fn left(&self, both: &[StrapFooting; 2], column: Load, up: f64) -> Load {
+    /// What its straps leave to the footing, about its node: `up` at its center, and with only
+    /// one strap, the moment of its column across it.
+    fn left(&self, all: &[StrapFooting], column: Load, up: f64) -> Load {
         let seat = &self.seats[self.index];
-        let [from, to] = [0, 1].map(|i| both[i].plan.centroid());
+        let [x, y] = seat.footing.offset;
+        let lines = self.lines.iter();
+        let mut own = lines.filter(|line| line.footings.contains(&self.index));
+        let (Some(line), None) = (own.next(), own.next()) else {
+            return load(up, -up * y, up * x, [0.0; 2]);
+        };
+        let [from, to] = line.footings.map(|i| all[i].plan.centroid());
         let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
         let length = math::hypot(dx, dy);
         // Across the strap, in the axes of the footing.
         let across = [0, 1].map(|i| (seat.axes[i][1] * dx - seat.axes[i][0] * dy) / length);
-        let [x, y] = seat.footing.offset;
         let arm = -(x * across[0] + y * across[1]);
         let turn = column.n * arm + column.my * across[0] - column.mx * across[1];
         load(

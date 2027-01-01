@@ -1,7 +1,7 @@
 //! Straps of `concrete_design`: the section of the beam that joins two footings of
 //! `foundations`, and their columns.
-use crate::concrete_footings::half;
-use crate::concrete_members::Asked;
+use crate::concrete_footings::{check_stations, half};
+use crate::concrete_members::{named, Asked};
 use crate::concrete_punching::shape;
 use crate::concrete_sections::{unique, within, Input, Options};
 use crate::extensions::optional;
@@ -17,8 +17,9 @@ pub(crate) struct Strap {
     pub strap: String,
     /// Those of its two footings, in their order.
     columns: [Object<Column>; 2],
-    /// Its local x goes along the strap, and z up.
-    pub section: String,
+    /// Its local x goes along the strap, and z up. Without it there are only diagrams.
+    #[serde(default, deserialize_with = "optional")]
+    pub section: Option<String>,
     #[serde(default)]
     pub strength: Vec<String>,
     #[serde(default)]
@@ -29,7 +30,17 @@ pub(crate) struct Strap {
     /// Adds the tension of the struts of shear to the bars, there where it is compared.
     #[serde(default)]
     shear_tension: bool,
+    /// Asks for each case apart, not only for the worst.
+    #[serde(default)]
+    pub results_by_case: bool,
+    /// Even sections of the diagrams of moment and shear, both ends included.
+    #[serde(default, deserialize_with = "optional")]
+    pub stations: Option<usize>,
 }
+
+/// Most sections of a diagram besides the even ones: faces, where the shear is compared, edges
+/// of the footings, both sides of the jumps, the governing ones, and the zeros.
+const MORE_STATIONS: usize = 30;
 
 /// Sides along those of its footing, or `diameter`.
 #[derive(Deserialize)]
@@ -46,6 +57,24 @@ fn invalid(message: impl Into<String>) -> EngineError {
 }
 
 impl Strap {
+    /// Cases of strength and of service, once each.
+    pub fn cases(&self) -> Vec<&String> {
+        let mut all: Vec<&String> = Vec::new();
+        for name in self.strength.iter().chain(&self.service) {
+            if !all.contains(&name) {
+                all.push(name);
+            }
+        }
+        all
+    }
+
+    /// Rows of its cases and diagrams.
+    pub fn rows(&self) -> usize {
+        let along = self.stations.map_or(0, |n| n.saturating_add(MORE_STATIONS));
+        let each = along.saturating_add(usize::from(self.results_by_case));
+        each.saturating_mul(self.strength.len() + self.service.len())
+    }
+
     pub fn beam<'e>(&self, e: &'e Execution) -> EResult<&'e Beam> {
         let all = e.foundations.as_ref();
         let all = all.ok_or_else(|| invalid("`straps` needs those of `foundations`."))?;
@@ -85,7 +114,22 @@ impl Strap {
         if !self.shear_distance.is_finite() || self.shear_distance < 0.0 {
             return Err(invalid("`shear_distance` cannot be negative."));
         }
-        self.asked(options.section(&self.section)?).validate(known)
+        check_stations(self.stations)?;
+        let Some(section) = &self.section else {
+            if self.stations.is_none() {
+                return Err(invalid("it needs `section`, `stations`, or both."));
+            }
+            if self.shear_tension || self.results_by_case {
+                return Err(invalid(
+                    "`shear_tension` and `results_by_case` need `section`.",
+                ));
+            }
+            for names in [&self.strength, &self.service] {
+                named(known, names).map_err(|text| EngineError::new("ENG-E-0003", text))?;
+            }
+            return Ok(());
+        };
+        self.asked(options.section(section)?).validate(known)
     }
 }
 

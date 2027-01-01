@@ -15,7 +15,7 @@ use engine_geo::bearing::{
     self, HansenGeneral, LowerSoil, Method, Meyerhof, Punching, Reduction, SeismicCoefficients,
     Stiffness, Terzaghi, TwoLayers, Vesic,
 };
-use engine_geo::footing::{self, Load, Plan, Point, StrapFooting};
+use engine_geo::footing::{self, Load, Plan, Point, StrapFooting, StrapLine, Straps};
 use engine_geo::settlement::{Compressibility, Elastic, Preconsolidation, SoilLayer};
 use engine_geo::{GeoResult, StressProfile, StressResult};
 use serde::Deserialize;
@@ -53,13 +53,22 @@ pub(crate) struct Options {
 }
 
 /// Rigid beam from the center of a footing to that of another, with no ground under it. It
-/// takes the moment of the columns that are off center.
+/// takes the moment of the columns that are off center. A footing at a corner has two.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Strap {
     #[serde(deserialize_with = "nonempty")]
     pub id: String,
     pub footings: [String; 2],
+    /// On its stretch between the footings, N/m.
+    #[serde(default)]
+    pub weight: f64,
+}
+
+impl Strap {
+    pub fn joins(&self, id: &str) -> bool {
+        self.footings.iter().any(|f| f == id)
+    }
 }
 
 /// Rectangular footing under one support or several. The nodes are at the top of the footing.
@@ -807,6 +816,13 @@ impl Options {
             let place = within(format!("strap {}", strap.id));
             self.check_strap(e, strap).map_err(place)?;
         }
+        for Object(footing) in &self.footings {
+            let own: Vec<_> = self.straps_of(&footing.id).collect();
+            if own.len() > 1 {
+                let place = within(format!("footing {}", footing.id));
+                self.check_joined(e, &own).map_err(place)?;
+            }
+        }
         let weights = self.weight_factors.iter().map(|w| &w.0);
         unique("weight factor of", weights.clone().map(|w| &w.from))?;
         for weight in weights {
@@ -830,10 +846,6 @@ impl Options {
     fn check_strap(&self, e: &Execution, strap: &Strap) -> EResult<()> {
         for id in &strap.footings {
             let footing = self.footing(id)?;
-            let mut ends = self.straps.iter().flat_map(|s| &s.0.footings);
-            if ends.by_ref().filter(|other| *other == id).count() > 1 {
-                return Err(invalid(format!("footing {id} can have only one strap.")));
-            }
             if !footing.more_nodes.is_empty() {
                 return Err(invalid(format!(
                     "footing {id} has several columns, and a strap joins footings with one."
@@ -843,9 +855,12 @@ impl Options {
                 return Err(invalid(format!("footing {id} is a `strip`.")));
             }
         }
-        // Its geometry, whatever the loads.
-        let pair = self.pair(strap)?;
-        let seen = |footing: &Footing| {
+        self.check_joined(e, &[strap])
+    }
+
+    /// The geometry of some straps with their footings, whatever the loads.
+    fn check_joined(&self, e: &Execution, straps: &[&Strap]) -> EResult<()> {
+        let seen = |footing: &&Footing| {
             let about = place(e, footing.node)?;
             let none = Load {
                 n: 0.0,
@@ -855,18 +870,52 @@ impl Options {
             };
             footing.strapped(e, none, [0.0; 2], 0.0)
         };
-        footing::Strap::new(&[seen(pair[0])?, seen(pair[1])?]).map(|_| ())
+        let (footings, lines) = self.joined(straps)?;
+        let footings = footings.iter().map(seen).collect::<EResult<Vec<_>>>()?;
+        Straps::new(&footings, &lines).map(|_| ())
     }
 
-    pub fn pair(&self, strap: &Strap) -> EResult<[&Footing; 2]> {
-        let [first, second] = &strap.footings;
-        Ok([self.footing(first)?, self.footing(second)?])
+    /// The footings of some straps, once each, and the lines of the straps between them.
+    pub fn joined(&self, straps: &[&Strap]) -> EResult<(Vec<&Footing>, Vec<StrapLine>)> {
+        let mut footings: Vec<&Footing> = Vec::new();
+        let mut lines = Vec::with_capacity(straps.len());
+        for strap in straps {
+            let mut ends = [0; 2];
+            for (id, end) in strap.footings.iter().zip(&mut ends) {
+                let known = footings.iter().position(|f| f.id == *id);
+                *end = known.unwrap_or(footings.len());
+                if known.is_none() {
+                    footings.push(self.footing(id)?);
+                }
+            }
+            lines.push(StrapLine {
+                footings: ends,
+                weight: strap.weight,
+            });
+        }
+        Ok((footings, lines))
     }
 
-    /// The strap of a footing.
-    pub fn strap_of(&self, id: &str) -> Option<&Strap> {
-        let mut straps = self.straps.iter().map(|s| &s.0);
-        straps.find(|s| s.footings.iter().any(|f| f == id))
+    /// The straps of a footing.
+    pub fn straps_of<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a Strap> {
+        self.straps.iter().map(|s| &s.0).filter(|s| s.joins(id))
+    }
+
+    /// The straps of a footing, and those that go on from the footings of the others.
+    pub fn group<'a>(&'a self, id: &'a str) -> Vec<&'a Strap> {
+        let mut found: Vec<&Strap> = self.straps_of(id).collect();
+        let mut next = 0;
+        while let Some(strap) = found.get(next).copied() {
+            next += 1;
+            for id in &strap.footings {
+                for other in self.straps_of(id) {
+                    if !found.iter().any(|s| s.id == other.id) {
+                        found.push(other);
+                    }
+                }
+            }
+        }
+        found
     }
 
     pub fn strap(&self, id: &str) -> EResult<&Strap> {

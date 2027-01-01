@@ -1,7 +1,8 @@
 //! Combined footings and straps of `foundations`, and their concrete, against equilibrium by
 //! hand; see `provenance/ENG-GEO-019.md`.
 use engine_api::{
-    ConcreteFooting, Results, Spectrum, SpectrumCombination, SpectrumOptions, Structure,
+    ConcreteFooting, ConcreteStrap, ConcreteStrapCase, Results, Spectrum, SpectrumCombination,
+    SpectrumOptions, StrapStation, Structure,
 };
 use engine_core::units::UnitSystem;
 use engine_core::Dof;
@@ -212,23 +213,28 @@ fn tied() -> (Structure, Value) {
     (columns(UnitSystem::Si, &all), foundations)
 }
 
-#[test]
-fn a_strap_centers_the_ground_under_both_footings() {
-    let (mut s, foundations) = tied();
+/// Concrete of the strap of [`tied`] and of its first footing, with a change in the strap.
+fn beam(change: Value) -> Value {
     let section = json!({"id": "beam", "concrete": "c",
         "shape": {"kind": "rectangle", "width": 0.8, "height": 0.4},
         "bars": [{"steel": "s", "area": 5e-4, "layout": {"kind": "points",
             "points": [[-0.13, -0.33], [0.13, -0.33], [-0.13, 0.33], [0.0, 0.33], [0.13, 0.33]]}}],
         "strength": {"crushing": 0.003}, "shear": {"plain": {"z": 300e3}}});
-    let design = json!({
-        "straps": [{"strap": "T", "columns": [{"size": [0.4, 0.4]}, {"size": [0.4, 0.4]}],
-            "section": "beam", "strength": ["P"], "shear_distance": 0.7}],
+    let strap = json!({"strap": "T", "columns": [{"size": [0.4, 0.4]}, {"size": [0.4, 0.4]}],
+        "section": "beam", "strength": ["P"], "shear_distance": 0.7});
+    json!({"straps": [with(strap, change)],
         "footings": [{"footing": "A", "size": [0.4, 0.4], "strength": ["P"]}],
         "concretes": [{"id": "c",
             "curve": {"kind": "block", "stress": 20e6, "depth_ratio": 0.8}}],
         "steels": [{"id": "s",
             "curve": {"kind": "elastic_plastic", "modulus": 2e11, "yield_stress": 4e8}}],
-        "sections": [section]});
+        "sections": [section]})
+}
+
+#[test]
+fn a_strap_centers_the_ground_under_both_footings() {
+    let (mut s, foundations) = tied();
+    let design = beam(json!({}));
     let results = solve(&mut s, foundations.clone(), design.clone());
     let first = 800e3 * 5.8 / 5.2;
     let second = 2000e3 - first;
@@ -283,6 +289,235 @@ fn a_strap_that_lifts_a_footing_says_it() {
         let second = &results.footings[1];
         assert_eq!(second.unstable.is_empty(), stands, "{second:?}");
     }
+}
+
+/// Section of a diagram at a place, on the side asked for if the forces jump.
+fn cut<'a>(
+    strap: &'a ConcreteStrap,
+    from: &str,
+    at: f64,
+    beside: Option<&str>,
+) -> &'a StrapStation {
+    let mut all = strap.force_diagrams.iter();
+    let diagram = all.find(|d| d.from == from).unwrap();
+    let mut all = diagram.stations.iter();
+    all.find(|s| (s.at - at).abs() < 1e-9 && s.beside.as_deref() == beside)
+        .unwrap_or_else(|| panic!("nothing at {at}: {diagram:?}"))
+}
+
+#[test]
+fn the_diagram_of_a_strap_needs_no_section() {
+    // A strap of 7 kN/m from 0.8 to 3.95 m: 22.05 kN at 2.375 m.
+    for (units, weight) in [
+        (UnitSystem::Si, 0.0),
+        (UnitSystem::Si, 7e3),
+        (UnitSystem::KilonewtonMeter, 7e3),
+    ] {
+        let kilo = if units == UnitSystem::Si { 1.0 } else { 1e-3 };
+        let all = [
+            ([0.2, 0.0], [0.0, 0.0, -800e3]),
+            ([6.0, 0.0], [0.0, 0.0, -1200e3]),
+        ];
+        let mut s = columns(units, &all);
+        let mut foundations = tied().1;
+        foundations["straps"][0]["weight"] = json!(weight);
+        let design = json!({"straps": [{"strap": "T", "stations": 9, "strength": ["P"],
+            "columns": [{"size": [0.4, 0.4]}, {"size": [0.4, 0.4]}]}]});
+        let results = solve(&mut s, foundations, design);
+        let hung = weight * 3.15;
+        let first = 800e3 * 5.8 / 5.2 + hung * 2.825 / 5.2;
+        let second = 2000e3 + hung - first;
+        let pressure = |i: usize| results.footings[i].pressure.as_ref().unwrap().pressure;
+        near(pressure(0), first / 3.84 * kilo);
+        near(pressure(1), second / 6.25 * kilo);
+
+        let strap = &results.concrete_straps[0];
+        assert!(strap.section.is_empty() && strap.strength.is_none());
+        let stations = &strap.force_diagrams[0].stations;
+        assert!(stations.windows(2).all(|p| p[0].at <= p[1].at));
+        let (start, end) = (&stations[0], &stations[stations.len() - 1]);
+        assert_eq!((start.position, end.position), (0.0, 1.0));
+        near(start.at, -0.8);
+        near(end.at, 6.45);
+        // The clear part between the edges of the footings.
+        let edge = cut(strap, "P", 0.8, None);
+        near(edge.shear[0], (first - 800e3) * kilo);
+        near(edge.moment[1], (first * 0.8 - 800e3 * 1.4) * kilo);
+        assert_eq!(edge.moment[0], edge.moment[1]);
+        let edge = cut(strap, "P", 3.95, None);
+        near(edge.shear[0], (first - 800e3 - hung) * kilo);
+        near(
+            edge.moment[0],
+            (first * 3.95 - 800e3 * 4.55 - hung * 1.575) * kilo,
+        );
+        // Both sides of each column, and the face of the first one.
+        let ground = first / 1.6;
+        near(
+            cut(strap, "P", -0.6, Some("before")).shear[0],
+            ground * 0.2 * kilo,
+        );
+        near(
+            cut(strap, "P", -0.6, Some("after")).shear[0],
+            (ground * 0.2 - 800e3) * kilo,
+        );
+        near(
+            cut(strap, "P", -0.4, None).moment[0],
+            (ground * 0.08 - 800e3 * 0.2) * kilo,
+        );
+        near(
+            cut(strap, "P", 5.2, Some("after")).shear[0],
+            -second / 2.0 * kilo,
+        );
+        // Where the shear is zero, over the first footing.
+        let zero = 800e3 / ground;
+        let peak = ground * zero * zero / 2.0 - 800e3 * (zero - 0.2);
+        near(cut(strap, "P", zero - 0.8, None).moment[0], peak * kilo);
+        let least = stations.iter().map(|s| s.moment[0]);
+        near(least.fold(f64::INFINITY, f64::min), peak * kilo);
+    }
+}
+
+#[test]
+fn each_case_of_a_strap_is_that_of_its_own_document() {
+    let (mut s, mut foundations) = tied();
+    foundations["straps"][0]["weight"] = json!(6e3);
+    // Another case that pushes both columns the other way and lifts the second.
+    s.node_load("Q", 101, [-60e3, 20e3, -300e3, 0.0, 0.0, 0.0]);
+    s.node_load("Q", 102, [-45e3, 0.0, -700e3, 0.0, 0.0, 0.0]);
+    s.node_load("up", 101, [90e3, 0.0, -600e3, 0.0, 0.0, 0.0]);
+    s.node_load("up", 102, [0.0, 0.0, 200e3, 0.0, 0.0, 0.0]);
+    let run = |s: &mut Structure, names: &[&str]| {
+        let change = json!({"strength": names, "results_by_case": true, "stations": 21});
+        let results = solve(s, foundations.clone(), beam(change));
+        results.concrete_straps[0].clone()
+    };
+    let all = run(&mut s, &["P", "Q", "up"]);
+    assert_eq!(all.unstable, ["up"]);
+    assert_eq!(all.cases.len(), 3);
+    assert!(!all.cases[2].stable && all.cases[2].strength.is_none());
+    assert_eq!(all.force_diagrams.len(), 2);
+    for (case, diagram) in all.cases[..2].iter().zip(&all.force_diagrams) {
+        let alone = run(&mut s, &[&case.from]);
+        assert!(case.stable);
+        assert_eq!(case.strength, alone.strength);
+        assert_eq!(case.plain, alone.plain);
+        assert_eq!(case.unresisted, alone.unresisted);
+        assert_eq!(*diagram, alone.force_diagrams[0]);
+        // The diagram has the section that governs, and no larger moment of that sign outside the
+        // columns. In the section, a positive one stretches the top.
+        let governs = case.strength.as_ref().unwrap();
+        let force = governs.force[1];
+        let mut stations = diagram.stations.iter();
+        let same = stations.find(|s| s.position == governs.position).unwrap();
+        near(same.moment[0], -force);
+        let free = diagram.stations.iter().filter(|s| {
+            let faces: [[f64; 2]; 2] = [[-0.8, -0.4], [5.0, 5.4]];
+            faces
+                .iter()
+                .all(|[a, b]| s.at <= a + 1e-9 || s.at >= b - 1e-9)
+        });
+        let most = free.map(|s| -force.signum() * s.moment[0]);
+        near(most.fold(0.0, f64::max), force.abs());
+    }
+    let worst = |c: &ConcreteStrapCase| c.strength.as_ref().unwrap().utilization;
+    let most = worst(&all.cases[0]).max(worst(&all.cases[1]));
+    assert_eq!(all.strength.as_ref().unwrap().utilization, most);
+}
+
+/// A column of 600 kN at 0.5 and 0.6 m from both center lines of its footing, with a strap of
+/// 5 m along X and another of 4 m along Y.
+fn corner(units: UnitSystem, turn: [f64; 2]) -> (Structure, Value) {
+    let [c, s] = turn;
+    let at = |x: f64, y: f64| [x * c - y * s, x * s + y * c];
+    let all = [
+        (at(-0.5, -0.6), [0.0, 0.0, -600e3]),
+        (at(5.0, 0.0), [0.0, 0.0, -900e3]),
+        (at(0.0, 4.0), [0.0, 0.0, -700e3]),
+    ];
+    let along = [c, s, 0.0];
+    let foundations = json!({"footings": [
+            {"id": "corner", "node": 1, "size": [1.6, 1.8], "offset": [0.5, 0.6],
+                "along": along, "thickness": THICK, "strength": ["P"]},
+            {"id": "x", "node": 2, "size": [2.2, 2.0], "along": along, "thickness": THICK,
+                "strength": ["P"]},
+            {"id": "y", "node": 3, "size": [2.0, 2.4], "along": along, "thickness": THICK,
+                "strength": ["P"]}],
+        "straps": [{"id": "X", "footings": ["corner", "x"]},
+            {"id": "Y", "footings": ["y", "corner"]}]});
+    (columns(units, &all), foundations)
+}
+
+fn diagrams(names: &[&str]) -> Value {
+    let strap = |id: &str| {
+        json!({"strap": id, "strength": names, "stations": 11,
+            "columns": [{"size": [0.3, 0.3]}, {"size": [0.4, 0.4]}]})
+    };
+    json!({"straps": [strap("X"), strap("Y")]})
+}
+
+#[test]
+fn two_straps_hold_a_corner() {
+    for turn in [[1.0, 0.0], [0.6, 0.8], [0.0, -1.0]] {
+        let (mut s, foundations) = corner(UnitSystem::Si, turn);
+        let results = solve(&mut s, foundations, diagrams(&["P"]));
+        // 600·0.5/5 = 60 kN from one, and 600·0.6/4 = 90 kN from the other.
+        let areas = [1.6 * 1.8, 2.2 * 2.0, 2.0 * 2.4];
+        let forces = [750e3, 840e3, 610e3];
+        for ((footing, area), force) in results.footings.iter().zip(areas).zip(forces) {
+            near(footing.pressure.as_ref().unwrap().pressure, force / area);
+            assert_eq!(footing.contact.as_ref().unwrap().fraction, 1.0);
+        }
+        let [x, y] = results.concrete_straps.as_slice() else {
+            panic!()
+        };
+        // Each strap has its own moment at the corner, 300 and 360 kN·m, which ends at zero.
+        for (at, moment) in [(0.8, -300e3 + 60e3 * 0.8), (3.9, -300e3 + 60e3 * 3.9)] {
+            let found = cut(x, "P", at, None);
+            near(found.shear[0], 60e3);
+            near(found.moment[0], moment);
+        }
+        let found = cut(y, "P", 3.1, None);
+        near(found.shear[0], -90e3);
+        near(found.moment[0], -90e3 * 3.1);
+        // The other strap joins at the center of the corner and pushes it down.
+        let [before, after] = ["before", "after"].map(|side| cut(x, "P", 0.0, Some(side)));
+        near(before.shear[0] - after.shear[0], 90e3);
+        near(before.moment[0], after.moment[0]);
+    }
+}
+
+#[test]
+fn a_spectrum_takes_the_worst_of_the_three_columns_of_a_corner() {
+    let (mut s, mut foundations) = corner(UnitSystem::Si, [1.0, 0.0]);
+    for (node, mass) in [(101, 2e4), (102, 3e4), (103, 1e4)] {
+        s.mass(node, [mass, mass, 0.0, 0.0, 0.0, 0.0]);
+    }
+    for i in 0..3 {
+        foundations["footings"][i]["strength"] = json!(["E"]);
+    }
+    s.foundations(foundations);
+    s.concrete_design(diagrams(&["E"]));
+    let results = s.response_spectrum(&spectrum()).unwrap();
+    let all = &results.seismic_combinations[0];
+    // Moment at the base along X and along Y.
+    let swing = |node: u32| {
+        let high = all.maximum.node(node).unwrap().reactions;
+        let low = all.minimum.node(node).unwrap().reactions;
+        let half = [0, 1, 3, 4].map(|k| (high[k] - low[k]) / 2.0);
+        [half[3] + THICK * half[0], half[2] + THICK * half[1]]
+    };
+    let [a, b, c] = [1, 2, 3].map(swing);
+    let (along_x, along_y) = ((a[0] + b[0]) / 5.0, (a[1] + c[1]) / 4.0);
+    let pressure = results.footings[0].pressure.as_ref().unwrap().pressure;
+    near(pressure, (750e3 + along_x + along_y) / (1.6 * 1.8));
+    let strap = &results.concrete_straps[0];
+    // At the edge of the corner, 4.2 m from the other center, and with both signs.
+    let found = cut(strap, "E", 0.8, None);
+    near(found.shear[0], 60e3 - along_x);
+    near(found.shear[1], 60e3 + along_x);
+    let swing = a[0] * 4.2 / 5.0 + b[0] * 0.8 / 5.0;
+    near(found.moment[0], -252e3 - swing);
+    near(found.moment[1], -252e3 + swing);
 }
 
 fn spectrum() -> SpectrumOptions {
@@ -394,12 +629,17 @@ fn wrong_combined_footings_say_what_is_wrong() {
         (
             json!({"footings": [single("A", 1), single("B", 2), single("C", 3)],
                 "straps": [{"id": "T", "footings": ["A", "B"]}, {"id": "U", "footings": ["B", "C"]}]}),
-            "only one strap",
+            "footing B: Strap: two straps",
         ),
         (
             json!({"footings": [combined(json!({})), single("G", 3)],
                 "straps": [{"id": "T", "footings": ["F", "G"]}]}),
             "several columns",
+        ),
+        (
+            json!({"footings": [single("A", 1), single("B", 2)],
+                "straps": [{"id": "T", "footings": ["A", "B"], "weight": -1.0}]}),
+            "weight",
         ),
     ] {
         let found = error(foundations, None);
@@ -499,4 +739,32 @@ fn shear_along(at: f64) -> f64 {
     let right = if x > 13.0 / 3.0 { 1500e3 } else { 600e3 };
     let left = if x < 1.0 { 0.0 } else { right };
     (left - 250e3 * x).abs() / 2.0
+}
+
+#[test]
+fn what_a_strap_can_ask_for() {
+    let error = |change: Value| {
+        let (mut s, foundations) = tied();
+        let mut design = beam(change);
+        let strap = design["straps"][0].as_object_mut().unwrap();
+        strap.retain(|_, value| !value.is_null());
+        s.foundations(foundations);
+        s.concrete_design(design);
+        s.static_linear().unwrap_err().to_string()
+    };
+    for (change, text) in [
+        (json!({"stations": 1}), "stations"),
+        (json!({"section": null}), "needs `section`, `stations`"),
+        (
+            json!({"section": null, "stations": 5, "results_by_case": true}),
+            "need `section`",
+        ),
+        (
+            json!({"section": null, "stations": 5, "strength": ["Z"]}),
+            "called Z",
+        ),
+    ] {
+        let found = error(change);
+        assert!(found.contains(text), "{found}");
+    }
 }
