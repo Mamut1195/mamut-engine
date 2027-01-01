@@ -115,7 +115,8 @@ desplazamientos, en `cable_networks`, y líneas eléctricas, en `power_lines`, s
 `masonry` es `Experimental`: comprueba edificios y muros de mampostería, sin modelo, y escribe
 `masonry`; véase [ENG-MPO-001](../../provenance/ENG-MPO-001.md). `masonry_design`, en la raíz, compara
 los muros, machones, dinteles y rellenos de una estructura con las fuerzas de su análisis, y con
-`confinement` da las de los castillos y dalas de un muro agrietado; véase
+`confinement` da las de los castillos y dalas de un muro agrietado, también las de un castillo de varios
+muros, con `shared`; véase
 [ENG-MPO-002](../../provenance/ENG-MPO-002.md).
 `steelMembers` es `Experimental`: propiedades de perfiles de acero, y pandeo y resistencia de barras
 con fuerzas dadas, sin modelo. Escribe `steel_profiles` y `steel_members`. `steel_design`, en la raíz,

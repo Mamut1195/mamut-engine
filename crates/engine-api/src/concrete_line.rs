@@ -42,7 +42,7 @@ pub(crate) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     ]
 }
 
-fn minus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+pub(crate) fn minus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|i| a[i] - b[i])
 }
 
@@ -69,11 +69,15 @@ pub(crate) fn ends(e: &Execution, index: usize) -> EResult<[[f64; 3]; 2]> {
 /// Local x, y, and z of the member at `index` of the model.
 pub(crate) fn axes(e: &Execution, index: usize) -> EResult<[[f64; 3]; 3]> {
     let [a, b] = ends(e, index)?;
-    let (x, _) = unit(minus(b, a));
     let up = e.elements[index].orientation.unwrap_or([0.0, 0.0, 1.0]);
+    Ok(frame(unit(minus(b, a)).0, up))
+}
+
+/// Local axes with a given x, and z toward `up`.
+pub(crate) fn frame(x: [f64; 3], up: [f64; 3]) -> [[f64; 3]; 3] {
     let along = dot(up, x);
     let (z, _) = unit([0, 1, 2].map(|k| up[k] - along * x[k]));
-    Ok([x, cross(z, x), z])
+    [x, cross(z, x), z]
 }
 
 /// Puts members on one line, and checks that they work as one.

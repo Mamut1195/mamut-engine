@@ -728,6 +728,72 @@ pub struct MasonryDesign {
     /// Diagonals of infills, one for each member.
     #[serde(default)]
     pub struts: Vec<MasonryStrutCheck>,
+    /// Vertical ties of several walls, one for each stretch between the ends of their walls.
+    #[serde(default)]
+    pub shared_ties: Vec<MasonrySharedTie>,
+}
+
+/// Vertical tie of several walls. Its forces replace the tension and the compression of the tie
+/// in each [`MasonryConfinement`], and not its shears.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonrySharedTie {
+    /// Name given.
+    pub tie: String,
+    /// Global.
+    pub ends: [[f64; 3]; 2],
+    /// Those that have it there.
+    pub walls: Vec<MasonrySharingWall>,
+    /// Those of the model that stand in it.
+    #[serde(default)]
+    pub members: Vec<u32>,
+    /// The largest one, if something pulls it.
+    #[serde(default)]
+    pub tension: Option<MasonrySharedForce>,
+    /// The largest one, if something presses it, with all of the struts that land on each end.
+    #[serde(default)]
+    pub compression: Option<MasonrySharedForce>,
+}
+
+/// Wall of a [`MasonrySharedTie`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonrySharingWall {
+    /// ID given.
+    pub wall: String,
+    /// Story, for a group.
+    #[serde(default)]
+    pub story: Option<String>,
+    /// ID of the tie in this wall.
+    pub tie: String,
+    /// That of its [`MasonryConfinement`].
+    pub state: String,
+}
+
+/// Whole force of a tie of several walls: the sum of `walls` and `bars`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonrySharedForce {
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum` of a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// From 0 at the first of the ends of the tie to 1 at the second.
+    pub position: f64,
+    /// Its size.
+    pub force: f64,
+    /// What each wall gives, in their order; zero while it is not cracked.
+    pub walls: Vec<f64>,
+    /// What makes the axial force of the members count once.
+    pub bars: f64,
+    /// With a spectrum, the part that adds extremes: the largest force in a single sense is
+    /// between `force` less this, and `force`.
+    #[serde(default)]
+    pub seismic: Option<f64>,
+    /// Of its section, if some wall gives it.
+    #[serde(default)]
+    pub strength: Option<f64>,
+    /// Force over strength.
+    #[serde(default)]
+    pub utilization: Option<f64>,
 }
 
 /// Wall, pier, or spandrel under its forces.
@@ -1037,6 +1103,16 @@ impl MasonryDesign {
             force(&mut strut.strength);
             force(&mut strut.worst.force);
             strut.tension.iter_mut().for_each(force);
+        }
+        for tie in &mut self.shared_ties {
+            tie.ends.iter_mut().flatten().for_each(length);
+            for own in tie.tension.iter_mut().chain(&mut tie.compression) {
+                force(&mut own.force);
+                force(&mut own.bars);
+                own.walls.iter_mut().for_each(force);
+                own.seismic.iter_mut().for_each(force);
+                own.strength.iter_mut().for_each(force);
+            }
         }
     }
 }

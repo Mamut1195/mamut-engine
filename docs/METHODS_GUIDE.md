@@ -2966,6 +2966,43 @@ corner to corner:
 These forces start from those of the whole section, so they **replace** the axial force and the shear in
 the plane that the analysis gives to the same bars: do not add them. `governing` does not include them.
 
+**A vertical tie of several walls**, at a corner, a T, or a crossing, has the same name in `shared` in each
+of them:
+
+```toml
+ties = [
+  { id = "K1", at = -2, section = "tie", shared = "corner" },
+  { id = "K2", at = 2, section = "tie" },
+]
+```
+
+None of the records of those walls has its whole force. `masonry_design.shared_ties` does, and it
+**replaces** their `tension` and `compression`. Each record is for a stretch between two heights, `ends`,
+where some of the walls start or end. Give a strip a position at the heights where another wall ends; by
+default it has one at every line of nodes.
+
+- In every case and place, `force` is the sum of `walls`, what each wall gives there, and of `bars`.
+- A wall gives nothing until it cracks: its own masonry carries its part.
+- The engine finds the members of the model that stand in the tie, `members`. Their axial force of the
+  analysis, N, is in the cut of each group or strip that has them, and `bars` makes it count once: with `k`
+  cracked walls that have the bar, it is `(1 − k) N`. So a bar may be in all the cuts, in one, or in none.
+  If no wall cracks, the force is N. A wall shares the force of a bar in its cut among all its ties, so for
+  an interior tie the cut that has the bar changes the result.
+- `compression` is at one end, with the struts that land on that end.
+- The shears stay in the record of each wall, because each strut pushes along its own wall. Two that land
+  on the same end have a resultant, but what a section resists at an angle is not statics.
+
+Every wall keeps its moment **out of its plane**. With it the whole corner is in equilibrium, and the tie
+does not take it: ask for `out_of_plane`, or look at `left_out`.
+
+With a spectrum every term takes its own extreme, and the shear of each wall both senses. The largest force in
+a single sense is never over `force`, nor under `force − seismic`, and it can be far below: in the example,
+with one mass at the corner, `force` is 261 kN and the real one 74. About half of that comes from a bar that is
+in both cuts, which adds its seismic part again. If the corner governs, compare it also with static cases.
+
+The walls need the same cases in `strength`. Their ties have to be in the same place, within half a
+thickness, and with sections of the same axial strength. Nothing but the bars of the tie may be in two cuts.
+
 `struts` says which members stand for the diagonals of each of `infills`. Give them the element
 `truss3d.linear`, and the area of the strut: `stiffness_share` is 1 when E·A is that of the diagonal. A
 linear analysis also pulls the other diagonal, and `tension` says how much: with two diagonals, give
@@ -2974,7 +3011,9 @@ each one half of the area and compare the sum, or use members that only push in 
 [Example](../crates/engine-api/fixtures/input/valid/masonry-design.json): a wall with an opening, made
 of shells, two walls of members, and a frame with an infill.
 [Another](../crates/engine-api/fixtures/input/valid/masonry-confinement.json): a confined wall of two
-stories, of shells with its ties as columns and beams. Derivation, tests, and limits:
+stories, of shells with its ties as columns and beams.
+[And another](../crates/engine-api/fixtures/input/valid/masonry-shared-ties.json): a corner and a T that
+share their ties. Derivation, tests, and limits:
 [ENG-MPO-002](../provenance/ENG-MPO-002.md).
 
 ### 7.6.9. Steel members

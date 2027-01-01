@@ -735,3 +735,538 @@ fn mistakes_of_the_ties_say_where_they_are() {
     };
     rejected(0, &bare, "needs `origin`");
 }
+
+/// Bars that stand on the ground, or on each other, with nothing else between them, so that every
+/// cut is known by hand: foot, height, direction of local y, and the force on its top in each case.
+type Standing<'a> = ([f64; 3], f64, [f64; 2], &'a [[f64; 3]]);
+
+fn standing(bars: &[Standing<'_>]) -> Value {
+    let mut input = parse(CONFINED);
+    let node = input["model"]["nodes"][0].clone();
+    let member = input["model"]["members"][0].clone();
+    let support = input["model"]["supports"][0].clone();
+    let mut points: Vec<[f64; 3]> = vec![];
+    let (mut members, mut loads) = (vec![], vec![vec![]; bars[0].3.len()]);
+    for (i, &(foot, height, [x, y], forces)) in bars.iter().enumerate() {
+        let ends = [foot, [foot[0], foot[1], foot[2] + height]].map(|point| {
+            let found = points.iter().position(|p| *p == point);
+            found.unwrap_or_else(|| {
+                points.push(point);
+                points.len() - 1
+            }) + 1
+        });
+        let mut own = member.clone();
+        own["id"] = json!(i + 1);
+        own["nodes"] = json!(ends);
+        own["section"] = json!("muro");
+        own["orientation"] = json!([-y, x, 0]);
+        members.push(own);
+        for (loads, force) in loads.iter_mut().zip(forces) {
+            let values = ["Ux", "Uy", "Uz"].iter().zip(force);
+            let values: Vec<_> = values.map(|(d, v)| json!({"dof": d, "value": v})).collect();
+            loads.push(json!({"node": ends[1], "values": values}));
+        }
+    }
+    let put = |mut base: Value, key: &str, values: [Value; 2]| {
+        base["id"] = values[0].clone();
+        base[key] = values[1].clone();
+        base
+    };
+    let nodes = points.iter().enumerate();
+    input["model"]["nodes"] = nodes
+        .clone()
+        .map(|(i, p)| put(node.clone(), "coordinates", [json!(i + 1), json!(p)]))
+        .collect();
+    input["model"]["supports"] = nodes
+        .filter(|(_, p)| p[2] == 0.0)
+        .map(|(i, _)| {
+            put(
+                support.clone(),
+                "node",
+                [json!(format!("s{i}")), json!(i + 1)],
+            )
+        })
+        .collect();
+    input["model"]["members"] = json!(members);
+    for key in ["shells", "stories", "groups"] {
+        input["model"].as_object_mut().unwrap().remove(key);
+    }
+    let cases = loads.into_iter().enumerate();
+    input["cases"] = cases
+        .map(|(i, loads)| json!({"name": CASES[i], "loads": loads}))
+        .collect();
+    input["combinations"] = json!([]);
+    input["masonry_design"]["walls"] = json!([]);
+    input
+}
+
+const CASES: [&str; 3] = ["a", "b", "c"];
+
+/// A confined wall with ties at some distances from its middle; those with a name are shared.
+fn with_ties(source: Value, length: f64, ties: &[(f64, &str)]) -> Value {
+    let mut wall = source;
+    wall["masonry"] = json!("tabique");
+    wall["length"] = json!(length + 0.15);
+    wall["thickness"] = json!(0.15);
+    wall["strength"] = json!(CASES);
+    let ties = ties.iter().enumerate().map(|(i, (at, name))| {
+        let mut tie = json!({"id": format!("K{i}"), "at": at});
+        if !name.is_empty() {
+            tie["shared"] = json!(name);
+        }
+        tie
+    });
+    wall["confinement"] = json!({"ties": ties.collect::<Vec<_>>()});
+    wall
+}
+
+/// The largest pull and push of each shared tie; zero for none.
+fn whole(document: &Value) -> Vec<[f64; 2]> {
+    let ties = list(&document["masonry_design"]["shared_ties"]).iter();
+    let found = ties.map(|tie| {
+        ["tension", "compression"].map(|key| {
+            let own = &tie[key];
+            if own.is_null() {
+                return 0.0;
+            }
+            // What the record says that it adds.
+            let walls: f64 = list(&own["walls"]).iter().map(number).sum();
+            near(walls + number(&own["bars"]), number(&own["force"]), 1e-9);
+            number(&own["force"])
+        })
+    });
+    found.collect()
+}
+
+/// A corner of walls of 4 and 3 m, 2.8 m high, whose first tie is the same, in three cases that
+/// push them both ways, together and against each other.
+///
+/// By hand, a wall with its load P in the middle and a push V away from the corner gives the tie
+/// a pull V h / b − P / 2, and one toward it −P / 2. The strut then lands at the foot of the tie,
+/// and there the push is P / 2 − V h / b in both cases; at its top it is P / 2.
+#[test]
+fn a_corner_takes_both_walls_and_its_bar_once() {
+    let (height, loads) = (2.8, [50e3, 35e3]);
+    let bar = [6e3, -15e3, 4e3];
+    let by_hand = |pushes: [[f64; 3]; 2], cracked: [bool; 2]| {
+        let mut most = [0.0_f64; 2];
+        for case in 0..3 {
+            let (mut pull, mut foot, mut top) = (bar[case], -bar[case], -bar[case]);
+            for wall in (0..2).filter(|i| cracked[*i]) {
+                let arm = pushes[wall][case] * height / [4.0, 3.0][wall];
+                pull += arm.max(0.0) - loads[wall] / 2.0;
+                foot += loads[wall] / 2.0 - arm;
+                top += loads[wall] / 2.0;
+            }
+            most = [most[0].max(pull), most[1].max(foot).max(top)];
+        }
+        most
+    };
+    let solve = |pushes: [[f64; 3]; 2], held: [bool; 2]| {
+        let [a, b] = [0, 1].map(|wall| {
+            [0, 1, 2].map(|case| {
+                let push = pushes[wall][case];
+                let along = [[push, 0.0], [0.0, push]][wall];
+                [along[0], along[1], -loads[wall]]
+            })
+        });
+        let tie = bar.map(|n| [0.0, 0.0, n]);
+        let mut input = standing(&[
+            ([2.0, 0.0, 0.0], height, [1.0, 0.0], &a),
+            ([0.0, 1.5, 0.0], height, [0.0, 1.0], &b),
+            ([0.0, 0.0, 0.0], height, [1.0, 0.0], &tie),
+        ]);
+        input["model"]["stories"] = json!([{"id": "P1", "bottom": 0, "top": height}]);
+        let members = |own: u32, held: bool| if held { vec![own, 3] } else { vec![own] };
+        input["model"]["groups"] = json!([{"id": "A", "members": members(1, held[0])},
+            {"id": "B", "members": members(2, held[1])}]);
+        input["masonry_design"]["walls"] = json!([
+            with_ties(
+                json!({"id": "A", "group": "A", "along": [1, 0, 0], "origin": [2, 0]}),
+                4.0,
+                &[(-2.0, "corner"), (2.0, "")],
+            ),
+            // From its far end to the corner.
+            with_ties(
+                json!({"id": "B", "group": "B", "along": [0, -1, 0], "origin": [0, 1.5]}),
+                3.0,
+                &[(-1.5, ""), (1.5, "corner")],
+            ),
+        ]);
+        solved(&input)
+    };
+    let strong = [[130e3, -120e3, 130e3], [110e3, -100e3, -100e3]];
+    let weak = [10e3, -9e3, 8e3];
+    for held in [[true, true], [true, false], [false, true], [false, false]] {
+        for (pushes, cracked) in [
+            (strong, [true, true]),
+            ([strong[0], weak], [true, false]),
+            ([weak, strong[1]], [false, true]),
+            ([weak, weak], [false, false]),
+        ] {
+            let document = solve(pushes, held);
+            let tie = &document["masonry_design"]["shared_ties"][0];
+            assert_eq!(tie["members"], json!([3]));
+            for (wall, cracked) in list(&tie["walls"]).iter().zip(cracked) {
+                assert_eq!(wall["state"] == "diagonal", cracked, "{tie}");
+                assert_eq!(wall["story"], "P1");
+            }
+            let hand = by_hand(pushes, cracked);
+            for (found, hand) in whole(&document)[0].iter().zip(hand) {
+                near(*found, hand, 1e-9);
+            }
+        }
+    }
+    // 91 − 25 + 102.67 − 17.5 + 6, in the case that pushes both walls away.
+    let document = solve(strong, [true, true]);
+    let tension = &document["masonry_design"]["shared_ties"][0]["tension"];
+    near(number(&tension["force"]), 157_166.666_666_667, 1e-9);
+    near(number(&tension["bars"]), -6e3, 1e-9);
+    assert_eq!(tension["from"], "a");
+    assert!(tension["side"].is_null() && tension["seismic"].is_null());
+}
+
+/// An interior tie of a wall of 2 and 3 m where a slanted wall starts and another one ends, one of
+/// them a strip and the other a member that goes down.
+#[test]
+fn a_crossing_takes_every_wall_at_its_angle() {
+    let pushes = [
+        [140e3, -150e3, 130e3],
+        [90e3, -80e3, -85e3],
+        [95e3, 90e3, -100e3],
+    ];
+    let loads = [60e3, 30e3, 25e3];
+    let bar = [-8e3, 12e3, 5e3];
+    let toward = [[1.0, 0.0], [0.6, 0.8], [0.0, -1.0]];
+    let forces = [0, 1, 2].map(|wall| {
+        let [x, y] = toward[wall];
+        pushes[wall].map(|push| [push * x, push * y, -loads[wall]])
+    });
+    let tie = bar.map(|n| [0.0, 0.0, n]);
+    let mut input = standing(&[
+        ([2.5, 0.0, 0.0], 2.5, toward[0], &forces[0]),
+        ([2.75, 1.0, 0.0], 2.5, toward[1], &forces[1]),
+        ([2.0, -1.5, 0.0], 2.5, toward[2], &forces[2]),
+        ([2.0, 0.0, 0.0], 2.5, [1.0, 0.0], &tie),
+    ]);
+    let down = &mut input["model"]["members"][2];
+    down["nodes"] = json!([down["nodes"][1], down["nodes"][0]]);
+    input["model"]["stories"] = json!([{"id": "P1", "bottom": 0, "top": 2.5}]);
+    input["model"]["strips"] = json!([{"id": "B", "members": [2], "from": [2.75, 1, 0],
+        "to": [2.75, 1, 2.5], "orientation": [-0.8, 0.6, 0]}]);
+    input["masonry_design"]["walls"] = json!([
+        with_ties(
+            json!({"id": "A", "group": "A", "along": [1, 0, 0], "origin": [2.5, 0]}),
+            5.0,
+            &[(-2.5, ""), (-0.5, "tee"), (2.5, "")],
+        ),
+        with_ties(
+            json!({"id": "B", "strip": "B"}),
+            2.5,
+            &[(-1.25, "tee"), (1.25, "")]
+        ),
+        // Upside down, local y goes away from the tie.
+        with_ties(
+            json!({"id": "C", "member": 3}),
+            3.0,
+            &[(-1.5, ""), (1.5, "tee")]
+        ),
+    ]);
+    for held in [true, false] {
+        let members = if held { vec![1, 4] } else { vec![1] };
+        input["model"]["groups"] = json!([{"id": "A", "members": members}]);
+        let mut hand = [0.0_f64; 2];
+        for case in 0..3 {
+            let [a, b, c] = [0, 1, 2].map(|wall| pushes[wall][case]);
+            // The tie has 2.5 of the 5 m. Its wall also shares the bar that its cut has.
+            let own = if held { bar[case] / 2.0 } else { bar[case] };
+            let lift = a.abs() * 2.5 / 5.0;
+            let still = own - (loads[0] + loads[1] + loads[2]) / 2.0;
+            let [b, c] = [b * 2.5 / 2.5, c * 2.5 / 3.0];
+            let pull = still + lift + b.max(0.0) + c.max(0.0);
+            // A strut of the long wall lands at each end.
+            hand = [hand[0].max(pull), hand[1].max(-still).max(-still - b - c)];
+        }
+        let document = solved(&input);
+        let found = whole(&document)[0];
+        near(found[0], hand[0], 1e-9);
+        near(found[1], hand[1], 1e-9);
+        let states = &document["masonry_design"]["shared_ties"][0]["walls"];
+        assert!(
+            list(states).iter().all(|w| w["state"] == "diagonal"),
+            "{states}"
+        );
+    }
+}
+
+/// A wall of one piece beside another with a horizontal tie half way up.
+#[test]
+fn a_tie_has_a_stretch_between_the_ends_of_its_walls() {
+    let none = [[0.0; 3]; 2];
+    let mut input = standing(&[
+        (
+            [2.0, 0.0, 0.0],
+            2.8,
+            [1.0, 0.0],
+            &[130e3, -130e3].map(|v| [v, 0.0, -50e3]),
+        ),
+        ([0.0, 1.5, 0.0], 1.4, [0.0, 1.0], &none),
+        (
+            [0.0, 1.5, 1.4],
+            1.4,
+            [0.0, 1.0],
+            &[110e3, -110e3].map(|v| [0.0, v, -35e3]),
+        ),
+    ]);
+    let wall = |id: &str, member: u32, half: f64| {
+        let ties = [(-half, "corner"), (half, "")];
+        let mut wall = with_ties(json!({"id": id, "member": member}), 2.0 * half, &ties);
+        wall["strength"] = json!(["a", "b"]);
+        wall
+    };
+    let walls = json!([wall("A", 1, 2.0), wall("low", 2, 1.5), wall("high", 3, 1.5)]);
+    input["masonry_design"]["walls"] = walls;
+    let document = solved(&input);
+    let ties = list(&document["masonry_design"]["shared_ties"]);
+    assert_eq!(ties.len(), 2);
+    for (tie, (bottom, top, wall)) in ties.iter().zip([(0.0, 1.4, "low"), (1.4, 2.8, "high")]) {
+        assert_eq!(tie["walls"][1]["wall"], wall);
+        for (end, z) in list(&tie["ends"]).iter().zip([bottom, top]) {
+            for (found, hand) in list(end).iter().zip([0.0, 0.0, z]) {
+                near(number(found), hand, 1e-9);
+            }
+        }
+        assert!(tie["members"].is_null());
+    }
+    let [low, high] = [whole(&document)[0], whole(&document)[1]];
+    let share = (50e3 + 35e3) / 2.0;
+    near(low[0], 130e3 * 0.7 + 110e3 * 2.8 / 3.0 - share, 1e-9);
+    near(high[0], 130e3 * 0.7 + 110e3 * 1.4 / 3.0 - share, 1e-9);
+    // Half way up, only the strut of the higher wall lands on the tie.
+    near(low[1], 130e3 * 0.7 + 110e3 * 2.8 / 3.0 + share, 1e-9);
+    near(high[1], 110e3 * 1.4 / 3.0 + share, 1e-9);
+}
+
+/// Three walls of shells: a corner, and a wall that starts inside another and does not crack.
+const SHARED: &str = include_str!("../fixtures/input/valid/masonry-shared-ties.json");
+const HEIGHT: f64 = 2.5;
+
+/// At both levels: the ties that balance the cut of each cracked wall, what the one that does not
+/// crack keeps, and the moments out of their planes, against the loads alone.
+#[test]
+fn a_corner_of_shells_is_in_equilibrium() {
+    let mut input = parse(SHARED);
+    for wall in input["masonry_design"]["walls"].as_array_mut().unwrap() {
+        wall["strength"] = json!(["G+E"]);
+    }
+    let document = solved(&input);
+    let results = results(&document, "G+E");
+    let shared = ["corner", "tee"].map(|name| {
+        named(
+            &document["masonry_design"]["shared_ties"],
+            "tie",
+            &json!(name),
+        )
+    });
+    assert_eq!(shared[1]["walls"][1]["state"], "uncracked");
+    let plus = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|i| a[i] + b[i]);
+    // `[Fz, Mx, My]` about the origin of the plan of some `[Fz, Mx, My]` at a place.
+    let moved = |[x, y]: [f64; 2], [n, mx, my]: [f64; 3]| [n, mx + y * n, my - x * n];
+    // The same from `[N, My, Mz]` of a vertical bar or strip, by its local z.
+    let global = |z: &Value, place: [f64; 2], station: &Value| {
+        let [zx, zy] = [0, 1].map(|i| number(&z[i]));
+        let [n, my, mz] = [0, 4, 5].map(|i| number(&station["forces_local"][i]));
+        moved(place, [n, zy * my + zx * mz, zy * mz - zx * my])
+    };
+    let end = |list: &Value, level: usize| {
+        let all = self::list(list);
+        all[level * (all.len() - 1)].clone()
+    };
+    let strip = |id: &str, level: usize| {
+        let own = named(&input["model"]["strips"], "id", &json!(id));
+        let place = [0, 1].map(|i| number(&own["from"][i]));
+        let found = named(&results["strips"], "id", &json!(id));
+        let station = end(&found["stations"], level);
+        let shear = number(&station["forces_local"][1]).abs();
+        (global(&own["orientation"], place, &station), shear)
+    };
+    let bar = |tie: usize, place: [f64; 2], level: usize| {
+        let id = end(&shared[tie]["members"], level);
+        let own = named(&input["model"]["members"], "id", &id);
+        let found = named(&results["members"], "id", &id);
+        let station = end(&found["stations"], level);
+        global(&own["orientation"], place, &station)
+    };
+    let mut hand = [f64::NEG_INFINITY; 2];
+    for (level, key) in ["bottom", "top"].into_iter().enumerate() {
+        let group = |owner: &Value, key: &str| {
+            let groups = &owner["stories"][0]["groups"];
+            named(groups, "id", &json!("A"))[key].clone()
+        };
+        let own = group(results, key);
+        let point = group(&document, &format!("{key}_point"));
+        let place = [0, 1].map(|i| number(&point[i]));
+        let a = moved(place, [2, 3, 4].map(|i| number(&own[i])));
+        let (b, push_b) = strip("B", level);
+        let lift = [number(&own[0]).abs() * HEIGHT / 5.0, push_b * HEIGHT / 3.0];
+        // Wall A has ties at 0, 2, and 5 m along X, and wall B at 0 and 3 m along Y.
+        let couple = [(-a[2] - 2.5 * a[0]) / 5.0, (b[1] - 1.5 * b[0]) / 3.0];
+        let [a0, a1, a2] = [0.2 * a[0] - couple[0], 0.5 * a[0], 0.3 * a[0] + couple[0]];
+        let [b0, b1] = [b[0] / 2.0 - couple[1], b[0] / 2.0 + couple[1]];
+        let bars = [bar(0, [0.0, 0.0], level), bar(1, [2.0, 0.0], level)];
+        // Both walls push away from the corner, so their struts start at its top. Inside wall A
+        // one lands at the foot and the other at the top.
+        let corner = a0 + b0 - bars[0][0];
+        hand[0] = hand[0].max(corner + level as f64 * (lift[0] + lift[1]));
+        hand[1] = hand[1].max(a1 + lift[0]);
+        // With the struts, the lines of the ties balance the whole corner.
+        let mut sum = [0.0, a[1], b[2]];
+        for (place, force) in [
+            ([0.0, 0.0], corner),
+            ([2.0, 0.0], a1),
+            ([5.0, 0.0], a2),
+            ([0.0, 3.0], b1),
+        ] {
+            sum = plus(sum, moved(place, [force, 0.0, 0.0]));
+        }
+        sum = plus(sum, strip("C", level).0);
+        // Two cuts have each shared bar: its axial force is already out at the corner.
+        sum = plus(sum, [0.0, -bars[0][1], -bars[0][2]]);
+        sum = plus(sum, bars[1].map(|v| -v));
+        let mut loads = [0.0_f64; 3];
+        for load in list(&input["cases"]).iter().flat_map(|c| list(&c["loads"])) {
+            let node = named(&input["model"]["nodes"], "id", &load["node"]);
+            let [x, y] = [0, 1].map(|i| number(&node["coordinates"][i]));
+            let [fx, fy, fz] = ["Ux", "Uy", "Uz"].map(|dof| {
+                let mut values = list(&load["values"]).iter();
+                let found = values.find(|v| v["dof"] == dof);
+                found.map_or(0.0, |v| number(&v["value"]))
+            });
+            // Every load is at the top.
+            let arm = HEIGHT * (1.0 - level as f64);
+            loads = plus(loads, moved([x, y], [fz, -arm * fy, arm * fx]));
+        }
+        for (found, load) in sum.into_iter().zip(loads) {
+            assert!(
+                (found - load).abs() < 1e-3,
+                "{key}: {sum:?} is not {loads:?}"
+            );
+        }
+    }
+    for (tie, hand) in shared.iter().zip(hand) {
+        near(number(&tie["tension"]["force"]), hand, 1e-9);
+        near(
+            number(&tie["tension"]["utilization"]),
+            hand / (0.9 * 4.0 * 71e-6 * 420e6),
+            1e-9,
+        );
+    }
+}
+
+/// With one mass in one direction the earthquake is a force of either sign on it, so the largest
+/// force in a single sense is that of two static cases.
+#[test]
+fn a_spectrum_is_never_under_a_single_sense() {
+    let mut input = parse(SHARED);
+    let (mass, acceleration) = (60e3, 3.0);
+    let corner = list(&input["model"]["nodes"])
+        .iter()
+        .find(|n| {
+            let at = list(&n["coordinates"]).iter().map(number);
+            at.eq([0.0, 0.0, HEIGHT])
+        })
+        .unwrap()["id"]
+        .clone();
+    let force = json!([{"node": corner, "values": [
+        {"dof": "Ux", "value": mass * acceleration}]}]);
+    input["cases"][1]["loads"] = force;
+    for wall in input["masonry_design"]["walls"].as_array_mut().unwrap() {
+        wall["strength"] = json!(["G+E", "G-E"]);
+    }
+    let real = solved(&input);
+    input["model"]["masses"] = json!([{"id": "m", "node": corner, "values": [
+        {"dof": "Ux", "value": mass}]}]);
+    input["combinations"] = json!([]);
+    for wall in input["masonry_design"]["walls"].as_array_mut().unwrap() {
+        wall["strength"] = json!(["earthquake"]);
+    }
+    let spectrum = json!([{"pairs": [[0.0, acceleration], [9.0, acceleration]], "damping": 0.05,
+        "units": "periodSecondsAccelerationMetersPerSecondSquared",
+        "interpolation": "linear", "extrapolation": "error"}]);
+    input["analyses"] = json!([{"method": "responseSpectrum", "options": {"mode_count": 1,
+        "mass_kind": "lumped", "modal_combination": "cqc", "directional_combination": "srss",
+        "directional_factors": [1.0],
+        "directions": [{"direction": [1.0, 0.0, 0.0], "residual_acceleration": acceleration,
+            "spectra": spectrum}],
+        "combinations": [{"id": "earthquake", "static_loads": [{"case": "G", "factor": 1.0}],
+            "spectrum_factor": 1.0}]}}]);
+    let safe = solved(&input);
+    let of = |document: &Value, i: usize, key: &str| {
+        document["masonry_design"]["shared_ties"][i][key].clone()
+    };
+    for i in 0..2 {
+        for (key, side) in [("tension", "maximum"), ("compression", "minimum")] {
+            let (real, safe) = (of(&real, i, key), of(&safe, i, key));
+            assert_eq!(safe["side"], side);
+            let (real, force) = (number(&real["force"]), number(&safe["force"]));
+            assert!(
+                real <= force * (1.0 + 1e-9),
+                "{i} {key}: {real} is over {force}"
+            );
+            assert!(
+                force - number(&safe["seismic"]) <= real * (1.0 + 1e-9),
+                "{i} {key}"
+            );
+        }
+    }
+}
+
+#[test]
+fn mistakes_of_a_shared_tie_say_where_they_are() {
+    let rejected = |change: &dyn Fn(&mut Value), text: &str| {
+        let mut input = parse(SHARED);
+        change(&mut input);
+        let report = format!("{:?}", engine_api::validate(&input.to_string()));
+        assert!(report.contains(text), "{report}");
+    };
+    // Walls A, B, and C, and the ties of B.
+    let wall = |i: usize, change: &'static dyn Fn(&mut Value)| {
+        move |d: &mut Value| change(&mut d["masonry_design"]["walls"][i])
+    };
+    rejected(
+        &wall(1, &|w| {
+            w["confinement"]["ties"][0]["shared"] = json!("other")
+        }),
+        "shared tie corner: it needs two walls",
+    );
+    rejected(
+        &wall(1, &|w| {
+            w["confinement"]["ties"][1]["shared"] = json!("corner")
+        }),
+        "wall B: confinement: Duplicate shared tie corner",
+    );
+    rejected(
+        &wall(1, &|w| w["confinement"]["ties"][0]["at"] = json!(-1.4)),
+        "shared tie corner: walls A and B put it in different places, 0.100 m apart",
+    );
+    rejected(
+        &wall(1, &|w| w["strength"] = json!(["G+E"])),
+        "shared tie corner: walls A and B need the same `strength`",
+    );
+    rejected(
+        &wall(1, &|w| {
+            w["confinement"]["ties"][0]["section"] = json!("castillo ancho")
+        }),
+        "shared tie corner: sections castillo and castillo ancho do not resist the same",
+    );
+    rejected(
+        &|d| d["model"]["strips"][0]["positions"] = json!([0, 0.5]),
+        "shared tie corner: strip B needs `positions`",
+    );
+    let shell = |d: &mut Value| {
+        let first = d["model"]["groups"][0]["shells"][0].clone();
+        let own = d["model"]["strips"][0]["shells"].as_array_mut().unwrap();
+        own.push(first);
+    };
+    rejected(&shell, "shared tie corner: walls A and B both have element");
+}

@@ -111,6 +111,21 @@ pub(in crate::run) fn pair_extremes(found: &mut [Forces<'_>]) {
     }
 }
 
+/// Every mix of the greatest and the least values of three forces, from the rows of both extremes
+/// of a spectrum, each with its own force at its value: whatever acts together is between them.
+pub(in crate::run) fn mixes(greatest: &[[f64; 3]], least: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let mixes = (0..8).map(|mix| {
+        [0, 1, 2].map(|i| {
+            if mix >> i & 1 == 0 {
+                greatest[i][i]
+            } else {
+                least[i][i]
+            }
+        })
+    });
+    mixes.collect()
+}
+
 /// Results of a case or combination: one alone, or both extremes of one with a spectrum.
 pub(in crate::run) type Extremes<'d> = Vec<(&'d Value, Option<&'static str>)>;
 

@@ -4700,6 +4700,7 @@ const MASONRY_CONFINEMENT_TIES: &[Field] = &[
     need("id", Text),
     need("at", Number),
     may("section", Text),
+    may("shared", Text),
 ];
 
 const MASONRY_CONFINEMENT: &[Field] = &[

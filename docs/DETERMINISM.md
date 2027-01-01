@@ -486,7 +486,8 @@ MAM-1055, 2026-12-31: the rounds of a slab that cracks go back when they move aw
 `concrete-slabs` by up to 1.4e-4. The shrinkage now shortens the bars, which changes the rounding of
 `concrete-reinforcement`: 4e-7 of a deflection of 4e-18 m. The other hashes remain identical.
 
-MAM-1055, 2027-01-01: new case `masonry-confinement`. The other hashes remain identical.
+MAM-1055, 2027-01-01: new cases `masonry-confinement` and, later, `masonry-shared-ties`. The other hashes remain
+identical.
 
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
@@ -608,6 +609,7 @@ native/wasm and debug/release:
 | anchored-bars | `c31d9eb2b169069fb8cea140bf68c2930ddce9e34b1bee576215624969d0e2a1` |
 | chosen-cuts | `56e0b9d8efe062ffb4cc40d3f11f0e6c64608e0d4bb34fcd5f31ae1fa44c9848` |
 | masonry-confinement | `c25af7ad7e72bc472f1b98aa3a286156810ef8cdaa9a6977faff0264adafc540` |
+| masonry-shared-ties | `a7477d65896af23db0c0ece16ce0fb4b2d97ac3fdff85ff743d6a13aab4c49d4` |
 
 The hashes record this version of the contract, engine and cases; legitimate changes
 may alter them. The table is the reproducible reference; tests compare

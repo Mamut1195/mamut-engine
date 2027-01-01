@@ -5,7 +5,7 @@
 - Rol: implementador.
 - Contrato implementado: `masonry_design` en `engine-input/1` y en `results/1`, y `engine_design::masonry::demand`. Los modos, las diagonales y el muro que se dobla son los de ENG-MPO-001, sin cambios.
 - Fuentes permitidas usadas: en las secciones 1 a 5, ninguna; es estática. En la 6, las que cita, solo para comparar.
-- Derivaciones propias: las de las secciones 1 a 3 y 6.
+- Derivaciones propias: las de las secciones 1 a 3, 6 y 7.
 - Código de terceros copiado: ninguno.
 - Validación: `crates/engine-design/tests/masonry_demand.rs` y `crates/engine-api/tests/masonry_design.rs`.
 - Comparación con oráculo: no.
@@ -103,3 +103,52 @@ Límites:
 - No se comparan juntos la tracción y el cortante de un castillo: la regla, como el corte por fricción, es de cada norma. Las dos fuerzas se dan por separado, cada una con su caso.
 - Lo que la losa dobla la dala, y lo que va fuera del plano, sigue siendo lo del análisis.
 - El análisis no se repite con el muro agrietado: el reparto entre muros es el que dé la rigidez del modelo.
+
+## 7. Castillo de varios muros
+
+Amp, subagente · 2027-01-01. `shared` en los castillos de `confinement`, y `shared_ties` en los resultados. Derivación propia.
+
+**Reparto.** Un corte horizontal del conjunto cruza los muros y la barra del castillo. Cada muro agrietado `w` equilibra su corte con sus castillos y sus puntales, como en la sección 6, y da `T_w` al castillo común. Si `k` de esos cortes llevan la barra, su axil elástico `N` está `k` veces en la suma de los cortes y una en el conjunto. Como actúa en el eje del castillo, lo que sobra o falta se pone ahí:
+
+```text
+T = Σ T_w + (1 − k) N
+```
+
+Un muro sin agrietar no pasa nada al castillo: sus láminas siguen con lo suyo. Sin ninguno agrietado, `T = N`.
+
+**Equilibrio.** La suma de fuerzas verticales es exacta, y la de momentos también, con dos cosas que no son axiles de castillos:
+
+- el momento fuera del plano de cada muro, que sigue en él;
+- la flexión propia de la barra, que está en los `k` cortes y cuenta `k − 1` veces de más. Con la barra en un solo corte desaparece.
+
+No hace falta que los muros tengan dos castillos, ni que formen un ángulo dado: cada `T_w` sale del equilibrio de su corte completo.
+
+**Por qué el momento fuera del plano no pasa al castillo.** En una esquina de dos muros con dos castillos cada uno hay tres axiles y tres ecuaciones, y se podría resolver solo con ellos. En la esquina medida, de 4 y 3 m, daría 163,667 kN en vez de 162,280: la diferencia son `2,263/4 + 2,461/3` de esos momentos. Pero:
+
+1. el análisis los da repartidos a lo largo de cada muro, y pasarlos a la esquina rompe el equilibrio de cada corte;
+2. con más de dos muros hay más de una solución, y con dos seguidos ninguna;
+3. el muro ya los comprueba con `out_of_plane`, o los dice en `left_out`. Pasarlos además al castillo los contaría dos veces.
+
+**Compresión.** Un puntal descarga en un extremo del castillo, no en los dos. En cada extremo se suman solo los que llegan a él: la de dos muros cuyos puntales llegan a extremos distintos no es la suma de sus mayores.
+
+**Tramos.** Los muros pueden empezar y acabar a alturas distintas, como uno con una dala intermedia. Entre cada dos de esas alturas están los mismos muros. Los muros que se tocan se pasan fuerza de nudo a nudo a lo largo del castillo, así que `T_w` va a saltos. Por eso la suma se hace en los extremos del tramo y, dentro, solo donde todos los muros agrietados tienen un corte. Una franja con `positions` necesita una en cada extremo; sin ella, la entrada se rechaza.
+
+**Espectro.** El documento da, en cada corte, el valor de dos fuerzas cuando la tercera es máxima. Eso no acota una suma de ellas ni dice nada entre cortes. Cada término es una combinación lineal de respuestas, y su máximo no pasa de la suma de los máximos; `|V|` es convexo, y su máximo está en un extremo. Así se toman todas las mezclas de extremos de `N`, `M` y `V` de cada corte, y el de `N` de la barra. La fuerza real no baja de la que hay sin sismo, así que el exceso no pasa de `seismic`, la parte que suma extremos.
+
+La cota puede quedar lejos. En la esquina de láminas de la tabla, con una sola masa, da 260,8 kN a tracción y 220,9 a compresión, y las fuerzas de un solo sentido son 74,3 y 120,1. De los 186 kN de más a tracción, 92 son de la barra, que está en los dos cortes, y 94 del cortante del muro largo, que se toma en el sentido contrario a su momento, como ya hace su registro. Sacar la barra de un corte quita la primera parte, pero cambia el registro del muro que la pierde. Para quitar las dos hay que combinar `T` modo a modo dentro del análisis espectral, donde los signos existen.
+
+**Empujes.** Los de dos muros que llegan al mismo extremo tienen por resultante su suma vectorial. Lo que resiste una sección a un cortante oblicuo depende de sus ramas y de la regla de interacción de cada norma: no se combinan.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Esquina de 4 y 3 m de barras sueltas, tres casos, los dos agrietados, uno solo o ninguno, y la barra en los dos cortes, en uno o en ninguno | A mano; no depende de dónde esté la barra | 10⁻⁹ |
+| Castillo interior de un muro de 2 y 3 m con otros dos a 53° y a −90°, por grupo, franja y barra hacia abajo | A mano | 10⁻⁹ |
+| Muro de una pieza junto a otro con dala intermedia | A mano, por tramos | 10⁻⁹ |
+| Esquina y T de láminas, con un muro sin agrietar | Solo las cargas: fuerza y dos momentos de todo el conjunto en el pie | 0,1 N y 0,1 N·m |
+| Espectro con una masa y una dirección | Las dos combinaciones estáticas equivalentes: entre `force − seismic` y `force` | desigualdad |
+
+Límites:
+
+- El momento fuera del plano se comprueba en cada muro. Si su mampostería no lo resiste, hace falta otro castillo o un modelo no lineal: el equilibrio no dice adónde va.
+- En un castillo interior, el muro que lleva la barra en su corte reparte su axil por longitud, como en la sección 6; si no la lleva, el axil va entero al castillo. Los dos repartos están en equilibrio.
+- Con espectro la fuerza es una cota, que puede ser varias veces la de un solo sentido. Afinarla pide otro método: combinar `T` modo a modo.

@@ -151,12 +151,23 @@ fn cracked(ties: &[f64], height: f64, [n, v, m]: [f64; 3], position: f64) -> Cra
 #[test]
 fn ties_of_two_unequal_panels_by_hand() {
     let ties = [-2.5, -0.5, 2.5];
-    let check = |forces, position, axial: [f64; 3]| {
+    let check = |forces: [f64; 3], position, axial: [f64; 3]| {
         let found = cracked(&ties, 2.5, forces, position);
         for (tie, by_hand) in found.ties.iter().zip(axial) {
             near(Some(tie.axial), by_hand);
             // Every strut lifts 50 kN, and leaves them where it lands.
             near(Some(tie.compression), 50e3 - by_hand);
+        }
+        // They go up from the foot of one tie to the top of the next one.
+        let (none, lands) = (0.0, 50e3);
+        let mut lifts = [[none, lands], [lands, lands], [lands, none]];
+        if forces[1] < 0.0 {
+            lifts.iter_mut().for_each(|own| own.reverse());
+        }
+        for (tie, by_hand) in found.ties.iter().zip(lifts) {
+            for (lift, by_hand) in tie.lifts.into_iter().zip(by_hand) {
+                near(Some(lift), by_hand);
+            }
         }
         let push: Vec<_> = found.ties.iter().map(|t| t.push).collect();
         for (push, by_hand) in push.into_iter().zip([40e3, 60e3, 60e3]) {

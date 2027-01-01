@@ -1338,6 +1338,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "semi-rigid.json",
         "masonry-design.json",
         "masonry-confinement.json",
+        "masonry-shared-ties.json",
         "slopes.json",
         "reinforced-slopes.json",
         "earth-dam.json",

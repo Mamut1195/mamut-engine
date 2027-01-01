@@ -2040,6 +2040,55 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(panel.beam_tension.force, 80, places=6)
         self.assertAlmostEqual(panel.beam_shear.force, 160, places=6)
 
+    def test_masonry_shared_tie(self):
+        """Esquina de dos muros de una barra y su castillo, cada uno con su carga, a mano."""
+        corner = engine.Structure(units="kN-m")
+        corner.allow_experimental()
+        corner.material("brick", E=4.5e6, G=1.8e6)
+        corner.section("wall", A=0.6, Iy=0.15**3 * 4 / 12, Iz=0.15 * 4**3 / 12, J=4e-3)
+        places = [(2, 0), (0, 1.5), (0, 0)]
+        # Local y a lo largo de cada muro.
+        for i, ((x, y), up) in enumerate(zip(places, [(0, 1, 0), (-1, 0, 0), (0, 1, 0)]), 1):
+            corner.node(2 * i - 1, (x, y, 0))
+            corner.node(2 * i, (x, y, 2.8))
+            corner.member(i, (2 * i - 1, 2 * i), "wall", "brick", orientation=up)
+            corner.fixed(2 * i - 1)
+        corner.node_load("push", 2, fx=130, fz=-50)
+        corner.node_load("push", 4, fy=110, fz=-35)
+        corner.node_load("push", 6, fz=6)
+        walls = [
+            {"id": name, "masonry": "brick", "member": member, "length": 2 * half + 0.15,
+             "thickness": 0.15, "strength": ["push"], "confinement": {
+                 "ties": [{"id": "near", "at": -half, "shared": "corner"},
+                          {"id": "far", "at": half}]}}
+            for name, member, half in (("A", 1, 2.0), ("B", 2, 1.5))]
+        with self.assertWarns(engine.UnitsWarning):
+            corner.masonry_design({
+                "masonries": [{"id": "brick", "cohesion": 2e5, "friction": 0.4,
+                               "tension": 1.2e5, "crushing": 3.2e6, "factors": {
+                                   "sliding": 0.6, "diagonal": 0.7, "toe_crushing": 0.65,
+                                   "rocking": 0.9}}],
+                "walls": walls})
+        tie, = corner.static_linear().masonry_design.shared_ties
+        self.assertEqual((tie.tie, tie.members), ("corner", [3]))
+        for end, height in zip(tie.ends, (0, 2.8)):
+            for found, hand in zip(end, (0, 0, height)):
+                self.assertAlmostEqual(found, hand, places=9)
+        self.assertEqual([(w.wall, w.tie, w.state, w.story) for w in tie.walls],
+                         [("A", "near", "diagonal", None), ("B", "near", "diagonal", None)])
+        assert tie.tension and tie.compression
+        # V h / b - P / 2 de cada muro, y la barra, que ninguno lleva en su corte.
+        hand = [130 * 2.8 / 4 - 25, 110 * 2.8 / 3 - 17.5]
+        for found, own in zip(tie.tension.walls, hand):
+            self.assertAlmostEqual(found, own, places=6)
+        self.assertAlmostEqual(tie.tension.bars, 6, places=6)
+        self.assertAlmostEqual(tie.tension.force, sum(hand) + 6, places=6)
+        # Los puntales salen de arriba, donde solo queda la carga.
+        self.assertAlmostEqual(tie.compression.force, 25 + 17.5 - 6, places=6)
+        self.assertAlmostEqual(tie.compression.position, 1)
+        self.assertIsNone(tie.tension.seismic)
+        self.assertIsNone(tie.tension.utilization)
+
     def test_load_envelope(self):
         beam = engine.Structure(units="kN-m")
         beam.allow_experimental()

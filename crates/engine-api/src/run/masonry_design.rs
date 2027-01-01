@@ -7,7 +7,9 @@
 //!
 //! With `confinement`, a wall that some case cracks along its diagonal also gives the forces of its
 //! concrete ties, which take those of the whole section again and not on top of their own.
-use super::concrete_members::forces::{forces, pair_extremes, Bar, Forces};
+mod shared;
+
+use super::concrete_members::forces::{forces, mixes, pair_extremes, Bar, Forces};
 use super::concrete_members::{walls::cuts, Worst};
 use super::masonry::{infill, share, write_share};
 use super::*;
@@ -34,7 +36,7 @@ pub(super) fn execute(
     for Object(wall) in &options.walls {
         cancel.check()?;
         let place = || format!("masonry_design: wall {}", wall.id);
-        for part in parts(e, wall, document)? {
+        for part in parts(e, wall, document, false)? {
             let compared = part.compare(wall, options, &sections, cancel);
             let mut record = compared.map_err(|error| place_failure(error, &place()))?;
             record["wall"] = json!(wall.id);
@@ -51,8 +53,13 @@ pub(super) fn execute(
         let place = format!("masonry_design: infill {}", strut.infill);
         struts.extend(found.map_err(|error| place_failure(error, &place))?);
     }
+    let shared = shared::execute(e, options, &sections, &walls, cancel, document)?;
     let mut found = json!({});
-    for (key, records) in [("walls", walls), ("struts", struts)] {
+    for (key, records) in [
+        ("walls", walls),
+        ("struts", struts),
+        ("shared_ties", shared),
+    ] {
         if !records.is_empty() {
             found[key] = json!(records);
         }
@@ -76,15 +83,26 @@ struct Part<'a> {
     states: Vec<Forces<'a>>,
 }
 
+/// With `apart`, the axial forces and moments of a spectrum are every mix of their extremes, and
+/// not those that act together.
 fn parts<'a>(
     e: &input::Execution,
     wall: &'a Wall,
     document: &Value,
+    apart: bool,
 ) -> Result<Vec<Part<'a>>, Failure> {
     let bar = |bar: Bar<'_>, length: f64| -> Result<Vec<Part<'a>>, Failure> {
         let mut states = Vec::new();
         for name in &wall.strength {
-            let found = forces(document, name, bar)?;
+            let mut found = forces(document, name, bar)?;
+            if apart && found.iter().any(|f| f.side.is_some()) {
+                let half = found.len() / 2;
+                let (greatest, least) = found.split_at_mut(half);
+                for (greatest, least) in greatest.iter_mut().zip(least) {
+                    greatest.bending = mixes(&greatest.bending, &least.bending);
+                    least.bending.clone_from(&greatest.bending);
+                }
+            }
             if found.is_empty() {
                 let message = format!("masonry_design: {name} has no forces of {bar}.");
                 return Err(EngineError::new("ENG-E-0010", message).into());
@@ -112,7 +130,7 @@ fn parts<'a>(
             for panel in group.placed(e)? {
                 let mut states = Vec::new();
                 for name in &wall.strength {
-                    let mut own = cuts(&group, &panel, name, document)?;
+                    let mut own = cuts(&group, &panel, name, document, apart)?;
                     pair_extremes(&mut own);
                     states.extend(own);
                 }
@@ -144,6 +162,29 @@ fn place(f: &Forces<'_>) -> Value {
         place["side"] = json!(side);
     }
     place
+}
+
+/// What can act in the plane at a place, with the moment that pulls the end toward which the wall
+/// goes. Forces up to `least` are rounding.
+fn in_plane(f: &Forces<'_>, local: Local, least: f64) -> Vec<SectionForces> {
+    let real = |force: f64| if force.abs() > least { force } else { 0.0 };
+    let (along, sense) = match local {
+        Local::Y => (0, -1.0),
+        Local::Z => (1, 1.0),
+    };
+    // The extremes of a spectrum have no sign.
+    let shears = match f.side {
+        Some(_) => vec![f.largest[along], -f.largest[along]],
+        None => vec![f.shear[along]],
+    };
+    let rows = f.bending.iter().flat_map(|&row| {
+        shears.iter().map(move |&shear| SectionForces {
+            compression: -real(row[0]),
+            shear: real(shear),
+            moment: sense * moments(local, row)[0],
+        })
+    });
+    rows.collect()
 }
 
 /// Moment in the plane, and out of it, in a row `[N, My, Mz]`.
@@ -254,29 +295,10 @@ impl Part<'_> {
         sections: &Sections,
         cancel: &CancelToken,
     ) -> Result<Value, Failure> {
-        let real = |force: f64| if force.abs() > least { force } else { 0.0 };
         let mut all = Vec::new();
         for f in &self.states {
-            let (along, sense) = match local {
-                Local::Y => (0, -1.0),
-                Local::Z => (1, 1.0),
-            };
-            // The extremes of a spectrum have no sign.
-            let shears = match f.side {
-                Some(_) => vec![f.largest[along], -f.largest[along]],
-                None => vec![f.shear[along]],
-            };
-            for &row in &f.bending {
-                for &shear in &shears {
-                    let forces = SectionForces {
-                        compression: -real(row[0]),
-                        shear: real(shear),
-                        // Positive when it pulls the end toward which the wall goes.
-                        moment: sense * moments(local, row)[0],
-                    };
-                    all.push((f, forces));
-                }
-            }
+            let own = in_plane(f, local, least).into_iter();
+            all.extend(own.map(|forces| (f, forces)));
         }
         let mut cracking = Worst::default();
         let (mut cracked, mut lifted) = (false, false);

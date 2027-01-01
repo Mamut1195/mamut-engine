@@ -8,7 +8,8 @@ from .types import (
     ResultMasonry_beam_force, ResultMasonry_building_pier, ResultMasonry_building_wall,
     ResultMasonry_confinement, ResultMasonry_design_results,
     ResultMasonry_end_forces, ResultMasonry_governing, ResultMasonry_mechanism, ResultMasonry_modes,
-    ResultMasonry_results, ResultMasonry_section_check, ResultMasonry_slender_demand,
+    ResultMasonry_results, ResultMasonry_section_check, ResultMasonry_shared_force,
+    ResultMasonry_slender_demand,
     ResultMasonry_story, ResultMasonry_strut_check, ResultMasonry_tie_force, ResultMasonry_wall_check,
     ResultMasonry_worst,
 )
@@ -621,6 +622,50 @@ class MasonryStrutCheck:
     tension: float | None = None
 
 
+@dataclass(frozen=True)
+class MasonrySharingWall:
+    """Muro de un castillo compartido: su piso y su estado, y el id del castillo en él."""
+
+    wall: str
+    tie: str
+    state: Literal["uncracked", "diagonal", "lifted"]
+    story: str | None = None
+
+
+@dataclass(frozen=True)
+class MasonrySharedForce:
+    """Fuerza de un castillo de varios muros, en magnitud: la suma de walls y bars.
+
+    walls: lo que pone cada muro, en su orden; 0 si no se agrieta. bars: lo que hace que el axil de
+    las barras cuente una vez. seismic: con espectro, la parte que suma extremos; la máxima en un
+    solo sentido queda entre force menos seismic, y force. strength y utilization: None sin sección."""
+
+    source: str
+    position: float
+    force: float
+    walls: list[float]
+    bars: float
+    seismic: float | None = None
+    strength: float | None = None
+    utilization: float | None = None
+    side: Side | None = None
+
+
+@dataclass(frozen=True)
+class MasonrySharedTie:
+    """Castillo de varios muros entre dos alturas, ends, en las que empieza o acaba alguno.
+
+    Sustituye a la tracción y la compresión de ese castillo en cada muro; los cortantes siguen en
+    cada uno. members: barras del modelo que están en él. tension y compression: None si no ocurren."""
+
+    tie: str
+    ends: tuple[tuple[float, float, float], tuple[float, float, float]]
+    walls: list[MasonrySharingWall]
+    members: list[int]
+    tension: MasonrySharedForce | None = None
+    compression: MasonrySharedForce | None = None
+
+
 class MasonryDesign(_View[ResultMasonry_design_results]):
     """Resultados de Structure.masonry_design, en el orden pedido."""
 
@@ -664,6 +709,17 @@ class MasonryDesign(_View[ResultMasonry_design_results]):
                 self._beam(p["beam_tension"]), self._beam(p["beam_shear"]), p.get("side"))
              for p in c.get("panels", [])])
 
+    def _shared(self, f: ResultMasonry_shared_force) -> MasonrySharedForce:
+        return MasonrySharedForce(
+            f["from"], f["position"], self._value(f["force"], "force"),
+            [self._value(own, "force") for own in f["walls"]], self._value(f["bars"], "force"),
+            self._maybe(f.get("seismic"), "force"), self._maybe(f.get("strength"), "force"),
+            f.get("utilization"), f.get("side"))
+
+    def _point(self, p: list[float]) -> tuple[float, float, float]:
+        x, y, z = (self._value(own, "length") for own in p)
+        return x, y, z
+
     def _wall(self, w: ResultMasonry_wall_check) -> MasonryWallCheck:
         governing, across, left = w.get("governing"), w.get("out_of_plane"), w.get("left_out")
         leaning = None
@@ -704,3 +760,14 @@ class MasonryDesign(_View[ResultMasonry_design_results]):
     def struts(self) -> list[MasonryStrutCheck]:
         """Diagonales de los rellenos, una por barra."""
         return [self._strut(s) for s in self.data.get("struts", [])]
+
+    @property
+    def shared_ties(self) -> list[MasonrySharedTie]:
+        return [MasonrySharedTie(
+            t["tie"], (self._point(t["ends"][0]), self._point(t["ends"][1])),
+            [MasonrySharingWall(w["wall"], w["tie"], w["state"], w.get("story"))
+             for w in t["walls"]],
+            list(t.get("members", [])),
+            self._shared(t["tension"]) if "tension" in t else None,
+            self._shared(t["compression"]) if "compression" in t else None)
+            for t in self.data.get("shared_ties", [])]

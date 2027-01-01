@@ -3,6 +3,8 @@
 //!
 //! The materials, their reinforcement, and the infills are those of `masonry`. [`crate::run`]
 //! takes the forces from the finished analysis.
+pub(crate) mod shared;
+
 use crate::concrete_members::{loads, named};
 use crate::concrete_sections::{unique, within};
 use crate::concrete_walls;
@@ -113,6 +115,9 @@ pub(crate) struct Tie {
     pub at: f64,
     #[serde(default, deserialize_with = "optional")]
     pub section: Option<String>,
+    /// Name of a tie of several walls, the same one in all of them.
+    #[serde(default, deserialize_with = "optional")]
+    pub shared: Option<String>,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -182,6 +187,13 @@ impl Wall {
                 "it needs one of `member`, `strip`, and `group` to give its forces.",
             )),
         }
+    }
+
+    /// Its ties that other walls share, by position.
+    pub fn shared(&self) -> impl Iterator<Item = (usize, &Tie, &String)> {
+        let ties = self.confinement.iter().flat_map(|c| &c.0.ties);
+        let ties = ties.enumerate();
+        ties.filter_map(|(i, Object(tie))| Some((i, tie, tie.shared.as_ref()?)))
     }
 
     /// Between floors, m, when the source has this length.
@@ -273,6 +285,7 @@ impl Confinement {
             ));
         }
         unique("tie", self.ties.iter().map(|t| &t.0.id))?;
+        unique("shared tie", wall.shared().map(|(.., name)| name))?;
         self.truss(1.0)?;
         for Object(tie) in &self.ties {
             let place = within(format!("tie {}", tie.id));
@@ -339,6 +352,7 @@ fn check(options: &Options, e: &Execution, known: Option<&[&str]>) -> EResult<()
         strength(&wall.strength).map_err(&place)?;
         wall.check(e, options, &sections).map_err(place)?;
     }
+    shared::stretches(e, options, &sections)?;
     for (i, Object(strut)) in options.struts.iter().enumerate() {
         let place = within(format!("struts[{i}]"));
         strength(&strut.strength).map_err(&place)?;

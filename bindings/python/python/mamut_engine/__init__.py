@@ -82,6 +82,9 @@ from .masonry_views import (
     MasonryConfinement as MasonryConfinement,
     MasonryWallCheck as MasonryWallCheck,
     MasonryStrutCheck as MasonryStrutCheck,
+    MasonrySharingWall as MasonrySharingWall,
+    MasonrySharedForce as MasonrySharedForce,
+    MasonrySharedTie as MasonrySharedTie,
     MasonryDesign as MasonryDesign,
 )
 from .staged_views import (

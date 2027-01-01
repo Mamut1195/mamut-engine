@@ -51,6 +51,8 @@ pub struct TieForces {
     /// At the end where a strut meets it, with all the lift of the strut, N; negative when it is
     /// still in tension there.
     pub compression: Real,
+    /// What the struts that land at its lower and at its upper end leave there, N.
+    pub lifts: [Real; 2],
     /// Largest horizontal push of a strut on one of its ends, N.
     pub push: Real,
 }
@@ -155,10 +157,12 @@ impl Confinement {
                 (after, before)
             };
             let lift = |strut: Option<(Real, PanelForces)>| strut.map_or(0.0, |s| s.1.lift);
-            let axial = line + position * lift(starts) + (1.0 - position) * lift(ends);
+            let lifts = [lift(ends), lift(starts)];
+            let axial = line + position * lifts[1] + (1.0 - position) * lifts[0];
             TieForces {
                 axial,
                 compression: shear.abs() * self.height / between - axial,
+                lifts,
                 push: beside.map(|(_, p)| p.shear).fold(0.0, Real::max),
             }
         });

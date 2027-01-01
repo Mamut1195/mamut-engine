@@ -1,6 +1,6 @@
 //! Walls of `concrete_design`: the forces of a group at both levels of each story, from the
 //! axes and the point of the results to those of its section.
-use super::forces::{between, number, pair_extremes, results};
+use super::forces::{between, mixes, number, pair_extremes, results};
 use super::*;
 use crate::concrete_line::dot;
 use crate::concrete_walls::{Panel, Wall};
@@ -57,7 +57,7 @@ pub(super) fn execute(
 fn demands<'a>(wall: &'a Wall, panel: &Panel, document: &Value) -> Result<Demands<'a>, Failure> {
     let mut strength = Vec::new();
     for name in &wall.strength {
-        let mut found = cuts(wall, panel, name, document)?;
+        let mut found = cuts(wall, panel, name, document, false)?;
         if let Some(Object(input)) = &wall.slenderness {
             found = inside(found, panel.height);
             let place = format!("In group {}, story {}, {name}", wall.group, panel.story);
@@ -71,7 +71,7 @@ fn demands<'a>(wall: &'a Wall, panel: &Panel, document: &Value) -> Result<Demand
     }
     let mut service = Vec::new();
     for name in &wall.service {
-        service.extend(cuts(wall, panel, name, document)?);
+        service.extend(cuts(wall, panel, name, document, false)?);
     }
     Ok(Demands { strength, service })
 }
@@ -106,12 +106,14 @@ fn inside(found: Vec<Forces<'_>>, height: f64) -> Vec<Forces<'_>> {
     all
 }
 
-/// Forces at the lower level, x/L 0, and the upper one, x/L 1.
+/// Forces at the lower level, x/L 0, and the upper one, x/L 1. With `apart`, the rows of a
+/// spectrum are every mix of its extremes, and not those that act together.
 pub(in crate::run) fn cuts<'a>(
     wall: &Wall,
     panel: &Panel,
     name: &'a str,
     document: &Value,
+    apart: bool,
 ) -> Result<Vec<Forces<'a>>, Failure> {
     let extremes = results(document, name)?;
     let local = |v: [f64; 3]| panel.axes.map(|axis| dot(v, axis));
@@ -128,7 +130,8 @@ pub(in crate::run) fn cuts<'a>(
         let opposite = opposite.map_or(case, |(case, _)| *case);
         for (level, position) in [("bottom", 0.0), ("top", 1.0)] {
             let own = group(wall, panel, case)?;
-            let other = &group(wall, panel, opposite)?[level];
+            let opposite = group(wall, panel, opposite)?;
+            let other = &opposite[level];
             let point = &group(wall, panel, document)?[format!("{level}_point")];
             let at = [0, 1].map(|i| number(&point[i]));
             let arm = wall
@@ -146,10 +149,15 @@ pub(in crate::run) fn cuts<'a>(
                 let moment = [mx + arm[1] * axial, my - arm[0] * axial, 0.0];
                 [axial, dot(moment, y), dot(moment, z)]
             };
-            let rows = own["concurrent"][level].as_array().into_iter().flatten();
-            let mut bending: Vec<_> = rows
-                .map(|row| turn([0, 1, 2].map(|i| number(&row[i]))))
-                .collect();
+            let rows = |of: &Value| -> Vec<[f64; 3]> {
+                let rows = of["concurrent"][level].as_array().into_iter().flatten();
+                rows.map(|row| [0, 1, 2].map(|i| number(&row[i]))).collect()
+            };
+            let mut together = rows(own);
+            if apart && side.is_some() {
+                together = mixes(&together, &rows(opposite));
+            }
+            let mut bending: Vec<_> = together.into_iter().map(turn).collect();
             if bending.is_empty() {
                 bending.push(turn([2, 3, 4].map(|i| number(&own[level][i]))));
             }
