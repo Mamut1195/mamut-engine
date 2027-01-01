@@ -725,6 +725,67 @@ fn a_secant_goes_down_with_the_moment() {
     near(secant(1), 110e3 * 0.5 / opening);
 }
 
+/// The panel moves with the shear of both beams: with `shear_ratio` 1 − M₂/M₁ it adds to the
+/// rotation, nothing with equal moments, and takes from it below zero.
+#[test]
+fn another_beam_changes_what_the_panel_turns() {
+    let (pulled, pushed, arm) = (5e8, 2e9, 0.4);
+    let (width, thickness, shear, stress) = (0.3, 0.012, 75e9, 2e8);
+    let joint = json!({"id": "J", "secant": true, "rotations": [0.001], "rows": [
+        {"height": 0.25, "side": "tension",
+            "components": [{"stiffness": pulled, "strength": 4e5}]},
+        {"height": -0.15, "side": "compression",
+            "components": [{"stiffness": pushed, "strength": 9e5},
+                {"part": {"kind": "panel", "width": width, "height": arm, "thickness": thickness,
+                    "shear_modulus": shear, "yield_stress": stress, "shear_ratio": 1}}]}],
+        "actions": [{"id": "alone", "moment": 50e3},
+            {"id": "more", "moment": 50e3, "shear_ratio": 1.6},
+            {"id": "same", "moment": 50e3, "shear_ratio": 0},
+            {"id": "back", "moment": 50e3, "shear_ratio": -0.5},
+            {"id": "far", "moment": 50e3, "shear_ratio": -8}]});
+    let found = solved(json!({"joints": [joint]}));
+    let rows = found["joints"][0]["actions"].as_array().unwrap();
+    let own = 1.0 / pulled + 1.0 / pushed;
+    let panel = arm / (shear * width * thickness);
+    let yields = stress * width * thickness;
+    for (row, ratio) in rows.iter().zip([1.0_f64, 1.6, 0.0, -0.5, -8.0]) {
+        let of = |name: &str| row[name].as_f64();
+        let turn = (own + ratio * panel) * 50e3 / (arm * arm);
+        let strength = if ratio == 0.0 {
+            4e5
+        } else {
+            (yields / ratio.abs()).min(4e5)
+        };
+        near(of("strength").unwrap(), strength * arm);
+        if strength * arm >= 50e3 {
+            near(of("rotation").unwrap(), turn);
+        } else {
+            assert!(of("rotation").is_none());
+        }
+        if turn > 0.0 {
+            near(of("initial_stiffness").unwrap(), 50e3 / turn);
+            near(of("secant_stiffness").unwrap(), 50e3 / turn);
+        } else {
+            assert!(of("initial_stiffness").is_none() && of("secant_stiffness").is_none());
+        }
+        assert_eq!(row["curve"].is_null(), ratio < 0.0, "{row}");
+    }
+    assert!(rows[0]["shear_ratio"].is_null() && rows[3]["shear_ratio"] == -0.5);
+    // 90 kN is what the panel can take of this beam with 8 times its shear.
+    near(
+        rows[4]["governing"]["utilization"].as_f64().unwrap(),
+        50e3 / 36e3,
+    );
+    let bare = json!({"id": "J", "rows": [{"height": 0.2, "side": "tension",
+        "components": [{"stiffness": 1e8, "strength": 1e5}]}],
+        "actions": [{"id": "a", "moment": 1, "shear_ratio": 0.5}]});
+    let text = refused(json!({"joints": [bare]}));
+    assert!(
+        text.contains("action a") && text.contains("needs its `panel`"),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_k_joint_takes_the_moments_of_its_branches() {
     let walls = json!({"thickness": 0.005, "stress": 300e6, "coefficient": 10, "ratio": 1,

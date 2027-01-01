@@ -72,6 +72,12 @@ pub(crate) struct Check {
     /// joint; the least one governs. Without them, the end stays as the member has it.
     #[serde(default)]
     pub semi_rigid: Vec<String>,
+    /// Whether the axial force of each of those cases counts in the stiffness.
+    #[serde(default)]
+    pub axial: bool,
+    /// Beam at the other side of the column, which shears the same panel.
+    #[serde(default, deserialize_with = "optional")]
+    pub opposite: Option<u32>,
 }
 
 /// How the plane of the piece goes with the member.
@@ -177,6 +183,7 @@ impl Options {
         for Object(check) in &self.checks {
             check
                 .check(self, e, known)
+                .and_then(|()| check.beside(&pieces, e))
                 .map_err(within(format!("check {}", check.id)))?;
         }
         let ends = self.checks.iter().map(|Object(c)| c);
@@ -204,14 +211,54 @@ impl Check {
         })
     }
 
+    /// Whether the piece has the axes of its member.
+    fn plain(&self) -> bool {
+        self.view.is_none_or(|v| v == View::Side) && self.axes.is_none()
+    }
+
+    /// Whether the beam at the other side can shear the panel of the joint.
+    fn beside(&self, pieces: &connections::Options, e: &Execution) -> EResult<()> {
+        use crate::concrete_line::{axes, dot};
+        let Some(opposite) = self.opposite else {
+            return Ok(());
+        };
+        let joint = pieces.joints.iter().find(|Object(j)| j.id == self.piece);
+        let whole = self.plain() && self.offset == [0.0; 3] && self.share.is_none();
+        let (Some(member), Some(Object(joint)), true) = (self.member, joint, whole) else {
+            return Err(invalid(
+                "`opposite` needs a piece of `joints` on a `member`, with its own axes and without `offset` or `share`.",
+            ));
+        };
+        joint.takes_ratio().map_err(within("`opposite`".into()))?;
+        let along = |id: u32| -> EResult<[[f64; 3]; 2]> {
+            let (index, start) = starts(e, id, self.node)?;
+            let [x, _, z] = axes(e, index)?;
+            let inward = if start { 1.0 } else { -1.0 };
+            Ok([x.map(|v| v * inward), z])
+        };
+        let ([own, across], [other, its]) = (along(member)?, along(opposite)?);
+        // Without an orientation they are not numbers.
+        let faces = dot(own, other) < 0.0 && dot(across, its).abs() > 1.0 - 1e-9;
+        if !faces {
+            return Err(invalid(format!(
+                "`opposite`: member {opposite} does not go from the node to the other side in the plane of member {member}."
+            )));
+        }
+        Ok(())
+    }
+
     /// Whether the joint can give its stiffness to the end of the member.
     fn semi_rigid(&self, list: &str, e: &Execution, known: Option<&[&str]>) -> EResult<()> {
         if self.semi_rigid.is_empty() {
+            if self.axial {
+                return Err(invalid(
+                    "`axial` is of the stiffness: it needs the cases of `semi_rigid`. The strength always has it.",
+                ));
+            }
             return Ok(());
         }
         named(known, &self.semi_rigid).map_err(missing)?;
-        let plain = self.view.is_none_or(|v| v == View::Side) && self.axes.is_none();
-        let (Some(member), "joints", true) = (self.member, list, plain) else {
+        let (Some(member), "joints", true) = (self.member, list, self.plain()) else {
             return Err(invalid(
                 "`semi_rigid` needs a piece of `joints` on a `member`, with its own axes. Give another stiffness in `spring_i` or `spring_j` of the member.",
             ));

@@ -64,7 +64,7 @@
           "position": {"type": "number", "description": "x/L"}
         }
       },
-      "description": "Nodes that member_parts adds inside the members."
+      "description": "Nodes that member_parts adds inside the members. dofs and entries have them as any other node, in the order of points in the buckling modes of results/1. What a member that warps does between them is already in its rows."
     },
     "local": {
       "type": "object",

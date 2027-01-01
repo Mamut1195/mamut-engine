@@ -344,20 +344,30 @@ fn joint(
     place: &impl Fn(EngineError) -> EngineError,
     cancel: &CancelToken,
 ) -> Result<Value, Failure> {
-    let both = [false, true].map(|turned| own.joint(turned));
+    let both = [false, true].map(|turned| own.sheared(turned, None));
     let [above, below] = both;
     let (above, below) = (above.map_err(place)?, below.map_err(place)?);
     let mut rows = Rows::new(every);
     for Object(action) in &own.actions {
         cancel.check()?;
         let place = |error| place(within(format!("action {}", action.id))(error));
-        let (joint, sign) = if action.moment < 0.0 {
-            (&below, -1.0)
-        } else {
-            (&above, 1.0)
+        let turned = action.moment < 0.0;
+        let sign = if turned { -1.0 } else { 1.0 };
+        let sheared;
+        let whole = match (action.shear_ratio, turned) {
+            (None, false) => &above,
+            (None, true) => &below,
+            (ratio, turned) => {
+                sheared = own.sheared(turned, ratio).map_err(place)?;
+                &sheared
+            }
         };
+        let joint = &whole.rows;
         let moment = action.moment.abs();
         let mut row = json!({"action": action.id});
+        if let Some(ratio) = action.shear_ratio {
+            row["shear_ratio"] = json!(ratio);
+        }
         let mut worst = Worst::default();
         let [push, pull] = joint.axial_range();
         let strength = if (push..=pull).contains(&action.axial) {
@@ -373,17 +383,24 @@ fn joint(
         let used = moment / strength;
         worst.compare(&action.id, "joint", None, (moment, strength, "N·m"));
         row["strength"] = json!(sign * strength);
-        row["initial_stiffness"] = json!(joint.initial_stiffness().map_err(place)?);
+        let initial = joint.initial_stiffness().map_err(place)?;
+        // The other beam can turn the joint against its moment: then it has no stiffness.
+        let left = 1.0 - whole.back * initial;
+        if left > 0.0 {
+            row["initial_stiffness"] = json!(initial / left);
+        }
         if let Some(most) = joint.rotation_capacity(action.axial).map_err(place)? {
+            let most = whole.seen(most, action.axial).map_err(place)?;
             row["rotation_capacity"] = json!(sign * most);
         }
-        if own.secant && moment == 0.0 {
+        if own.secant && moment == 0.0 && left > 0.0 {
             row["secant_stiffness"] = row["initial_stiffness"].clone();
         }
         if used <= 1.0 {
             let turn = joint.rotation(moment, action.axial).map_err(place)?;
             if let Some(turn) = turn {
                 let state = joint.at(turn, action.axial).map_err(place)?;
+                let turn = whole.seen(turn, action.axial).map_err(place)?;
                 row["rotation"] = json!(sign * turn);
                 if own.secant && moment > 0.0 && turn > 0.0 {
                     row["secant_stiffness"] = json!(moment / turn);
@@ -398,7 +415,8 @@ fn joint(
                 }
             }
         }
-        if !own.rotations.is_empty() {
+        // A rotation does not give the moment when the other beam turns the panel.
+        if !own.rotations.is_empty() && whole.back == 0.0 {
             let mut curve = Vec::with_capacity(own.rotations.len());
             for rotation in &own.rotations {
                 let state = joint.at(*rotation, action.axial).map_err(place)?;

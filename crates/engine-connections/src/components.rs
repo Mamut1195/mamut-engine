@@ -125,7 +125,7 @@ impl Law {
     }
 
     /// The same law up to a smaller strength, N, where it yields.
-    fn capped(&self, strength: Real) -> Self {
+    pub fn capped(&self, strength: Real) -> Self {
         if strength >= self.strength() {
             return self.clone();
         }

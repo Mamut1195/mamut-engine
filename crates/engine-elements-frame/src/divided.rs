@@ -537,6 +537,11 @@ impl Element for DividedMember {
     fn joints(&self) -> Vec<Real> {
         (1..self.parts.len()).map(|k| self.range(k)[0]).collect()
     }
+    fn shared_values(&self, ctx: &ElementCtx<'_>, u_e: &[Real]) -> EResult<Vec<Real>> {
+        vector(u_e, self.size(), "u_e (m/rad)")?;
+        let all = self.complete(ctx, &self.at_rest(ctx)?, u_e, &[])?;
+        Ok(all[self.size()..].to_vec())
+    }
     fn span(&self, ctx: &ElementCtx<'_>) -> EResult<Vec<[Real; 3]>> {
         self.check(ctx)?;
         self.whole.span(&ElementCtx {

@@ -117,6 +117,13 @@ pub struct SemiRigidEnd {
     pub change: f64,
     /// Analyses that it took.
     pub iterations: usize,
+    /// Axial force of that case, tension positive, if it counts in the stiffness.
+    #[serde(default)]
+    pub axial: Option<f64>,
+    /// Shear of the panel over that of this beam alone, with a beam at the other side. Below zero,
+    /// the other one turns the panel back.
+    #[serde(default)]
+    pub shear_ratio: Option<f64>,
 }
 
 /// Forces of the member on the piece, in the axes of the piece.
@@ -171,6 +178,9 @@ impl ConnectionCheck {
         if let Some(end) = &mut self.semi_rigid {
             for value in [&mut end.stiffness, &mut end.initial, &mut end.moment] {
                 *value = to.moment.from_si(*value);
+            }
+            if let Some(axial) = &mut end.axial {
+                *axial = to.force.from_si(*axial);
             }
         }
     }
@@ -868,6 +878,9 @@ pub struct JointState {
     /// Moment that it reaches with that axial force, with the sign of the action.
     #[serde(default)]
     pub strength: Option<f64>,
+    /// Shear of the panel over the force of its row, if the action gives it.
+    #[serde(default)]
+    pub shear_ratio: Option<f64>,
     /// Moment over rotation at the start, without axial force.
     #[serde(default)]
     pub initial_stiffness: Option<f64>,

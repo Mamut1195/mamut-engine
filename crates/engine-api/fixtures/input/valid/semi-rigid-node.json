@@ -1,0 +1,398 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          3.6,
+          4.8,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          6.6,
+          8.8,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [
+          3.6,
+          4.8,
+          4.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          2
+        ],
+        "section": "beam",
+        "law": "steel",
+        "orientation": [
+          0.8,
+          -0.6,
+          0
+        ]
+      },
+      {
+        "id": 2,
+        "nodes": [
+          3,
+          2
+        ],
+        "section": "beam",
+        "law": "steel",
+        "orientation": [
+          -0.8,
+          0.6,
+          0
+        ]
+      },
+      {
+        "id": 3,
+        "nodes": [
+          2,
+          4
+        ],
+        "section": "beam",
+        "law": "steel",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "beam",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.0076
+          },
+          {
+            "name": "J",
+            "value": 3e-07
+          },
+          {
+            "name": "Iy",
+            "value": 6e-06
+          },
+          {
+            "name": "Iz",
+            "value": 0.00016
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "steel",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 210000000000.0
+          },
+          {
+            "name": "G",
+            "value": 81000000000.0
+          },
+          {
+            "name": "rho",
+            "value": 7850
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "2",
+        "node": 2,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "3",
+        "node": 3,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "down",
+      "loads": [],
+      "member_loads": [
+        {
+          "member": 1,
+          "force_per_length": [
+            0,
+            0,
+            -30000.0
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "member": 2,
+          "force_per_length": [
+            0,
+            0,
+            -24000.0
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "temperature_loads": [
+        {
+          "member": 1,
+          "alpha_per_kelvin": 1e-05,
+          "delta_t_kelvin": -5
+        }
+      ]
+    },
+    {
+      "name": "uplift",
+      "loads": [],
+      "member_loads": [
+        {
+          "member": 1,
+          "force_per_length": [
+            0,
+            0,
+            -30000.0
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "member": 2,
+          "force_per_length": [
+            0,
+            0,
+            24000.0
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "temperature_loads": [
+        {
+          "member": 1,
+          "alpha_per_kelvin": 1e-05,
+          "delta_t_kelvin": 5
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "linearStatic"
+    }
+  ],
+  "connection_design": {
+    "pieces": {
+      "joints": [
+        {
+          "id": "end plate",
+          "rows": [
+            {
+              "height": 0.2,
+              "side": "tension",
+              "components": [
+                {
+                  "stiffness": 800000000.0,
+                  "strength": 900000.0
+                }
+              ]
+            },
+            {
+              "height": -0.2,
+              "side": "compression",
+              "components": [
+                {
+                  "stiffness": 2000000000.0,
+                  "strength": 900000.0
+                },
+                {
+                  "part": {
+                    "kind": "panel",
+                    "width": 0.331,
+                    "height": 0.4,
+                    "thickness": 0.012,
+                    "shear_modulus": 75000000000.0,
+                    "yield_stress": 400000000.0,
+                    "shear_ratio": 1
+                  }
+                }
+              ]
+            },
+            {
+              "height": -0.2,
+              "side": "tension",
+              "components": [
+                {
+                  "stiffness": 600000000.0,
+                  "strength": 900000.0
+                }
+              ]
+            },
+            {
+              "height": 0.2,
+              "side": "compression",
+              "components": [
+                {
+                  "stiffness": 1500000000.0,
+                  "strength": 900000.0
+                },
+                {
+                  "part": {
+                    "kind": "panel",
+                    "width": 0.331,
+                    "height": 0.4,
+                    "thickness": 0.012,
+                    "shear_modulus": 75000000000.0,
+                    "yield_stress": 400000000.0,
+                    "shear_ratio": 1
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "checks": [
+      {
+        "id": "beam 1",
+        "piece": "end plate",
+        "node": 2,
+        "member": 1,
+        "strength": [
+          "down"
+        ],
+        "semi_rigid": [
+          "down"
+        ],
+        "axial": true,
+        "opposite": 2
+      },
+      {
+        "id": "beam 2",
+        "piece": "end plate",
+        "node": 2,
+        "member": 2,
+        "strength": [
+          "down"
+        ],
+        "semi_rigid": [
+          "down"
+        ],
+        "axial": true,
+        "opposite": 1
+      }
+    ],
+    "iteration": {
+      "tolerance": 1e-10,
+      "max_iterations": 50
+    }
+  },
+  "options": {
+    "allow_experimental": true
+  }
+}

@@ -111,16 +111,44 @@ pub(super) fn shapes(
     let mut out = Vec::new();
     for m in members.iter().filter(|m| !m.joints.is_empty()) {
         let mut points = Vec::with_capacity(m.joints.len());
+        let rates = twist_rates(m, map, global)?;
         for (joint, position) in m.joints.iter().zip(m.element.joints()) {
             let mut displacements = [0.0; 6];
             for &dof in m.element.dofs_per_node() {
                 displacements[dof.index()] = global[map.global_index(joint.id, dof)?.0 as usize];
             }
-            points.push(json!({"position": position, "displacements": displacements}));
+            let mut point = json!({"position": position, "displacements": displacements});
+            if let Some(rate) = rates.get(points.len() + 1) {
+                point["twist_rate"] = json!(rate);
+            }
+            points.push(point);
         }
-        out.push(json!({"id": m.id.0, "points": points}));
+        let mut shape = json!({"id": m.id.0, "points": points});
+        if let [first, .., last] = rates[..] {
+            shape["end_twist_rates"] = json!([first, last]);
+        }
+        out.push(shape);
     }
     Ok(out)
+}
+
+/// Turn about the axis per metre of a member that warps, at its first node, its joints, and its
+/// last node; empty for the others. It is the only thing that the parts of a frame share.
+fn twist_rates(m: &Member, map: &DofMap, global: &[f64]) -> Result<Vec<f64>, EngineError> {
+    let mut coords = Vec::with_capacity(m.nodes.len());
+    let mut moved = Vec::new();
+    for &node in &m.nodes {
+        coords.push(map.coordinates(node)?);
+        for &dof in m.element.dofs_per_node() {
+            moved.push(global[map.global_index(node, dof)?.0 as usize]);
+        }
+    }
+    let ctx = ElementCtx {
+        dim: m.dim,
+        coords: &coords,
+        params: &m.params,
+    };
+    m.element.shared_values(&ctx, &moved)
 }
 
 /// Says which member has a joint that a failure names, as the user does not know it.

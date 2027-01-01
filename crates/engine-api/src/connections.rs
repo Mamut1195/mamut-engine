@@ -29,7 +29,7 @@ use serde::Deserialize;
 pub(crate) use anchorage::Holding;
 pub(crate) use balances::Balance;
 pub(crate) use forces::{ColumnFlange, Web, WebForce, WebStrengths};
-pub(crate) use joints::{DoubleAngle, Gusset, Joint, Panel, ShearPlate, Splice};
+pub(crate) use joints::{DoubleAngle, Gusset, Joint, Panel, ShearPlate, Sheared, Splice};
 pub(crate) use members::{Checked, Distribution, MemberSection, Resisted, Sized, Tie};
 pub(crate) use plates::{
     BasePlate, BlockShear, EndPlate, HeldBolt, PlateMethod, Tee, TubeFace, Turn, Whitmore,

@@ -101,7 +101,7 @@ fn linear() -> Vec<(String, Value)> {
         let name = entry.unwrap().path();
         let name = name.file_stem().unwrap().to_str().unwrap().to_owned();
         let input = fixture(&name);
-        let constant = input["model"]["struts"].is_null() && name != "semi-rigid";
+        let constant = input["model"]["struts"].is_null() && !name.starts_with("semi-rigid");
         if input["analyses"][0]["method"] == "linearStatic" && constant {
             out.push((name, input));
         }
@@ -299,6 +299,33 @@ fn modes_and_buckling_loads_satisfy_their_equations() {
             negatives(sum.collect())
         };
         assert_eq!(at(load * (1.0 + 1e-6)), at(load * (1.0 - 1e-6)) + 1);
+    }
+}
+
+/// The turns of the joints inside a member are rows of both matrices: `joints` says which. What
+/// its parts share is not, because it follows from them.
+#[test]
+fn the_shape_inside_a_member_that_warps_satisfies_its_equation() {
+    let input = fixture("buckling-thin-walled");
+    let results = solved(&input);
+    let found = get(&input, json!({"free": true}));
+    let k = matrix(&found);
+    let kg = matrix(&get(&input, json!({"free": true, "matrix": "geometric"})));
+    let joints = found["joints"].as_array().unwrap();
+    assert_eq!(joints.len(), 3);
+    for mode in results["buckling"]["modes"].as_array().unwrap() {
+        let member = &mode["members"][0];
+        assert_eq!(member["end_twist_rates"].as_array().unwrap().len(), 2);
+        let mut nodes = mode["shape"].as_array().unwrap().clone();
+        for (joint, point) in joints.iter().zip(member["points"].as_array().unwrap()) {
+            assert_eq!(joint["position"], point["position"]);
+            assert!(point["twist_rate"].is_number());
+            nodes.push(json!({"id": joint["node"], "displacements": point["displacements"]}));
+        }
+        let shape = at_dofs(&found, &json!(nodes), "displacements");
+        let load = mode["eigenvalue"].as_f64().unwrap();
+        let pushed: Vec<f64> = times(&kg, &shape).iter().map(|v| -v * load).collect();
+        close(&times(&k, &shape), &pushed, largest(&k, &shape), "buckling");
     }
 }
 

@@ -981,6 +981,8 @@ class ShapePoint:
     """x/L desde el primer extremo."""
     displacements: tuple[float, float, float, float, float, float]
     """[Ux, Uy, Uz, Rx, Ry, Rz] globales."""
+    twist_rate: float | None = None
+    """Derivada del giro alrededor del eje, del primer extremo al segundo; None si no alabea."""
 
 
 @dataclass(frozen=True)
@@ -989,6 +991,8 @@ class MemberShape:
 
     id: int
     points: list[ShapePoint]
+    end_twist_rates: tuple[float, float] | None = None
+    """twist_rate en sus dos extremos."""
 
 
 class BucklingMode(_View[ResultBuckling_mode]):
@@ -1016,9 +1020,13 @@ class BucklingMode(_View[ResultBuckling_mode]):
             points = []
             for point in member["points"]:
                 x, y, z, rx, ry, rz = point["displacements"]
+                rate = point.get("twist_rate")
                 points.append(ShapePoint(
-                    point["position"], (x, y, z, rx * turn, ry * turn, rz * turn)))
-            found.append(MemberShape(member["id"], points))
+                    point["position"], (x, y, z, rx * turn, ry * turn, rz * turn),
+                    None if rate is None else rate * turn * turn))
+            ends = member.get("end_twist_rates")
+            found.append(MemberShape(member["id"], points, None if ends is None else (
+                ends[0] * turn * turn, ends[1] * turn * turn)))
         return found
 
 

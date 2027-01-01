@@ -821,8 +821,13 @@ class JointState(_Action[ResultConnection_joint_state]):
         return self._maybe(self.data.get("strength"), "moment")
 
     @property
+    def shear_ratio(self) -> float | None:
+        """Cortante del panel entre la fuerza de su fila, si la acción lo da."""
+        return self.data.get("shear_ratio")
+
+    @property
     def initial_stiffness(self) -> float | None:
-        """Momento por rad al principio, sin axil."""
+        """Momento por rad al principio, sin axil; None si la otra viga la gira al revés."""
         return self._maybe(self.data.get("initial_stiffness"), "moment")
 
     @property
@@ -1347,6 +1352,11 @@ class SemiRigidEnd:
     moment: float
     rotation: float
     rotation_capacity: float | None = None
+    axial: float | None = None
+    """Axil de ese caso, tracción positiva, si cuenta en la rigidez."""
+    shear_ratio: float | None = None
+    """Cortante del panel entre el de esta viga sola, con una viga al otro lado. Negativo si la
+    otra gira el panel a favor de esta."""
 
 
 class JoinedConnection(_Own[ResultConnection_check]):
@@ -1422,4 +1432,6 @@ class JoinedConnection(_Own[ResultConnection_check]):
         return SemiRigidEnd(
             self._value(found["stiffness"], "moment"), self._value(found["initial"], "moment"),
             found["change"], found["iterations"], found["from"],
-            self._value(found["moment"], "moment"), found["rotation"], found.get("rotation_capacity"))
+            self._value(found["moment"], "moment"), found["rotation"],
+            found.get("rotation_capacity"), self._maybe(found.get("axial"), "force"),
+            found.get("shear_ratio"))

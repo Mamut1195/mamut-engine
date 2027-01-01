@@ -4679,6 +4679,11 @@ class InputConnection_joint_load(InputConnection_joint_loadRequired, total=False
     """Moment, N·m, positive when it pulls the rows above, and axial force, N, tension positive."""
     moment: float  # N·m
     axial: float  # N
+    # For the part panel of the rows, in place of its shear_ratio. With a beam at each side of the
+    # column it is 1 − M₂/M₁, with M₂ the moment of the other one and both positive when they pull
+    # the top. Below zero the other beam turns the panel back: the strength of the panel still
+    # counts, and its deformation goes off the rotation.
+    shear_ratio: float
 
 class InputConnection_jointRequired(TypedDict):
     id: str
@@ -6217,6 +6222,13 @@ class InputConnection_check(InputConnection_checkRequired, total=False):
     # of the joint, its moment over its rotation. The analysis repeats until both agree. All the
     # cases share one stiffness, the least.
     semi_rigid: list[str]
+    # Whether the stiffness of semi_rigid is that with the axial force of each case; false unless
+    # given. The strength always has it.
+    axial: bool
+    # Only for joints with a panel: member at the other side of the column, in the same plane. In
+    # each case the shear_ratio of the panel is 1 − M₂/M₁ with the moments of both, in the strength
+    # and in semi_rigid.
+    opposite: InputId
 
 class InputConnection_design_iteration(TypedDict, total=False):
     """Of the checks with semi_rigid."""
@@ -9482,8 +9494,13 @@ ResultConnection_check_semi_rigidRequired = TypedDict("ResultConnection_check_se
 class ResultConnection_check_semi_rigid(ResultConnection_check_semi_rigidRequired, total=False):
     """Stiffness of the joint in the analysis. from, moment, and rotation are those that set it; the
     moment is positive when it pulls the rows above, as in joints."""
-    # At which the first row breaks, rad, without axial force.
+    # At which the first row breaks, rad, with axial if it is there and without axial force
+    # otherwise.
     rotation_capacity: float
+    # Of the end there, N, tension positive, with axial in the check.
+    axial: float
+    # 1 − M₂/M₁ there, with opposite in the check. Below zero the other beam turns the panel back.
+    shear_ratio: float
 
 class ResultConnection_checkRequired(TypedDict):
     id: str
@@ -9708,14 +9725,25 @@ class ResultBuckling_mode(ResultBuckling_modeRequired, total=False):
     with member_parts above 1: a column can buckle between two nodes that do not move."""
     members: list[ResultMember_shape]
 
-class ResultShape_point(TypedDict):
+class ResultShape_pointRequired(TypedDict):
     position: float
     displacements: ResultVector6
 
-class ResultMember_shape(TypedDict):
-    """Movement of interior sections of a member, x/L, in global axes."""
+class ResultShape_point(ResultShape_pointRequired, total=False):
+    twist_rate: float
+
+class ResultMember_shapeRequired(TypedDict):
     id: ResultId
     points: list[ResultShape_point]
+
+class ResultMember_shape(ResultMember_shapeRequired, total=False):
+    """Movement of interior sections of a member, x/L, in global axes: Ux, Uy, Uz, Rx, Ry, and Rz, on
+    the scale of the shape. They are the rows of matrices at its joints, with the same
+    member_parts. twist_rate, only in a member that warps, is the derivative of its turn about the
+    axis from its first node to its last one, rad/m, the same for both parts that meet there, and
+    end_twist_rates those of its two ends, which warp freely. They follow from the turns of the
+    sections by the stiffness of the member, so they are not unknowns of matrices."""
+    end_twist_rates: list[float]
 
 class ResultBuckling_result(TypedDict):
     """Lowest finite buckling factors. A numerically zero factor is a mechanism or rigid mode of K."""
@@ -12131,8 +12159,11 @@ class ResultConnection_joint_state(ResultConnection_joint_stateRequired, total=F
     rotation_capacity is that at which a row breaks. curve has [rotation, moment] up to there. An
     unstable action has only its name. secant_stiffness is the moment over the rotation, N·m/rad,
     or initial_stiffness without moment; it is not there when an axial force turns the joint
-    against its moment. piece and part say which piece sent the action and which of its forces it
-    is, and left_out what this one does not take of it."""
+    against its moment. shear_ratio is that of the action; below zero, the other beam can turn the
+    joint against its moment, initial_stiffness and secant_stiffness are then not there, and there
+    is no curve. piece and part say which piece sent the action and which of its forces it is, and
+    left_out what this one does not take of it."""
+    shear_ratio: float
     strength: float
     initial_stiffness: float
     rotation_capacity: float

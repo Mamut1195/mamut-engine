@@ -2165,6 +2165,7 @@ const CONNECTION_JOINT_LOAD: &[Field] = &[
     need("id", Text),
     may("moment", Number),
     may("axial", Number),
+    may("shear_ratio", Number),
 ];
 
 const CONNECTION_ROW_GROUP: &[Field] = &[
@@ -4722,6 +4723,8 @@ const CONNECTION_CHECK: &[Field] = &[
     may("offset", Numbers),
     may("share", Number),
     may("semi_rigid", Texts),
+    may("axial", Flag),
+    may("opposite", Integer),
 ];
 
 const CONNECTION_DESIGN_ITERATION: &[Field] = &[

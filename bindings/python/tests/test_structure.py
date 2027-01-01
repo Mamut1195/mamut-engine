@@ -2048,6 +2048,18 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(found.left_out[0][0], 5000, places=4)
         self.assertEqual(results.connections.base_plates[0].actions[0].action, found.governing.action)
 
+    def test_a_column_that_warps_says_how_fast_it_twists(self):
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        mode = engine.run(json.loads(
+            (path / "buckling-thin-walled.json").read_text())).buckling_modes[1]
+        member, = mode.members
+        assert member.end_twist_rates is not None
+        raw = mode.data["members"][0]
+        self.assertEqual(list(member.end_twist_rates), raw["end_twist_rates"])
+        self.assertEqual([p.twist_rate for p in member.points],
+                         [p["twist_rate"] for p in raw["points"]])
+        self.assertGreater(abs(member.end_twist_rates[1]), 1.0)
+
     def test_semi_rigid_ends(self):
         path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
         document = json.loads((path / "semi-rigid.json").read_text())
@@ -2056,6 +2068,13 @@ class ConcreteDesign(unittest.TestCase):
         assert end is not None and end.source == "down"
         self.assertAlmostEqual(end.moment, 0.4 * 120e3, places=1)
         self.assertLess(end.stiffness, end.initial)
+        node = json.loads((path / "semi-rigid-node.json").read_text())
+        one, other = (check.semi_rigid for check in engine.run(node).connection_design)
+        assert one is not None and one.axial is not None and one.shear_ratio is not None
+        assert other is not None and other.shear_ratio is not None
+        self.assertAlmostEqual(one.axial, 2.1e11 * 0.0076 * 1e-5 * 5, places=3)
+        self.assertAlmostEqual(one.shear_ratio, 1 - other.moment / one.moment, places=8)
+        self.assertAlmostEqual(other.shear_ratio, 1 - one.moment / other.moment, places=8)
         beam = engine.Structure(units="kN-m", dim=2)
         beam.material("steel", E=210e6)
         beam.section("s", A=1e-2, I=1e-4)

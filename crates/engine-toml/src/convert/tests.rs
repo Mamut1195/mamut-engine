@@ -1337,6 +1337,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "load-envelopes.json",
         "connection-design.json",
         "semi-rigid.json",
+        "semi-rigid-node.json",
         "masonry-design.json",
         "masonry-confinement.json",
         "masonry-shared-ties.json",

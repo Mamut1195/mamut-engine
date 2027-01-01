@@ -5183,6 +5183,9 @@ pub struct MemberShape {
     pub id: u32,
     /// Interior sections, in order.
     pub points: Vec<ShapePoint>,
+    /// [`ShapePoint::twist_rate`] at both ends of a member that warps.
+    #[serde(default)]
+    pub end_twist_rates: Option<[f64; 2]>,
 }
 
 /// Movement of an interior section.
@@ -5192,6 +5195,9 @@ pub struct ShapePoint {
     pub position: f64,
     /// Global `[Ux, Uy, Uz, Rx, Ry, Rz]`.
     pub displacements: [f64; 6],
+    /// Turn about the axis, from the first end to the second, per length of a member that warps.
+    #[serde(default)]
+    pub twist_rate: Option<f64>,
 }
 
 /// Static response of the mass outside the modes to `residual_acceleration`, with its sign.
@@ -7294,10 +7300,16 @@ impl Results {
         for mode in self.buckling.iter_mut().flat_map(|b| &mut b.modes) {
             scale.shape(&mut mode.shape, 1.0);
             // As a shape: translations stay and rotations follow the unit of length.
-            for point in mode.members.iter_mut().flat_map(|m| &mut m.points) {
-                for rotation in &mut point.displacements[3..] {
-                    *rotation *= scale.length.to_si(1.0);
+            let length = scale.length.to_si(1.0);
+            for member in &mut mode.members {
+                for point in &mut member.points {
+                    for rotation in &mut point.displacements[3..] {
+                        *rotation *= length;
+                    }
+                    point.twist_rate = point.twist_rate.map(|v| v * length * length);
                 }
+                let ends = member.end_twist_rates.iter_mut().flatten();
+                ends.for_each(|v| *v *= length * length);
             }
         }
         if let Some(history) = &mut self.time_history {

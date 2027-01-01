@@ -1,0 +1,165 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          2.6666666666666665,
+          1.3333333333333333,
+          2.6666666666666665
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          2
+        ],
+        "section": "s",
+        "law": "m",
+        "orientation": [
+          0,
+          1,
+          0
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "s",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.0028
+          },
+          {
+            "name": "Iy",
+            "value": 2e-06
+          },
+          {
+            "name": "Iz",
+            "value": 2.6e-05
+          },
+          {
+            "name": "J",
+            "value": 9e-08
+          },
+          {
+            "name": "Iw",
+            "value": 1.2e-08
+          },
+          {
+            "name": "zs",
+            "value": 0.048
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "m",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 200000000000.0
+          },
+          {
+            "name": "G",
+            "value": 77000000000.0
+          },
+          {
+            "name": "rho",
+            "value": 0
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "a",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": []
+  },
+  "cases": [
+    {
+      "name": "N",
+      "loads": [
+        {
+          "node": 2,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": -0.6666666666666666
+            },
+            {
+              "dof": "Uy",
+              "value": -0.3333333333333333
+            },
+            {
+              "dof": "Uz",
+              "value": -0.6666666666666666
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "buckling.linear",
+      "options": {
+        "mode_count": 3,
+        "member_parts": 4,
+        "reference": {
+          "case": "N",
+          "factor": 1
+        }
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

@@ -264,6 +264,7 @@ pub(super) fn states(
             continue;
         }
         let [x, y, z] = axes(check, list, e)?;
+        let others = opposite(e, check, name, document)?;
         for state in pairs(e, check, name, document)? {
             let turned = |v: Vector| [x, y, z].map(|axis| crate::concrete_line::dot(axis, v));
             let share = check.share.unwrap_or(1.0);
@@ -283,10 +284,37 @@ pub(super) fn states(
                     }
                 }
             }
-            found.push(State { from, pair, action });
+            if others.is_empty() {
+                found.push(State { from, pair, action });
+                continue;
+            }
+            // What this beam has of the shear of the panel, by the moments that pull the top.
+            let own = number(&action["moment"]);
+            for other in &others {
+                let mut action = action.clone();
+                let none = own.abs() <= 1e-9 * other.abs();
+                action["shear_ratio"] = json!(if none { 0.0 } else { 1.0 - other / own });
+                found.push(State { from, pair, action });
+            }
         }
     }
     Ok((found, left_out))
+}
+
+/// Least and largest moment of the beam at the other side, positive when it pulls the same
+/// flange as a positive one of the member; empty without that beam.
+fn opposite(
+    e: &input::Execution,
+    check: &Check,
+    name: &str,
+    document: &Value,
+) -> Result<Vec<f64>, Failure> {
+    let (Some(other), Some(member)) = (check.opposite, check.member) else {
+        return Ok(vec![]);
+    };
+    let (own, inward) = local(e, member, check.node)?;
+    let across = own[2].map(|v| v * inward);
+    about(e, (other, check.node), across, name, document)
 }
 
 /// Axes of a piece in the local ones of the member, or in the global ones for a reaction.
@@ -396,6 +424,61 @@ fn reaction(node: u32, name: &str, document: &Value) -> Result<Vec<Pair>, Failur
     Ok(found)
 }
 
+/// Local axes of a member, and whether it goes along x from a node, 1, or toward it, −1.
+fn local(e: &input::Execution, member: u32, node: u32) -> Result<([Vector; 3], f64), Failure> {
+    let (index, start) = starts(e, member, node)?;
+    let axes = crate::concrete_line::axes(e, index)?;
+    if axes.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(unknown(format!(
+            "member {member} needs an `orientation` that is not along it."
+        )));
+    }
+    Ok((axes, if start { 1.0 } else { -1.0 }))
+}
+
+fn global(axes: &[Vector; 3], v: Vector) -> Vector {
+    [0, 1, 2].map(|k| axes[0][k] * v[0] + axes[1][k] * v[1] + axes[2][k] * v[2])
+}
+
+/// Largest and least value of what the end of a member does to its node, one if they are equal.
+fn extremes(
+    e: &input::Execution,
+    (member, node): (u32, u32),
+    name: &str,
+    document: &Value,
+    read: &dyn Fn(&Pair) -> f64,
+) -> Result<Vec<f64>, Failure> {
+    let mut values = Vec::new();
+    for pair in at_end(e, member, node, name, document)? {
+        let value = read(&pair);
+        if !values.contains(&value) {
+            values.push(value);
+        }
+    }
+    // Only the extremes matter, because the shear of a panel is linear.
+    let extreme = |pick: fn(f64, f64) -> f64| values.iter().copied().reduce(pick);
+    let mut both: Vec<_> = [extreme(f64::max), extreme(f64::min)]
+        .into_iter()
+        .flatten()
+        .collect();
+    both.dedup();
+    Ok(both)
+}
+
+/// Extremes of the moment of an end on its node about a global direction.
+fn about(
+    e: &input::Execution,
+    end: (u32, u32),
+    direction: Vector,
+    name: &str,
+    document: &Value,
+) -> Result<Vec<f64>, Failure> {
+    let (axes, _) = local(e, end.0, end.1)?;
+    extremes(e, end, name, document, &|p| {
+        crate::concrete_line::dot(global(&axes, p.moment), direction)
+    })
+}
+
 type PanelState = ([f64; 2], f64, Pair);
 
 /// Moments of the beams on a joint, both about the same axis, and the shear of the columns
@@ -407,57 +490,26 @@ fn panel(
     document: &Value,
 ) -> Result<Vec<PanelState>, Failure> {
     // Axes of the panel: along the first beam, up its height, and across both.
-    let local = |member: u32| -> Result<([Vector; 3], f64), Failure> {
-        let (index, start) = starts(e, member, check.node)?;
-        let axes = crate::concrete_line::axes(e, index)?;
-        if axes.iter().flatten().any(|v| !v.is_finite()) {
-            return Err(unknown(format!(
-                "member {member} needs an `orientation` that is not along it."
-            )));
-        }
-        Ok((axes, if start { 1.0 } else { -1.0 }))
-    };
-    let (own, inward) = local(check.beams[0])?;
+    let (own, inward) = local(e, check.beams[0], check.node)?;
     let along = own[0].map(|v| v * inward);
     let up = own[1];
     let across = crate::concrete_line::cross(along, up);
     let dot = crate::concrete_line::dot;
-    let global = |axes: &[Vector; 3], v: Vector| {
-        [0, 1, 2].map(|k| axes[0][k] * v[0] + axes[1][k] * v[1] + axes[2][k] * v[2])
-    };
     // Values of each part that can come at once with any of the others.
-    let ends = |member: u32, read: &dyn Fn(&Pair) -> f64| -> Result<Vec<f64>, Failure> {
-        let mut values = Vec::new();
-        for pair in at_end(e, member, check.node, name, document)? {
-            let value = read(&pair);
-            if !values.contains(&value) {
-                values.push(value);
-            }
-        }
-        // Only the extremes matter, because the shear of a panel is linear.
-        let extreme = |pick: fn(f64, f64) -> f64| values.iter().copied().reduce(pick);
-        let mut both: Vec<_> = [extreme(f64::max), extreme(f64::min)]
-            .into_iter()
-            .flatten()
-            .collect();
-        both.dedup();
-        Ok(both)
-    };
     let mut parts: Vec<Vec<f64>> = Vec::new();
     for &beam in &check.beams {
-        let (axes, _) = local(beam)?;
-        parts.push(ends(beam, &|p| dot(global(&axes, p.moment), across))?);
+        parts.push(about(e, (beam, check.node), across, name, document)?);
     }
     parts.resize(2, vec![0.0]);
     for &column in &check.columns {
-        let (axes, inward) = local(column)?;
+        let (axes, inward) = local(e, column, check.node)?;
         let above = if dot(axes[0], up) * inward > 0.0 {
             1.0
         } else {
             -1.0
         };
         let part = above / check.columns.len() as f64;
-        parts.push(ends(column, &|p| {
+        parts.push(extremes(e, (column, check.node), name, document, &|p| {
             part * dot(global(&axes, p.force), along)
         })?);
     }

@@ -570,7 +570,13 @@ Without `member_parts` a document uses 1, so existing documents keep their resul
 frame of 8 658 members takes 1.5 times as long with 2 parts and 3 times with 4.
 
 With more than one part, each buckling mode has `members`, the shape between the nodes: a
-column can buckle between two nodes that do not move. Symmetric structures have equal
+column can buckle between two nodes that do not move. Each interior section has its three
+displacements and its three turns. They are the rows that `matrices` has for the same
+`member_parts`, and its `joints` says which, so K·φ = −λ·Kg·φ can be checked row by row. In a
+member that warps, `twist_rate` is how fast it turns about its axis along it, and
+`end_twist_rates` at its ends. They follow from the turns, so `matrices` has no row for them.
+In a column between forks they are 0.5 % below the exact ones with 4 parts.
+Symmetric structures have equal
 factors; if the last mode requested is one of them, the rest of its group is not returned.
 Derivation: [ENG-ELM-011](../provenance/ENG-ELM-011.md).
 
@@ -2387,7 +2393,8 @@ there both are negative for the pieces that take them.
 `bar` for bolts, plates, and stiffeners, a `tee` for a flange or an end plate that bends with its bolts, a
 `panel` zone, or a strip of `web`. `share` is what a code leaves of the stiffness of theory. The piece then
 has `components`, with the stiffness and strength of each. `secant = true` gives the `secant_stiffness` of
-each action, its moment over its rotation, for a spring in a linear model.
+each action, its moment over its rotation, for a spring in a linear model. With a beam at each side of the
+column, `shear_ratio` in an action takes the place of that of the `panel`, as 1 − M₂/M₁, with its sign.
 
 `distribution` says whether a moment goes over a section as `elastic`, the default, on the safe side, or
 `plastic`. Every `rule` has the `curve` and `factors` of `steelMembers`.
@@ -2577,11 +2584,34 @@ The stiffness is the moment of the joint over its rotation. All the cases share 
 in `semi_rigid`; to have the exact answer of one combination, name only that one. `semi_rigid` in the
 results has the final `stiffness`, the `moment` and `rotation` that set it, and the `change` left. The
 warning `API-W-CONNECTION-STIFFNESS` says when the search ended before, or the joint turns more than it
-can. The rows take the stiffness without axial force, and a joint needs rows for each direction in which
-it turns. For another type of piece, give its stiffness in `spring_i` or `spring_j` of the member.
+can. A joint needs rows for each direction in which it turns. For another type of piece, give its
+stiffness in `spring_i` or `spring_j` of the member.
+
+Two fields of a check count what else turns the joint:
+
+```toml
+semi_rigid = ["U1"]
+axial = true
+opposite = 8
+```
+
+- `axial`: the axial force of each case acts on the rows with the moment. Without it, a joint that the
+  axial force helps to use up keeps in the analysis a moment that it does not resist, and its
+  `utilization` passes 1. The result has the `axial` of the case that set the stiffness.
+- `opposite`: the beam at the other side of the column, in the same plane, whose moment shears the same
+  `panel`. The engine takes `shear_ratio` = 1 − M₂/M₁ in each state, in place of that of the `panel`, for
+  the strength and the stiffness, and gives the one that governs. Both moments are positive when they
+  pull the top. Equal moments do not shear the panel. Below zero the other beam turns the panel back:
+  that goes off the rotation of this joint, and the panel still has to resist the shear. Each beam has
+  its own check, and both can name the other. The panel has to be one of the `components` of a row.
+
+No spring stands for a joint that turns against its moment, or that takes a moment before it turns. With
+either field that is an error that names the case, and so is a search that did not end: put the joint in
+the model as bars and springs, or leave that case out of `semi_rigid`.
 
 [Example](../crates/engine-api/fixtures/input/valid/connection-design.json), and
-[one with semi-rigid ends](../crates/engine-api/fixtures/input/valid/semi-rigid.json). Derivation and limits:
+[one with semi-rigid ends](../crates/engine-api/fixtures/input/valid/semi-rigid.json), and
+[one with two beams at a column](../crates/engine-api/fixtures/input/valid/semi-rigid-node.json). Derivation and limits:
 [ENG-CNX-002](../provenance/ENG-CNX-002.md).
 
 ### 7.6.3. Nets of cables and bars

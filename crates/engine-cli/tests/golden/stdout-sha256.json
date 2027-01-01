@@ -176,6 +176,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-buckling-thin-walled-run",
+      "bytes": 5052,
+      "sha256": "294587d1accda03ff78a54cc6e2d0c2bebceae609f6aadc67e049f298eca493e"
+    },
+    {
+      "name": "input-buckling-thin-walled-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-cable-network-run",
       "bytes": 29955,
       "sha256": "d8dd2f7faf89a39d167aea7c7739840fda98ffe1b9641823436743d784513f9d"
@@ -822,6 +832,16 @@
     },
     {
       "name": "input-seismic-building-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
+      "name": "input-semi-rigid-node-run",
+      "bytes": 13431,
+      "sha256": "85b82d770120815708624463ea8bc18ecd43f314598dafb30e9eca99c070297d"
+    },
+    {
+      "name": "input-semi-rigid-node-validate",
       "bytes": 946,
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },

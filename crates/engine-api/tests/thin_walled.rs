@@ -110,6 +110,83 @@ fn a_beam_turns_over_at_the_load_of_the_bar_with_warping() {
     }
 }
 
+/// A column between forks that cannot bend turns as sin(πx/L), and its rate as (π/L) cos(πx/L).
+#[test]
+fn a_column_that_twists_gives_how_fast_it_turns_along_it() {
+    let (length, rate) = (4.0, std::f64::consts::PI / 4.0);
+    let (area, iy, iz, j, warping) = (53.8e-4, 6.04e-6, 83.6e-6, 2.01e-7, 1.26e-7);
+    let exact = (G * j + rate * rate * E * warping) * area / (1e3 * (iy + iz));
+    // Inclined, and the same one drawn from the other end.
+    let axis = [2.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0];
+    let mode = |units: UnitSystem, parts: usize, turned: bool, warps: bool| {
+        let long = if units == UnitSystem::Si { 1.0 } else { 1e-3 };
+        let mut s = Structure::space().with_units(units);
+        s.allow_experimental();
+        let stress = 1.0 / (long * long);
+        s.material("steel", &[("E", E / stress), ("G", G / stress)]);
+        // So stiff that it does not bend first.
+        let inertia = long * long * long * long;
+        let mut all = vec![("A", area / (long * long)), ("J", j / inertia)];
+        all.extend([("Iy", 1e3 * iy / inertia), ("Iz", 1e3 * iz / inertia)]);
+        if warps {
+            all.push(("Iw", warping / (inertia * long * long)));
+        }
+        s.section("s", &all);
+        s.node(1, [0.0; 3]).node(2, axis.map(|v| v * length / long));
+        let nodes = if turned { [2, 1] } else { [1, 2] };
+        s.member(1, nodes, "s", "steel")
+            .orientation([0.0, 1.0, 0.0]);
+        s.fixed(1);
+        // The head only comes down along the column.
+        s.support(2, &[Dof::Rx, Dof::Ry, Dof::Rz]);
+        s.node_load("N", 2, [-axis[0], -axis[1], -axis[2], 0.0, 0.0, 0.0]);
+        let options = json!({"mode_count": 1, "member_parts": parts,
+            "reference": {"case": "N", "factor": 1.0}});
+        let found = s.run(json!({"method": "buckling.linear", "options": options}));
+        let mode = found.unwrap().buckling_modes()[0].clone();
+        (mode.factor, mode.members[0].clone(), long)
+    };
+    let per_radian = |member: &MemberShape, long: f64| {
+        let points = &member.points;
+        let turn = |p: &ShapePoint| {
+            (0..3)
+                .map(|k| p.displacements[3 + k] * axis[k])
+                .sum::<f64>()
+        };
+        let middle = turn(&points[points.len() / 2 - usize::from(points.len() % 2 == 0)]);
+        let ends = member.end_twist_rates.unwrap();
+        let mut all = vec![(0.0, ends[0])];
+        all.extend(points.iter().map(|p| (p.position, p.twist_rate.unwrap())));
+        all.push((1.0, ends[1]));
+        all.iter()
+            .map(|(x, v)| (*x, v / middle / long))
+            .collect::<Vec<_>>()
+    };
+    for (parts, error) in [(4, 6e-3), (8, 2e-3)] {
+        for turned in [false, true] {
+            let (factor, member, long) = mode(UnitSystem::Si, parts, turned, true);
+            assert!((factor / exact - 1.0).abs() < error, "{factor} {exact}");
+            let sign = if turned { -1.0 } else { 1.0 };
+            for (x, found) in per_radian(&member, long) {
+                // From the other end, the axis turns around too.
+                let hand = sign * rate * engine_core::math::cos(std::f64::consts::PI * x);
+                assert!((found - hand).abs() < error * rate, "{x}: {found} {hand}");
+            }
+        }
+    }
+    let (factor, member, long) = mode(UnitSystem::Si, 4, false, true);
+    let (same, other, small) = mode(UnitSystem::NewtonMillimeter, 4, false, true);
+    assert!((same / factor - 1.0).abs() < 1e-9);
+    let both = per_radian(&member, long)
+        .into_iter()
+        .zip(per_radian(&other, small));
+    for ((_, a), (_, b)) in both {
+        assert!((a - b).abs() < 1e-9 * rate, "{a} {b}");
+    }
+    let (_, plain, _) = mode(UnitSystem::Si, 4, false, false);
+    assert!(plain.end_twist_rates.is_none() && plain.points[0].twist_rate.is_none());
+}
+
 #[test]
 fn a_profile_gives_the_values_that_a_table_can_replace() {
     let p = *walls().properties();

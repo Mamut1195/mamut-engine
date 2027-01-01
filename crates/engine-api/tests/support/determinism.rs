@@ -145,6 +145,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/member-parts.json"),
     ),
     (
+        "buckling-thin-walled",
+        include_str!("../../fixtures/input/valid/buckling-thin-walled.json"),
+    ),
+    (
         "spectrum-gravity",
         include_str!("../../fixtures/input/valid/spectrum-gravity.json"),
     ),
@@ -259,6 +263,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
     (
         "semi-rigid",
         include_str!("../../fixtures/input/valid/semi-rigid.json"),
+    ),
+    (
+        "semi-rigid-node",
+        include_str!("../../fixtures/input/valid/semi-rigid-node.json"),
     ),
     (
         "masonry-design",

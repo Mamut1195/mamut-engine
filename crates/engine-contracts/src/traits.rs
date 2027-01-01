@@ -146,6 +146,11 @@ pub trait Element: Send + Sync {
     fn shared_unknowns(&self) -> usize {
         0
     }
+    /// Values of what the parts of a divided member share, from i to j and with both ends,
+    /// when its nodes move `u_e` without loads on it; empty if they share nothing.
+    fn shared_values(&self, _ctx: &ElementCtx<'_>, _u_e: &[Real]) -> EResult<Vec<Real>> {
+        Ok(Vec::new())
+    }
     /// Evaluates TOTAL u_e and COMMITTED state; returns force, tangent, and trial.
     fn respond(
         &self,

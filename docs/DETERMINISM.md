@@ -501,6 +501,9 @@ now has `first_turn`. The other hashes remain identical.
 
 MAM-1055, 2027-01-01: new case `masonry-infill-push`. The other hashes remain identical.
 
+MAM-1055, 2027-01-01: new cases `semi-rigid-node` and `buckling-thin-walled`. The other hashes remain
+identical.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -626,6 +629,8 @@ native/wasm and debug/release:
 | strap-corner | `a16154d6e1adc2ad521b4ae1f8fd8928d420119846f6d9604de6d8485dd5f750` |
 | nonlinear-history-damping | `1984c5e43cfab5d01d80c49dcdf9a828e1164481b147339b749f0876aa6e52ec` |
 | masonry-infill-push | `83c25b1740e5f96a4d82760a0f8c1ca4c9466a65917ce8346c24f8da37d73fe1` |
+| buckling-thin-walled | `f732f9f5841891f70f6e308407eae4fa6c8a8c4dd6b141c55bd4e1b55e287811` |
+| semi-rigid-node | `8bf84c760924b00a6bd82b5a3d8cfe6be6aba249c0721f8d6df2cc828884303a` |
 
 The hashes record this version of the contract, engine and cases; legitimate changes
 may alter them. The table is the reproducible reference; tests compare

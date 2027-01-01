@@ -525,8 +525,8 @@ enum Part {
 }
 
 impl Part {
-    /// Stiffness, N/m, and strength, N.
-    fn spring(&self) -> EResult<[f64; 2]> {
+    /// Stiffness, N/m, and strength, N. A panel takes `ratio` in place of its own, if given.
+    fn spring(&self, ratio: Option<f64>) -> EResult<[f64; 2]> {
         match self {
             Self::Bar {
                 count,
@@ -588,7 +588,8 @@ impl Part {
                         moment: c.moment,
                     }),
                 };
-                if *shear_ratio <= 0.0 {
+                let shear_ratio = ratio.unwrap_or(*shear_ratio);
+                if shear_ratio <= 0.0 {
                     return Err(invalid("`shear_ratio` must be strictly positive."));
                 }
                 // The row moves the strain of the panel times its height.
@@ -641,6 +642,10 @@ pub(crate) struct JointLoad {
     pub moment: f64,
     #[serde(default)]
     pub axial: f64,
+    /// Shear of the panel over the force of its row, in place of that of the component. It is
+    /// 1 − M₂/M₁ with a beam at each side: below zero, the other one turns the panel back.
+    #[serde(default, deserialize_with = "optional")]
+    pub shear_ratio: Option<f64>,
 }
 
 named!(Gusset, Splice, ShearPlate, DoubleAngle, Panel, Joint);
@@ -919,7 +924,7 @@ fn law(
                 "a component with `part` takes no `stiffness`, `strength`, or `points`.",
             ));
         }
-        let [stiffness, strength] = part.spring()?;
+        let [stiffness, strength] = part.spring(None)?;
         return Law::elastic_plastic(stiffness, strength, capacity);
     }
     match (stiffness, strength, points.is_empty()) {
@@ -952,6 +957,31 @@ impl Component {
         });
         Law::parallel(&laws.collect::<EResult<Vec<_>>>()?)
     }
+
+    /// The panel of the column, if it is this one.
+    fn panel(&self) -> Option<&Part> {
+        let part = self.part.as_ref().map(|Object(p)| p);
+        part.filter(|p| matches!(p, Part::Panel { .. }))
+    }
+}
+
+/// A joint toward one sense, whose panel can also have a beam at the other side.
+#[derive(Clone)]
+pub(crate) struct Sheared {
+    /// The rows; without the panel, if the other beam is the one that turns it.
+    pub rows: components::Joint,
+    /// What the other beam takes from the rotation of the rows, rad per N·m of this one.
+    pub back: f64,
+}
+
+impl Sheared {
+    /// Rotation of the joint when its rows have turned `rows`, rad.
+    pub fn seen(&self, rows: f64, axial: f64) -> EResult<f64> {
+        if self.back == 0.0 {
+            return Ok(rows);
+        }
+        Ok(rows - self.back * self.rows.at(rows, axial)?.moment)
+    }
 }
 
 impl Joint {
@@ -975,12 +1005,63 @@ impl Joint {
 
     /// The joint for moments that pull the rows above, or below if it is `turned`.
     pub fn joint(&self, turned: bool) -> EResult<components::Joint> {
+        self.with_ratio(turned, None)
+    }
+
+    /// The same one under `ratio` in place of the `shear_ratio` of its panel. What the other beam
+    /// takes back is in proportion to what the whole panel adds to the flexibility at the start,
+    /// which is exact with one row in tension.
+    pub fn sheared(&self, turned: bool, ratio: Option<f64>) -> EResult<Sheared> {
+        let rows = self.with_ratio(turned, ratio)?;
+        let mut back = 0.0;
+        if let Some(ratio) = ratio.filter(|r| *r < 0.0) {
+            let whole = self.with_ratio(turned, Some(1.0))?.initial_stiffness();
+            // Without rows for this sense there is nothing to turn.
+            if let (Ok(whole), Ok(rest)) = (whole, rows.initial_stiffness()) {
+                back = -ratio * (1.0 / whole - 1.0 / rest);
+            }
+        }
+        Ok(Sheared { rows, back })
+    }
+
+    /// Whether `shear_ratio` can change with the moments of the beams.
+    pub fn takes_ratio(&self) -> EResult<()> {
+        let rows = self.rows.iter().map(|Object(r)| &r.components);
+        let with = rows.filter(|c| c.iter().any(|c| c.0.panel().is_some()));
+        let with: Vec<_> = with.collect();
+        let alone = |c: &&Vec<Object<Component>>| c.iter().all(|c| c.0.panel().is_some());
+        if with.is_empty() || with.iter().any(alone) {
+            return Err(invalid(
+                "the joint needs its `panel` as one of the `components` of a row, with another one beside it and outside `parallel`.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn with_ratio(&self, turned: bool, ratio: Option<f64>) -> EResult<components::Joint> {
         let rows = self.rows.iter().enumerate().map(|(i, Object(row))| {
-            let laws = row.components.iter().map(|c| c.0.law());
-            let law = laws
-                .collect::<EResult<Vec<_>>>()
-                .and_then(|laws| Law::series(&laws))
-                .map_err(within(format!("rows {i}")))?;
+            let law = || -> EResult<Law> {
+                let mut laws = Vec::with_capacity(row.components.len());
+                let mut limit = f64::INFINITY;
+                for Object(component) in &row.components {
+                    let (Some(ratio), Some(panel)) = (ratio, component.panel()) else {
+                        laws.push(component.law()?);
+                        continue;
+                    };
+                    if ratio == 0.0 {
+                        continue;
+                    }
+                    let [stiffness, strength] = panel.spring(Some(ratio.abs()))?;
+                    if ratio > 0.0 {
+                        let capacity = component.capacity;
+                        laws.push(Law::elastic_plastic(stiffness, strength, capacity)?);
+                    } else {
+                        limit = limit.min(strength);
+                    }
+                }
+                Ok(Law::series(&laws)?.capped(limit))
+            };
+            let law = law().map_err(within(format!("rows {i}")))?;
             Ok(Row {
                 height: if turned { -row.height } else { row.height },
                 side: match row.side {
@@ -1007,6 +1088,12 @@ piece!(
             return Err(invalid(
                 "`rotations` cannot be negative: they follow the moment of each action.",
             ));
+        }
+        for Object(action) in &own.actions {
+            if action.shear_ratio.is_some() {
+                let place = format!("action {}: `shear_ratio`", action.id);
+                own.takes_ratio().map_err(within(place))?;
+            }
         }
         own.joint(false).map(|_| ())
     }

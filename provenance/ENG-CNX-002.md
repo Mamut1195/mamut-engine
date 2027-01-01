@@ -72,4 +72,28 @@ La matriz geométrica y la de masa se proyectan con `T = I − P (PᵀKP + k)⁻
 | P-Delta de la misma columna | `M₀ = H tan(βL)/β / (1 − P tan(βL)/(cβ))` | 10⁻⁶ |
 | Viga girada y con brazos, una unión elástica y otra que plastifica | Pendiente-deflexión a mano | Momentos 10⁻⁶; giro 10⁻⁵ |
 
-**Límites.** Todos los casos comparten una rigidez, la menor. La curva se toma sin axil. Solo `joints` la calcula; el resto se da a mano.
+**Límites.** Todos los casos comparten una rigidez, la menor. Solo `joints` la calcula; el resto se da a mano.
+
+**Con `axial`.** La curva es la de las filas con el axil de cada caso, `M(θ, N)`, la misma que da la resistencia. Dos filas a ±h, con `T − C = N` y `(T + C) h = M`, giran `θ = (T/k_t + C/k_c)/2h`: la rigidez secante depende de N aunque todo sea elástico, y la meseta es `h(2T_y − N)`. Con filas desiguales, N da un momento `M₀` antes de girar. Si la barra llega con menos que `M₀`, la unión no gira hacia su momento y ningún muelle positivo lo representa: es un error. Con una sola unión la solución es única, porque `M(θ, N)` no baja y la recta de la barra sí.
+
+**Con `opposite`.** El panel gira con `(M₁ − M₂)/z`, así que la flexibilidad que añade a la unión 1 es `p (1 − M₂/M₁)`, y la resistencia que le deja, `V/|1 − M₂/M₁|`. El signo importa: la petición pedía `|1 − M₂/M₁|`, que con `M₂ > M₁ > 0` suma un giro que en realidad se resta. Por debajo de cero el panel sale de la serie y su giro se descuenta: `θ = θ_filas − p |r| M`. Si `θ` cambia de signo, la unión gira en contra de su momento y es un error. Si el panel fluye por la otra viga, esta no fija su giro, y también.
+
+**Búsqueda con los dos.** La rigidez de cada viga cambia la de la otra, y tomarla tal como sale puede ir y volver sin fin: en un prototipo del nudo elástico con 4.000 datos al azar que tienen solución, 506 no acababan en 400 análisis con tolerancia 10⁻⁶. Con una secante en la flexibilidad `1/k` de cada extremo, entre las dos últimas vueltas, acaban todos en la solución del sistema de 2 × 2: la mitad en 9 o menos, el 95 % en 32, y 54 en más de los 50 por defecto. Los extremos sin estos campos buscan como antes. Que pare se comprueba igual, con la rigidez de la unión en ese giro; si no para es un error, y no un aviso.
+
+| Qué | Contra qué | Diferencia |
+| --- | --- | --- |
+| Viga de 6 m con tracción de 196 kN, filas de 200 kN | 40,8 kN·m, 2,2364 mrad y 18,244 MN·m/rad | 10⁻⁹ |
+| Tracción y compresión de 60 kN, una unión elástica y otra que plastifica, viga girada y con brazos | Pendiente-deflexión a mano | 10⁻⁶ |
+| Axil que al principio gira la unión al revés | Dos filas comprimidas, a mano | 10⁻⁶ |
+| Dos vigas distintas, con momentos del mismo signo y del contrario | Sistema de 2 × 2 | Momentos 10⁻⁷; giros 10⁻⁶ |
+| Dos vigas y axil en una, en los dos sentidos | Giro de las filas y de la viga, a mano | 10⁻⁷ |
+| Panel que fluye con momentos contrarios | `M₁ − M₂ = V z` | 10⁻⁵ |
+| Espectro | Cada estado, con los dos extremos de la otra viga, en `connections` | 10⁻⁹ |
+
+**Límites de los dos campos.**
+
+- Una unión que gira en contra de su momento se rechaza. Pasa en vigas desiguales cuando el panel es lo más flexible. Necesita las uniones y el panel como piezas del modelo.
+- Con una relación positiva, el panel toma la fuerza de su fila, como en `connections`; si además hay axil, esa fuerza lleva la parte del axil. Con una negativa, toma solo el momento.
+- El giro que la otra viga devuelve es `|r|` veces lo que el panel entero añade a la flexibilidad inicial. Con una fila traccionada por sentido es exacto, en la misma proporción que con `r > 0`. Con varias es una hipótesis: el panel cambia también el centro de giro. Con dos filas a 0,35 y 0,20 m, la flexibilidad se aparta un 4 % con `r = −0,25` y un 16 % con `−0,5` de la que daría la serie con una flexibilidad negativa, que tampoco es exacta.
+- El cortante de los pilares no alivia el panel de una fila: está del lado seguro. La pieza `panels` sí lo cuenta.
+- Con espectro no se sabe qué momentos de las dos vigas van juntos: cada uno se junta con los dos extremos de la otra.
