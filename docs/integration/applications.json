@@ -1,0 +1,576 @@
+{
+ "applications": {
+  "mamut-structures": {
+   "code": [
+    "packages"
+   ],
+   "engine": "packages/structures-web/package.json"
+  },
+  "mamut-geotechnics": {
+   "code": [
+    "src"
+   ],
+   "types": [
+    "src/engine/input.ts",
+    "src/engine/results.ts"
+   ],
+   "engine": "package.json"
+  },
+  "mamut-steel-connections": {
+   "code": [
+    "app/src"
+   ],
+   "engine": "app/package.json"
+  },
+  "mamut-detailing": {
+   "code": [
+    "crates",
+    "app",
+    "viewer",
+    "calculations"
+   ],
+   "engine": "crates/detailing-pipeline/tests/fixtures/engine-frame/results.json"
+  }
+ },
+ "pending": [
+  {
+   "owner": "mamut-geotechnics",
+   "what": "Concrete of piles and pile caps",
+   "paths": [
+    "method:piles.concrete_design",
+    "method:piles.groups.concrete"
+   ]
+  },
+  {
+   "owner": "mamut-geotechnics",
+   "what": "Battered piles, and torsion of a group",
+   "paths": [
+    "method:piles.groups.piles.batter",
+    "method:piles.groups.piles.azimuth",
+    "method:piles.groups.heads.lateral.coupling"
+   ]
+  },
+  {
+   "owner": "mamut-geotechnics",
+   "what": "Shaft by the beta method from its earth pressure and interface",
+   "paths": [
+    "method:piles.soils.layers.beta.earth_pressure",
+    "method:piles.soils.layers.beta.interface_angle"
+   ]
+  },
+  {
+   "owner": "mamut-geotechnics",
+   "what": "Details of a group: weight by load, consolidation by indices, curve of the toe",
+   "paths": [
+    "method:piles.soils.layers.consolidation.indices",
+    "method:piles.piles.settlement.toe_curve"
+   ]
+  },
+  {
+   "owner": "mamut-geotechnics",
+   "what": "Walls with counterforts, held at their top, or with a load on it",
+   "paths": [
+    "method:retainingWalls.walls.counterforts",
+    "method:retainingWalls.propped_walls",
+    "method:retainingWalls.walls.top_load",
+    "method:retainingWalls.cases.factors.top_load"
+   ]
+  },
+  {
+   "owner": "mamut-geotechnics",
+   "what": "Pressure of walls: between rest and active, earthquake along the height, and passive that ignores the first soil",
+   "paths": [
+    "*.rest_share",
+    "*.seismic_increments",
+    "method:retainingWalls.walls.front.passive.ignored_depth",
+    "method:retainingWalls.walls.stem_pressure"
+   ]
+  },
+  {
+   "owner": "mamut-geotechnics",
+   "what": "Bearing capacity: adhesion of the base and a lower layer with its own shape",
+   "paths": [
+    "*.bearing.base_adhesion",
+    "*.bearing.lower.projected_area",
+    "*.bearing.lower.failure_depth"
+   ]
+  },
+  {
+   "owner": "mamut-geotechnics",
+   "what": "Slopes: pore pressure by ratio, written surfaces, and their refinement",
+   "paths": [
+    "method:slopes.soils.pore_pressure_ratio",
+    "method:slopes.infinite_slopes.pore_pressure",
+    "method:slopes.slopes.side_force",
+    "method:slopes.slopes.surfaces.refine",
+    "method:slopes.slopes.search.refine_vertices",
+    "method:slopes.slopes.slices"
+   ]
+  },
+  {
+   "owner": "mamut-geotechnics",
+   "what": "Sheet walls: surcharge in the excavation and written soil pressures",
+   "paths": [
+    "*.conditions.excavation_surcharge",
+    "method:sheetWalls.walls.staged.soil_pressures"
+   ]
+  },
+  {
+   "owner": "mamut-geotechnics",
+   "what": "Soil tests and liquefaction: corrections of a borehole and written stresses",
+   "paths": [
+    "method:soilTests.blow_counts.rod_factor",
+    "method:soilTests.blow_counts.borehole_factor",
+    "method:soilTests.cones.total_stress",
+    "method:liquefaction.profiles.layers.total_stress",
+    "method:liquefaction.profiles.layers.reduction"
+   ]
+  },
+  {
+   "owner": "mamut-structures",
+   "what": "Piles under a building, with its loads",
+   "paths": [
+    "input:foundations.piles"
+   ]
+  },
+  {
+   "owner": "mamut-structures",
+   "what": "Foundations that pull out, as those of a tower",
+   "paths": [
+    "method:footings.pullouts",
+    "input:foundations.pullouts"
+   ]
+  },
+  {
+   "owner": "mamut-structures",
+   "what": "Footings: water under the base, strips, and how stiff one is for its settlement",
+   "paths": [
+    "method:footings.footings.water_pressure",
+    "method:footings.footings.strip_length",
+    "method:footings.settlement.flexibility"
+   ]
+  },
+  {
+   "owner": "mamut-structures",
+   "what": "Steel members: plate girders, net area, and lateral buckling by spans",
+   "paths": [
+    "*.profiles.properties.elastic_moduli",
+    "*.profiles.properties.plastic_moduli",
+    "*.profiles.shear_areas",
+    "*.profiles.wall_widths",
+    "*.steels.ultimate_stress",
+    "*.rules.tension.rupture",
+    "*.rules.effective_width",
+    "*.buckling.spans.moment_factor",
+    "*.buckling.spans.load_height",
+    "*.buckling.spans.height_factor",
+    "*.buckling.spans.monosymmetry_factor",
+    "*.buckling.spans.growth_factors",
+    "*.buckling.growth_factors",
+    "*.members.net_area_share"
+   ]
+  },
+  {
+   "owner": "mamut-structures",
+   "what": "Concrete sections: hoops by area, bars along a side, local buckling of profiles, and balanced strength",
+   "paths": [
+    "*.hoops.core.area_along_width",
+    "*.hoops.core.area_along_height",
+    "*.hoops.clear_spacing",
+    "*.layout.along_width",
+    "*.layout.along_height",
+    "*.sections.profiles.local_buckling",
+    "*.strength.balanced.yield_strain"
+   ]
+  },
+  {
+   "owner": "mamut-structures",
+   "what": "Stress of bars and tendons in strength other than their curve, and slenderness of struts",
+   "paths": [
+    "*.sections.bars.strength_stress",
+    "*.members.tendons.strength_stress",
+    "*.trusses.slenderness.length_factor"
+   ]
+  },
+  {
+   "owner": "mamut-structures",
+   "what": "Shells: orthotropic materials, ribs above, and written stiffness",
+   "paths": [
+    "input:model.shell_materials.modulus_across",
+    "input:model.shell_materials.transverse_shear",
+    "input:model.shell_sections.ribbed.ribs_above",
+    "input:model.shell_sections.stiffness.membrane",
+    "input:model.shell_sections.stiffness.coupling",
+    "input:model.shell_sections.stiffness.mass_per_area"
+   ]
+  },
+  {
+   "owner": "mamut-structures",
+   "what": "Punching near openings",
+   "paths": [
+    "*.punching.opening_distance"
+   ]
+  },
+  {
+   "owner": "mamut-structures",
+   "what": "Pushover with loads of the user",
+   "paths": [
+    "method:pushover.lateral_cases",
+    "method:pushover.performance.control_ratio"
+   ]
+  },
+  {
+   "owner": "mamut-structures",
+   "what": "Hollow circular sections in fibers",
+   "paths": [
+    "input:model.sections.fibers.circles.inner_radius"
+   ]
+  },
+  {
+   "owner": "mamut-steel-connections",
+   "what": "Round tubes, and yield lines of a plate",
+   "paths": [
+    "*.round_joints",
+    "*.yield_lines"
+   ]
+  },
+  {
+   "owner": "mamut-steel-connections",
+   "what": "Bolts that the prying of their plate loads, and bolt rows that work as a group",
+   "paths": [
+    "*.held_bolts",
+    "*.anchors.prying",
+    "*.joints.row_groups"
+   ]
+  },
+  {
+   "owner": "mamut-steel-connections",
+   "what": "Gussets with their own welds and bolts, and the axial force of the beam",
+   "paths": [
+    "*.gussets.actions.beam_axial",
+    "*.gussets.beam_group",
+    "*.gussets.column_group",
+    "*.gussets.end_group",
+    "*.gussets.beam_face",
+    "*.gussets.column_face",
+    "*.gussets.beam_web",
+    "*.gussets.column_web"
+   ]
+  },
+  {
+   "owner": "mamut-steel-connections",
+   "what": "Splices with plates over the flanges, and panels with the shear of the column",
+   "paths": [
+    "*.splices.flange_strengths",
+    "*.splices.top_plates",
+    "*.splices.bottom_plates",
+    "*.panels.actions.column_shear"
+   ]
+  },
+  {
+   "owner": "mamut-steel-connections",
+   "what": "Tube joints and other details",
+   "paths": [
+    "*.tube_faces.side_walls",
+    "*.tube_joints.clear_width",
+    "*.tube_joints.fit.width_exponent",
+    "*.tube_joints.fit.slenderness_exponent",
+    "*.tube_joints.overlap.full_width",
+    "*.sections.buckling.moment_factor",
+    "*.lugs.bearing_depth",
+    "*.curve.ultimate",
+    "*.layouts.edges.least_weld",
+    "*.layouts.weld_length",
+    "*.layouts.least_weld_spacing"
+   ]
+  },
+  {
+   "owner": "mamut-structures",
+   "what": "Pieces of Connections compared with the forces of the building: now only joints with rows go through",
+   "paths": [
+    "input:connection_design.pieces"
+   ]
+  },
+  {
+   "owner": "mamut-steel-connections",
+   "app": "mamut-steel-connections",
+   "what": "A splice that takes the forces of a hinge: say what it leaves out of them",
+   "paths": [
+    "results:connections.splices.actions.left_out"
+   ]
+  }
+ ],
+ "asked": [
+  {
+   "path": "method:slopes.slopes.critical_search",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "The circle with the least critical acceleration, which is not always that of the least factor"
+  },
+  {
+   "path": "method:slopes.slopes.states.anchors",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Anchors by state"
+  },
+  {
+   "path": "method:slopes.slopes.anchors.bond.by_soil",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Pullout by the soil that the anchor crosses"
+  },
+  {
+   "path": "method:slopes.slopes.histories",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Movement of the block in time"
+  },
+  {
+   "path": "method:slopes.records.factor",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Factor of a record"
+  },
+  {
+   "path": "input:concrete_design.capacity_shears.strips",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "Capacity shear of beams that hang from a slab"
+  },
+  {
+   "path": "input:concrete_design.joints.strips",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "Joints of beams that hang from a slab"
+  },
+  {
+   "path": "input:concrete_design.joints.columns",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "Height of the column of a joint up to where its moment is zero"
+  },
+  {
+   "path": "input:concrete_design.joints.added",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "Bars of the slab beside a beam, in its joint"
+  },
+  {
+   "path": "results:concrete_joints.no_hinge",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "A section without a hinge does not stop the others"
+  },
+  {
+   "path": "input:concrete_design.trusses.grid.shear",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "Where the shear enters a truss"
+  },
+  {
+   "path": "results:concrete_trusses.nodes.faces",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "Use of each face of a node"
+  },
+  {
+   "path": "results:concrete_trusses.unbalanced",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "A truss without equilibrium does not stop the others"
+  },
+  {
+   "path": "input:concrete_design.deflections.strips",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "Deflection of a beam with its slab"
+  },
+  {
+   "path": "input:concrete_design.slabs.taken",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "Bars of a slab that a beam already takes"
+  },
+  {
+   "path": "input:concrete_design.members.interface",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "Shear between web and flange"
+  },
+  {
+   "path": "results:connection_design.governing.shear_ratio",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "Ratio of the panel in the worst state"
+  },
+  {
+   "path": "input:steel_design.infill_pushes",
+   "apps": [
+    "mamut-structures"
+   ],
+   "what": "Push of an infill on steel columns"
+  },
+  {
+   "path": "method:piles.groups.concrete.punching.free_edges",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Punching round a pile next to the edge of its cap: the perimeter that runs out to the edge"
+  },
+  {
+   "path": "results:pile_groups.concrete.omitted",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Say which perimeters go round the whole cap and are left out"
+  },
+  {
+   "path": "results:pile_groups.struts_failures.piles",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Names of the piles that pull in struts_failures"
+  },
+  {
+   "path": "results:rigid_inclusions.toe_exhausted",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "A warning when the toe of an inclusion is at its resistance"
+  },
+  {
+   "path": "results:pile_groups.loads.piles.past_peak",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Piles past the peak of their t-z curves"
+  }
+ ],
+ "settled": [
+  {
+   "why": "The editor works in space, and a bar or a shell of four sides does the same.",
+   "paths": [
+    "element:frame2d.euler_elastic",
+    "element:frame2d.winkler",
+    "element:truss2d.linear",
+    "element:shell.triangle_elastic"
+   ]
+  },
+  {
+   "why": "Structures asks the same of method:footings with the reactions that it already has.",
+   "paths": [
+    "input:foundations.base_springs",
+    "input:foundations.settlement",
+    "input:foundations.straps",
+    "input:concrete_design.straps",
+    "input:model.base_springs"
+   ]
+  },
+  {
+   "why": "Piles go in method:piles, which has the same fields.",
+   "paths": [
+    "method:footings.piles"
+   ]
+  },
+  {
+   "why": "method:masonry compares the same diagonals and gives each way in which they fail.",
+   "paths": [
+    "input:masonry_design.struts"
+   ]
+  },
+  {
+   "why": "A number of the calculation that the engine chooses well: nobody asked to change it.",
+   "paths": [
+    "*.curve.last_strain",
+    "*.hinge_curve.last_strain",
+    "*.mass_source.additional_cases",
+    "method:groundImprovement.stone_columns.cell_area",
+    "method:groundImprovement.rigid_inclusions.cell_area",
+    "method:groundImprovement.rigid_inclusions.max_element",
+    "method:siteResponse.tolerance",
+    "method:siteResponse.max_iterations",
+    "method:timeHistory.direct.beta",
+    "method:timeHistory.direct.gamma",
+    "method:timeHistory.nonlinear.ritz_vectors",
+    "method:timeHistory.nonlinear.ritz_tolerance",
+    "input:model.sections.fibers.circles.sectors",
+    "input:concrete_design.slabs.centers"
+   ]
+  },
+  {
+   "why": "Detailing reads what Structures calculated and does not write it.",
+   "paths": [
+    "method:pDelta",
+    "input:foundations.footings",
+    "input:foundations.soils",
+    "input:concrete_design.footings"
+   ]
+  },
+  {
+   "why": "The wall has one case, and without equilibrium it gives no pressure: the screen says so.",
+   "paths": [
+    "results:retaining_walls.unstable"
+   ],
+   "app": "mamut-structures"
+  },
+  {
+   "app": "mamut-structures",
+   "why": "It sends no layouts and no balances.",
+   "paths": [
+    "results:connections.unmet",
+    "results:connections.balances.unmet"
+   ]
+  },
+  {
+   "app": "mamut-steel-connections",
+   "why": "The tab of the rotation shows it. The code that reads it does not name `connections`, so this check does not see it.",
+   "paths": [
+    "results:connections.joints.actions.rotation_capacity"
+   ]
+  },
+  {
+   "app": "mamut-steel-connections",
+   "why": "The size of each spacing says whether it meets its limit, and that is what the screen reads.",
+   "paths": [
+    "results:connections.layouts.unmet",
+    "results:connections.unmet",
+    "results:connections.balances.unmet"
+   ]
+  },
+  {
+   "app": "mamut-steel-connections",
+   "why": "Each gets its own forces: no other piece sends them to it.",
+   "paths": [
+    "results:connections.block_shears.actions.left_out",
+    "results:connections.shear_plates.actions.left_out",
+    "results:connections.joints.actions.left_out",
+    "results:connections.sections.actions.left_out",
+    "results:connections.ties.actions.left_out"
+   ]
+  },
+  {
+   "app": "mamut-detailing",
+   "why": "The solids are those of its drawing.",
+   "paths": [
+    "results:solids.stages.reason"
+   ]
+  }
+ ]
+}

@@ -53,6 +53,31 @@ prueba de la aplicación comprueba que cada archivo de esa carpeta está en alg�
 
 Los modelos son los que la aplicación escribe en sus propias pruebas.
 
+## Revisar todas las aplicaciones a la vez
+
+`mamut-engine usage` mira una aplicación y se cree los motivos que ella escribe. `scripts/check-apps.py` mira el
+motor y todas las aplicaciones juntas, en los dos sentidos, y también su código:
+
+```sh
+python3 scripts/check-apps.py --engine target/release/mamut-engine CARPETA_DE_LAS_APLICACIONES
+```
+
+Falla si el motor tiene un método o un campo que ninguna aplicación usa, si una pantalla lee un resultado sin leer
+el aviso de que falla, si una aplicación le atribuye a otra algo que no hace, si el motor ya tiene lo que alguien
+le pidió, o si no todas llevan el mismo motor. Con `--list` enseña lo que falta y quién lo hace.
+
+Las decisiones están en [`applications.json`](applications.json):
+
+- `pending`: lo que el motor tiene y nadie enseña todavía, con la aplicación que lo hará.
+- `asked`: lo que una aplicación necesita y el motor no tiene.
+- `settled`: lo que no hace falta, con su porqué.
+
+Un hueco nuevo no está en ninguna de las tres, y la revisión no pasa hasta que alguien decida. Una entrada que ya no
+es verdad también la detiene. Se ejecuta antes de cada subida, del motor o de una aplicación.
+
+Busca los nombres de los campos en el código. Un nombre que el código usa para otra cosa esconde un hueco, así que
+pasar la revisión no demuestra que todo esté en una pantalla.
+
 ## Actualizar el motor
 
 `scripts/pack-wasm.sh <carpeta>` empaqueta el motor del commit actual. El archivo lleva el commit en su
