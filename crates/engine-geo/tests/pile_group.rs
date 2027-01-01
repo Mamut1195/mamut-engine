@@ -263,19 +263,22 @@ fn iterating_gives_the_pile_on_its_curves() {
     let update = |axial: f64| {
         let pile = &pile;
         move |_: usize, forces: &PileForces| {
-            let mut lateral = [NONE; 2];
-            for (lateral, plane) in lateral.iter_mut().zip(forces.planes) {
+            let mut response = [head(axial, NONE); 2];
+            for (i, plane) in forces.planes.into_iter().enumerate() {
                 let state = pile.solve(bending::Head {
                     push: Push::Displacement(plane.displacement),
                     turn: Turn::Slope(plane.slope),
                 })?;
-                *lateral = pile.head_stiffness(&state, Linearization::Secant)?;
+                for (response, kind) in response
+                    .iter_mut()
+                    .zip([Linearization::Secant, Linearization::Tangent])
+                {
+                    response.torsion = 1e6;
+                    response.lateral[i] = pile.head_stiffness(&state, kind)?;
+                }
             }
-            Ok(HeadStiffness {
-                axial,
-                lateral,
-                torsion: 1e6,
-            })
+            let [secant, tangent] = response;
+            Ok(HeadResponse { secant, tangent })
         }
     };
     let start = head(1e14, LateralStiffness::long_pile(45e6, 7.5e6).unwrap());
@@ -300,4 +303,75 @@ fn iterating_gives_the_pile_on_its_curves() {
             1e-4,
         );
     }
+}
+
+/// Four piles at the corners of 2 m by 2 m, each with 100 MN/m up to 1 MN and 10 MN/m after it, or
+/// nothing after it.
+#[test]
+fn iterating_ends_where_the_curves_balance_the_load() {
+    let on_curve = |after: f64| {
+        move |_: usize, f: &PileForces| {
+            let w: f64 = f.settlement;
+            let (yielding, size) = (0.01, w.abs());
+            let [secant, tangent] = if size <= yielding {
+                [100e6; 2]
+            } else {
+                [(1e6 + after * (size - yielding)) / size, after]
+            };
+            let sides = plane(50e6, 0.0, 0.0);
+            Ok(HeadResponse {
+                secant: head(secant, sides),
+                tangent: head(tangent, sides),
+            })
+        }
+    };
+    let start = head(100e6, plane(50e6, 0.0, 0.0));
+    let corners = [[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]];
+    let pile = |[x, y]: [f64; 2]| Pile::vertical([x, y, 0.0], start, Tension::Same);
+    let group = Group::new(corners.map(pile).to_vec()).unwrap();
+    let solve = |after: f64, v: f64, m: f64| {
+        group.iterate(
+            load([0.0, 0.0, -v], [0.0, m, 0.0]),
+            1e-9,
+            100,
+            on_curve(after),
+        )
+    };
+    // 1.15 MN at one side, 15 mm past its yielding, and 0.35 MN at the other.
+    let found = solve(10e6, 3e6, 1.6e6).unwrap();
+    for (pile, [x, _]) in found.piles.iter().zip(corners) {
+        let (force, settlement) = if x > 0.0 {
+            (1.15e6, 0.025)
+        } else {
+            (0.35e6, 0.0035)
+        };
+        close(pile.axial, force, 1e-8);
+        close(pile.settlement, settlement, 1e-7);
+    }
+    close(found.displacement[2], -(0.025 + 0.0035) / 2.0, 1e-7);
+    close(found.rotation[1], (0.025 - 0.0035) / 2.0, 1e-7);
+    // In the middle the forces are the same with any stiffness, and the settlement is not.
+    close(
+        solve(10e6, 4.4e6, 0.0).unwrap().displacement[2],
+        -0.02,
+        1e-8,
+    );
+    close(
+        solve(0.0, 3.9e6, 0.0).unwrap().displacement[2],
+        -0.00975,
+        1e-8,
+    );
+    // Four piles hold 4 MN, and with 3 MN two of them leave 1 MN for the others.
+    for (v, m) in [
+        (4.01e6, 0.0),
+        (9e6, 0.3e6),
+        (-4.01e6, 0.0),
+        (3e6, 1.02e6),
+        (3e6, -1.3e6),
+    ] {
+        let error = solve(0.0, v, m).unwrap_err();
+        assert_eq!(error.code, "ENG-E-0010");
+        assert!(error.message.contains("does not hold this load"), "{error}");
+    }
+    solve(0.0, 3e6, 0.99e6).unwrap();
 }

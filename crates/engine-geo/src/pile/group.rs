@@ -21,7 +21,8 @@
 //! [`axial`](super::axial) and [`bending`](super::bending), already lowered for the effect of the
 //! other piles: this module has no interaction between them. Without lateral stiffness, only the
 //! axial forces hold the cap, and with vertical piles that is not enough for a lateral load.
-//! Curves are nonlinear, so [`Group::iterate`] asks for the stiffness again as the heads move.
+//! Curves are nonlinear, so [`Group::iterate`] asks for the stiffness again as the heads move, until
+//! the forces of the curves balance the load. If no movement gives them, nothing holds it.
 //!
 //! ```
 //! use engine_geo::pile::group::*;
@@ -41,11 +42,16 @@
 //! ```
 use super::check::{finite, invalid, non_negative, positive};
 use engine_core::math;
-use engine_core::{EResult, Real};
+use engine_core::{EResult, EngineError, Real};
 use engine_linalg::{DMat, LinAlgBackend, ReferenceBackend, SymMatrix};
 
 type Vector = [Real; 3];
 type Six = [Real; 6];
+
+/// Movement, m, that no cap in equilibrium reaches.
+const FAR: Real = 1e4;
+/// Rounds without less out of balance before the load is taken for one that nothing holds.
+const MOST_STALE: usize = 25;
 
 /// Stiffness of the head of a pile in one bending plane. With `y` its displacement and `y'` its
 /// slope, `V = displacement·y + coupling·y'` and `M = coupling·y + rotation·y'`.
@@ -123,6 +129,15 @@ pub struct HeadStiffness {
     pub lateral: [LateralStiffness; 2],
     /// Around the pile, N·m/rad.
     pub torsion: Real,
+}
+
+/// Head of a pile on its curves, at a movement.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeadResponse {
+    /// Gives, times the movement, the force of the curves.
+    pub secant: HeadStiffness,
+    /// How that force changes with a little more movement.
+    pub tangent: HeadStiffness,
 }
 
 /// What a pile does when the cap pulls it.
@@ -376,18 +391,14 @@ impl Group {
     /// cap in every direction, with those that work under this load, or when piles that separate
     /// find no equilibrium.
     pub fn solve(&self, load: Load) -> EResult<Equilibrium> {
-        let mut target = [0.0; 6];
-        for i in 0..3 {
-            target[i] = finite(load.force[i], "force on the cap (N)")?;
-            target[i + 3] = finite(load.moment[i], "moment on the cap (N·m)")?;
-        }
+        let target = target(load)?;
         let rows: Vec<[Six; 6]> = self.piles.iter().map(Pile::rows).collect();
         if self.piles.iter().any(|p| p.tension == Tension::Separates) {
             // Letting go of the pile that pulls most, one at a time, finds some that the other
             // way does not.
-            return self
-                .separating(&rows, &target, false)
-                .or_else(|error| self.separating(&rows, &target, true).map_err(|_| error));
+            return self.separating(&rows, |state| {
+                Ok((self.clone(), self.linear(&rows, state, &target)?))
+            });
         }
         let mut cap = [0.0; 6];
         let mut state = vec![false; self.piles.len()];
@@ -445,16 +456,37 @@ impl Group {
         (pulled, settlements)
     }
 
-    /// Looks for the piles that come off, starting with all of them in contact. It changes at once
-    /// all the ones that contradict their state, or only the one that does so most.
-    fn separating(&self, rows: &[[Six; 6]], target: &Six, one: bool) -> EResult<Equilibrium> {
+    /// Looks for the piles that come off. `solve` gives the movement of the cap with each pile off or
+    /// not, and the group with the stiffness of its piles there.
+    fn separating(
+        &self,
+        rows: &[[Six; 6]],
+        mut solve: impl FnMut(&[bool]) -> EResult<(Self, Six)>,
+    ) -> EResult<Equilibrium> {
+        let start = solve(&vec![false; self.piles.len()])?;
+        self.letting_go(rows, start.clone(), false, &mut solve)
+            .or_else(|error| {
+                let found = self.letting_go(rows, start, true, &mut solve);
+                found.map_err(|_| error)
+            })
+    }
+
+    /// From `start`, with all the piles in contact. It changes at once all the ones that contradict their state,
+    /// or only the one that does so most.
+    fn letting_go(
+        &self,
+        rows: &[[Six; 6]],
+        start: (Self, Six),
+        one: bool,
+        solve: &mut impl FnMut(&[bool]) -> EResult<(Self, Six)>,
+    ) -> EResult<Equilibrium> {
         let mut state = vec![false; self.piles.len()];
         let mut seen: Vec<Vec<bool>> = Vec::new();
+        let (mut group, mut next) = start;
         loop {
-            let next = self.linear(rows, &state, target)?;
             let (mut found, settlements) = self.pulled(rows, &next);
             if found == state {
-                return Ok(self.result(&next, &found, seen.len() + 1));
+                return Ok(group.result(&next, &found, seen.len() + 1));
             }
             if one {
                 let mut worst: Option<usize> = None;
@@ -480,6 +512,7 @@ impl Group {
                 )));
             }
             state = found;
+            (group, next) = solve(&state)?;
         }
     }
 
@@ -537,50 +570,165 @@ impl Group {
         Ok(cap)
     }
 
-    /// Solves again and again with the stiffness that `update` gives for the last forces of each
-    /// pile, in the order of the piles, until no force changes by more than `tolerance` times the
-    /// largest force, and no moment by more than that part of the largest moment.
+    /// Equilibrium of piles on curves: `update` gives the response of each one, in their order, at a
+    /// movement of its head. Of the forces that it receives, only the movements count.
     ///
-    /// With the secant stiffness of [`bending`](super::bending) and [`axial`](super::axial) at the
-    /// movement of each head, the result is that of the curves themselves.
+    /// The movement of the cap is right when the forces of the curves balance the load to within
+    /// `tolerance` times the largest force, and moment. It is not enough that they stop changing:
+    /// under a load in the middle they are the same with any stiffness. It looks for it by Newton's
+    /// method, with the secant stiffness where the tangent one does not hold the cap. With curves
+    /// that only grow there is one solution at most; with others there may be several, and it gives one of them.
     ///
     /// # Errors
-    /// Those of [`Self::solve`], [`Self::new`], and `update`, and `ENG-E-0010` when it does not
-    /// settle in `most` rounds.
+    /// Those of [`Self::solve`] and `update`. `ENG-E-0010` when the piles move without end, because
+    /// their curves do not reach the load, or when it does not settle in `most` rounds.
     pub fn iterate(
         &self,
         load: Load,
         tolerance: Real,
         most: usize,
-        mut update: impl FnMut(usize, &PileForces) -> EResult<HeadStiffness>,
+        mut update: impl FnMut(usize, &PileForces) -> EResult<HeadResponse>,
     ) -> EResult<Equilibrium> {
         positive(tolerance, "tolerance")?;
-        let mut group = self.clone();
-        let mut last = group.solve(load)?;
-        for _ in 0..most {
-            for (i, forces) in last.piles.iter().enumerate() {
-                group.piles[i].stiffness = update(i, forces)?;
-                group.piles[i].check()?;
-            }
-            let next = group.solve(load)?;
-            let all = |e: &Equilibrium| -> [Vec<Real>; 2] {
-                let forces = |p: &PileForces| [p.axial, p.planes[0].shear, p.planes[1].shear];
-                let moments = |p: &PileForces| [p.planes[0].moment, p.planes[1].moment];
-                [
-                    e.piles.iter().flat_map(forces).collect(),
-                    e.piles.iter().flat_map(moments).collect(),
-                ]
+        let target = target(load)?;
+        let rows: Vec<[Six; 6]> = self.piles.iter().map(Pile::rows).collect();
+        let mut solve = |state: Option<&[bool]>| {
+            let solving = Solving {
+                group: self,
+                rows: &rows,
+                target: &target,
+                state,
             };
-            let settled = all(&last).iter().zip(&all(&next)).all(|(before, after)| {
-                let largest = after.iter().fold(0.0, |m: Real, f| m.max(f.abs()));
-                before
-                    .iter()
-                    .zip(after)
-                    .all(|(a, b)| (a - b).abs() <= tolerance * largest)
+            solving.run(tolerance, most, &mut update)
+        };
+        if self.piles.iter().any(|p| p.tension == Tension::Separates) {
+            return self.separating(&rows, |state| {
+                solve(Some(state)).map(|(group, cap, _)| (group, cap))
             });
-            last = next;
-            if settled {
-                return Ok(last);
+        }
+        let (group, cap, iterations) = solve(None)?;
+        let (pulled, _) = self.pulled(&rows, &cap);
+        Ok(group.result(&cap, &pulled, iterations))
+    }
+
+    /// Piles.
+    #[must_use]
+    pub fn piles(&self) -> &[Pile] {
+        &self.piles
+    }
+}
+
+fn endless() -> EngineError {
+    invalid(
+        "the ground does not hold this load: the piles move without end. Lower it, or add piles.",
+    )
+}
+
+/// Forces and moments in one list.
+fn target(load: Load) -> EResult<Six> {
+    let mut target = [0.0; 6];
+    for i in 0..3 {
+        target[i] = finite(load.force[i], "force on the cap (N)")?;
+        target[i + 3] = finite(load.moment[i], "moment on the cap (N·m)")?;
+    }
+    Ok(target)
+}
+
+/// Search of [`Group::iterate`], with the piles that `state` says off the cap.
+struct Solving<'a> {
+    group: &'a Group,
+    rows: &'a [[Six; 6]],
+    target: &'a Six,
+    state: Option<&'a [bool]>,
+}
+
+/// The piles on their curves at a movement of the cap.
+struct Moved {
+    cap: Six,
+    secant: Group,
+    tangent: Group,
+    pulled: Vec<bool>,
+    /// What the piles do not balance.
+    left: Six,
+    /// Largest force and moment.
+    size: [Real; 2],
+}
+
+impl Solving<'_> {
+    fn at(
+        &self,
+        cap: Six,
+        update: &mut impl FnMut(usize, &PileForces) -> EResult<HeadResponse>,
+    ) -> EResult<Moved> {
+        let pulled = match self.state {
+            Some(state) => state.to_vec(),
+            None => self.group.pulled(self.rows, &cap).0,
+        };
+        let (mut secant, mut tangent) = (self.group.clone(), self.group.clone());
+        let mut left = *self.target;
+        let mut size = [0.0; 2];
+        for (i, value) in left.iter().enumerate() {
+            size[i / 3] = value.abs().max(size[i / 3]);
+        }
+        for (i, (rows, &pulled)) in self.rows.iter().zip(&pulled).enumerate() {
+            let pile = &mut secant.piles[i];
+            if !(pulled && pile.tension == Tension::Separates) {
+                let found = update(i, &pile.result(&cap, pulled))?;
+                pile.stiffness = found.secant;
+                pile.check()?;
+                tangent.piles[i].stiffness = found.tangent;
+            }
+            let forces = pile.forces(&rows.map(|row| dot6(&row, &cap)), pulled);
+            for (j, left) in left.iter_mut().enumerate() {
+                let own: Six = std::array::from_fn(|k| rows[k][j] * forces[k]);
+                *left -= own.iter().sum::<Real>();
+                size[j / 3] = own.iter().fold(size[j / 3], |m, f| m.max(f.abs()));
+            }
+        }
+        Ok(Moved {
+            cap,
+            secant,
+            tangent,
+            pulled,
+            left,
+            size,
+        })
+    }
+
+    /// The group with the stiffness of its piles at the end, and the movement that it has with it.
+    fn run(
+        &self,
+        tolerance: Real,
+        most: usize,
+        update: &mut impl FnMut(usize, &PileForces) -> EResult<HeadResponse>,
+    ) -> EResult<(Group, Six, usize)> {
+        let mut now = self.at([0.0; 6], update)?;
+        let (mut least, mut stale) = (Real::INFINITY, 0);
+        for round in 1..=most {
+            let settled = |(i, left): (usize, &Real)| left.abs() <= tolerance * now.size[i / 3];
+            if now.left.iter().enumerate().all(settled) {
+                // The same forces, now in balance to the last digit.
+                let cap = now.secant.linear(self.rows, &now.pulled, self.target)?;
+                return Ok((now.secant, cap, round));
+            }
+            let step = now.tangent.linear(self.rows, &now.pulled, &now.left);
+            let whole = step.is_ok();
+            let step = match step {
+                Ok(step) => step,
+                Err(_) => now.secant.linear(self.rows, &now.pulled, &now.left)?,
+            };
+            let reason;
+            (now, reason) = self.along(&now, &step, whole, update)?;
+            let parts = now.left.iter().enumerate();
+            let worst = parts.fold(0.0, |m: Real, (i, left)| {
+                m.max(left.abs() / now.size[i / 3])
+            });
+            stale += 1;
+            if worst < 0.9 * least {
+                (least, stale) = (worst, 0);
+            }
+            if stale == MOST_STALE {
+                return Err(reason.unwrap_or_else(endless));
             }
         }
         Err(invalid(format!(
@@ -588,10 +736,72 @@ impl Group {
         )))
     }
 
-    /// Piles.
-    #[must_use]
-    pub fn piles(&self) -> &[Pile] {
-        &self.piles
+    /// Goes along a step until little work is left in it. A step with the tangent stiffness is not
+    /// made longer: it stops before the peak of a curve that bends down. With it goes the reason of
+    /// a pile that stops the step because it has no equilibrium at its end.
+    fn along(
+        &self,
+        now: &Moved,
+        step: &Six,
+        whole: bool,
+        update: &mut impl FnMut(usize, &PileForces) -> EResult<HeadResponse>,
+    ) -> EResult<(Moved, Option<EngineError>)> {
+        let mut to =
+            |part: Real| self.at(std::array::from_fn(|i| now.cap[i] + part * step[i]), update);
+        let start = dot6(&now.left, step);
+        let (mut low, mut high) = (None, 1.0);
+        let mut found = to(high);
+        while let Ok(next) = &found {
+            let work = dot6(&next.left, step);
+            if work < 0.0 {
+                break;
+            }
+            if whole || work <= 0.5 * start {
+                return found.map(|found| (found, None));
+            }
+            let heads = self
+                .rows
+                .iter()
+                .flat_map(|rows| [rows[0], rows[1], rows[3]]);
+            if heads
+                .map(|row| dot6(&row, &next.cap).abs())
+                .fold(0.0, Real::max)
+                > FAR
+            {
+                return Err(endless());
+            }
+            low = Some((high, found));
+            high *= 2.0;
+            found = to(high);
+        }
+        // The end is between both.
+        for _ in 0..60 {
+            if found.is_err() && high < 1e-3 {
+                break;
+            }
+            if let Ok(next) = &found {
+                if dot6(&next.left, step).abs() <= 1e-3 * start {
+                    return found.map(|found| (found, None));
+                }
+            }
+            let from = low.as_ref().map_or(0.0, |l| l.0);
+            let middle = 0.5 * (from + high);
+            let next = to(middle);
+            match next.as_ref().map(|next| dot6(&next.left, step)) {
+                Ok(work) if work > 0.0 => {
+                    let near = work <= 0.5 * start || found.is_err();
+                    low = Some((middle, next));
+                    if near {
+                        break;
+                    }
+                }
+                _ => (high, found) = (middle, next),
+            }
+        }
+        match (low, found) {
+            (Some((_, low)), found) => low.map(|low| (low, found.err())),
+            (None, found) => found.map(|found| (found, None)),
+        }
     }
 }
 

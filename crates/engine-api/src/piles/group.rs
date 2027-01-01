@@ -10,7 +10,9 @@ use engine_core::EResult;
 use engine_geo::pile::axial::HeadCurve;
 use engine_geo::pile::block::{Block, EquivalentFooting, SpreadLayer};
 use engine_geo::pile::cap::{self, Cap, Patch, Point};
-use engine_geo::pile::group::{self, HeadStiffness, LateralStiffness, Load, PileForces, Tension};
+use engine_geo::pile::group::{
+    self, HeadResponse, HeadStiffness, LateralStiffness, Load, PileForces, Tension,
+};
 use engine_geo::pile::{bending, capacity::Shaft};
 use serde::Deserialize;
 
@@ -475,28 +477,42 @@ impl Model<'_> {
         self.tension != Tension::Same
     }
 
-    /// Secant stiffness at the movement of the last round, or at rest.
-    pub fn stiffness(&self, at: Option<&PileForces>) -> EResult<HeadStiffness> {
+    /// Stiffness at a movement of the head, or at rest.
+    pub fn response(&self, at: Option<&PileForces>) -> EResult<HeadResponse> {
+        // A head that does not pull keeps the stiffness that it has when it presses.
+        let settlement = at.map_or(0.0, |f| match self.tension {
+            Tension::Same => f.settlement,
+            _ => f.settlement.max(0.0),
+        });
         let axial = match &self.axial {
-            Axial::Number(number) => *number,
-            // A head that does not pull keeps the stiffness that it has when it presses.
-            Axial::Curve(curve) => curve.stiffness(at.map_or(0.0, |f| match self.tension {
-                Tension::Same => f.settlement,
-                _ => f.settlement.max(0.0),
-            })),
+            Axial::Number(number) => [*number; 2],
+            Axial::Curve(curve) => [curve.stiffness(settlement), curve.tangent(settlement)],
         };
         let lateral = match &self.lateral {
-            Lateral::Numbers(planes) => *planes,
-            Lateral::Curves(_) => {
-                let [first, second] = self.states(at)?;
-                [first.1, second.1]
+            Lateral::Numbers(planes) => [*planes; 2],
+            Lateral::Curves(piles) => {
+                // Its compression goes with its settlement.
+                let at = at.map(|f| PileForces {
+                    axial: axial[0] * settlement,
+                    ..*f
+                });
+                let [first, second] = self.states(at.as_ref())?;
+                let tangent = |pile: &bending::Pile<'_>, state: &(bending::Bending, _)| {
+                    let found = pile.head_stiffness(&state.0, bending::Linearization::Tangent);
+                    let found = found.and_then(|k| if self.pinned { k.pinned() } else { Ok(k) });
+                    // Without it, the ground is exhausted.
+                    found.unwrap_or(state.1)
+                };
+                let tangents = [tangent(&piles[0], &first), tangent(&piles[1], &second)];
+                [[first.1, second.1], tangents]
             }
         };
-        Ok(HeadStiffness {
-            axial,
-            lateral,
+        let [secant, tangent] = [0, 1].map(|i| HeadStiffness {
+            axial: axial[i],
+            lateral: lateral[i],
             torsion: self.torsion,
-        })
+        });
+        Ok(HeadResponse { secant, tangent })
     }
 
     fn states(
@@ -555,7 +571,7 @@ impl Group {
                 head: m.at,
                 batter: m.batter,
                 azimuth: m.azimuth,
-                stiffness: model.stiffness(None)?,
+                stiffness: model.response(None)?.secant,
                 tension: model.tension,
             })
         };

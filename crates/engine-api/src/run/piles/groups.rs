@@ -19,8 +19,6 @@ const MOST_ROUNDS: usize = 500;
 /// A group in equilibrium under one load.
 pub(super) struct State<'a> {
     pub load: &'a GroupLoad,
-    /// Pushing down on the piles, N.
-    vertical: f64,
     pub found: Equilibrium,
 }
 
@@ -55,6 +53,8 @@ pub(super) fn execute(
     let own = own.collect::<EResult<Vec<&Model<'_>>>>().map_err(&place)?;
 
     let (mut records, mut states) = (Vec::new(), Vec::new());
+    // Also those that the piles do not hold, for the block.
+    let mut pushes = Vec::new();
     if cases.iter().any(|case| case.len() > 1) {
         apart(group, &own).map_err(&place)?;
     }
@@ -65,9 +65,10 @@ pub(super) fn execute(
         cancel.check()?;
         let place = within(format!("In group {}, load {}", group.id, load.id));
         let total = group.total(load).map_err(&place)?;
+        pushes.push((load, 0.0 - total.force[2]));
         let found = if own.iter().any(|m| m.changes()) {
             piles.iterate(total, TOLERANCE, MOST_ROUNDS, |i, at| {
-                own[i].stiffness(Some(at))
+                own[i].response(Some(at))
             })
         } else {
             piles.solve(total)
@@ -94,11 +95,7 @@ pub(super) fn execute(
                 "piles": forces}),
             );
         }
-        states.push(State {
-            load,
-            vertical: 0.0 - total.force[2],
-            found,
-        });
+        states.push(State { load, found });
     }
     let mut record = json!({"group": group.id, "loads": records});
     record["piles"] = json!(worst(group, &own, &states, cancel, &place)?);
@@ -128,7 +125,7 @@ pub(super) fn execute(
             })?;
     }
     if let Some(Object(asked)) = &group.block {
-        record["block"] = block(options, group, asked, &models, &states).map_err(&place)?;
+        record["block"] = block(options, group, asked, &models, &pushes).map_err(&place)?;
     }
     Ok(record)
 }
@@ -337,29 +334,28 @@ fn block(
     group: &Group,
     asked: &BlockInput,
     models: &[Model<'_>],
-    states: &[State<'_>],
+    pushes: &[(&GroupLoad, f64)],
 ) -> EResult<Value> {
+    let pushes = || pushes.iter().filter(|(_, vertical)| *vertical > 0.0);
     let mut record = json!({});
     if let Some(found) = group.block_capacity(asked, options, models)? {
         record["piles"] = json!(found.piles);
         record["block"] = json!(found.block);
         let mut worst = Worst::default();
-        for state in states.iter().filter(|s| s.vertical > 0.0) {
-            worst.add(state.vertical, || {
-                used(&state.load.id, state.vertical, found.governing)
-            });
+        for (load, vertical) in pushes() {
+            worst.add(*vertical, || used(&load.id, *vertical, found.governing));
         }
         worst.write(&mut record, "in_compression");
     }
     if let Some(Object(settlement)) = &asked.settlement {
         let mut worst = Worst::default();
-        for state in states.iter().filter(|s| s.vertical > 0.0) {
-            let named = |names: &Vec<String>| names.contains(&state.load.id);
+        for (load, vertical) in pushes() {
+            let named = |names: &Vec<String>| names.contains(&load.id);
             if settlement.loads.as_ref().is_none_or(named) {
-                let found = settlement.of(asked, options, state.vertical)?;
+                let found = settlement.of(asked, options, *vertical)?;
                 worst.add(
                     found,
-                    || json!({"from": state.load.id, "load": state.vertical, "settlement": found}),
+                    || json!({"from": load.id, "load": vertical, "settlement": found}),
                 );
             }
         }

@@ -382,6 +382,20 @@ impl HeadCurve {
     }
 }
 
+impl HeadCurve {
+    /// Slope of the curve at a settlement, N/m; zero beyond the ends.
+    #[must_use]
+    pub fn tangent(&self, settlement: Real) -> Real {
+        let last = self.points.len() - 1;
+        let i = self.points.partition_point(|p| p.0 <= settlement);
+        if i == 0 || i > last {
+            return 0.0;
+        }
+        let ((w0, q0), (w1, q1)) = (self.points[i - 1], self.points[i]);
+        (q1 - q0) / (w1 - w0)
+    }
+}
+
 impl Span<'_> {
     /// Unit friction at a fraction of the span from its top, Pa.
     fn friction_at(&self, t: Real, settlement: Real) -> EResult<Real> {

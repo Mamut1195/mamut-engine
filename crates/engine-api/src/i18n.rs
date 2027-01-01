@@ -104,7 +104,7 @@ pub fn localize_diagnostics(mut diagnostics: Vec<Diagnostic>, lang: Lang) -> Vec
     diagnostics
 }
 
-/// Localizes `diagnostics[]` of a results or validation document, and the [`REASONS`] of its
+/// Localizes `diagnostics[]` of a results or validation document, and the reasons of its
 /// results, using canonical JSON. English returns the original bytes without parsing them.
 pub fn localize_document(document: &str, lang: Lang) -> Result<String, ApiError> {
     if lang == Lang::En {
@@ -131,17 +131,26 @@ fn translate_field(object: &mut Value, key: &str, code: &str, lang: Lang) {
     }
 }
 
-/// Fields of the results that say in words why they lack something.
-pub const REASONS: [&str; 2] = ["reason", "stopped"];
+/// Whether a field of the results says in words why they lack something. In a connection, `failure`
+/// is the name of a mode.
+pub fn is_reason(key: &str, text: &str) -> bool {
+    matches!(key, "reason" | "stopped") || (key == "failure" && text.contains(' '))
+}
 
 fn localize_reasons(value: &mut Value, lang: Lang) {
-    if value.is_object() {
-        for key in REASONS {
-            translate_field(value, key, "", lang);
-        }
-    }
     match value {
-        Value::Object(fields) => fields.values_mut().for_each(|v| localize_reasons(v, lang)),
+        Value::Object(fields) => {
+            for (key, field) in fields {
+                match field.as_str() {
+                    Some(text) if is_reason(key, text) => {
+                        if let Some(found) = translated("", text, lang) {
+                            *field = found.into();
+                        }
+                    }
+                    _ => localize_reasons(field, lang),
+                }
+            }
+        }
         Value::Array(items) => items.iter_mut().for_each(|v| localize_reasons(v, lang)),
         _ => {}
     }

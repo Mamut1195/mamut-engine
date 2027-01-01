@@ -35,8 +35,8 @@ pub mod i18n;
 mod input;
 mod isolators;
 pub use i18n::{
-    explain_in, localize_diagnostic, localize_diagnostics, localize_document, message,
-    message_keys, Lang, REASONS,
+    explain_in, is_reason, localize_diagnostic, localize_diagnostics, localize_document, message,
+    message_keys, Lang,
 };
 mod json;
 mod limits;

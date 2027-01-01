@@ -770,7 +770,7 @@ fn hide_reasons(value: &mut Value) {
     match value {
         Value::Object(fields) => {
             for (key, field) in fields {
-                if field.is_string() && engine_api::REASONS.contains(&key.as_str()) {
+                if (field.as_str()).is_some_and(|text| engine_api::is_reason(key, text)) {
                     *field = true.into();
                 }
                 hide_reasons(field);

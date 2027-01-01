@@ -416,7 +416,7 @@ impl Pile {
                     Some(piece) => {
                         let shape = shape.as_ref().map_err(|e| place(e.clone()))?;
                         let pull = capacity.unit.tension.as_ref();
-                        // Without it, the pile that pulls is not asked for.
+                        // `check` needs it where the pile pulls, or the ground hangs from it.
                         let pull = pull.and_then(|t| friction_at(t, middle));
                         for depth in [top, bottom] {
                             let push = value_at(piece, depth);
@@ -552,10 +552,13 @@ impl Pile {
                 .iter()
                 .any(|l| l.axial < 0.0);
             let pulls = pulls || data.toe_settlements.iter().any(|s| *s < 0.0);
-            if pulls && self.pulls(options, &data.capacity)?.is_none() {
-                return Err(place(missing(
-                    "a load that pulls needs `tension_ratio` in every layer.",
-                )));
+            let hangs = data.ground.iter().any(|s| s[1] != 0.0);
+            if (pulls || hangs) && self.pulls(options, &data.capacity)?.is_none() {
+                return Err(place(missing(if hangs {
+                    "`ground` moves and hangs from the pile with the friction in tension: give `tension_ratio` in every layer, 1 if it is that in compression."
+                } else {
+                    "a load that pulls needs `tension_ratio` in every layer."
+                })));
             }
         }
         if let Some(Object(data)) = &self.lateral {

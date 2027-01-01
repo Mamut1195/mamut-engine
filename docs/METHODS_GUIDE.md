@@ -3628,7 +3628,8 @@ Give permanent loads without factors.
 
 **Settlement.** `settlement` uses t-z curves with the shape of `t_z` in each layer and the friction of
 one capacity, and a q-z curve at the toe. After the last point of a curve the resistance stays. With
-`ground`, the settlement of the ground by depth, it finds the drag force too.
+`ground`, the settlement of the ground by depth, it finds the drag force too. Ground that hangs from the pile pulls
+it down with the friction in tension, so every layer needs its `tension_ratio`.
 
 **Lateral load.** `lateral` uses the p-y curves of the layers: `matlock` for soft clay, `reese` for
 sand, both static, or your own `points`. The axial load acts on the deflection. The section is
@@ -3653,7 +3654,8 @@ a moment, for the pile that is not straight.
 
 **Groups.** The cap is rigid and its axes are x and y in plan and z up. A `head` has the stiffness of
 the piles that share it. `axial` and `lateral` are numbers; what is missing comes from the curves of
-`pile`, and the group iterates until its forces and those of the curves agree. Then `axial_factor`
+`pile`, and the group iterates until the forces of the curves balance the load. If they never do, the load has
+`failure`: the piles move without end. Then `axial_factor`
 and `p_multipliers` say how much the other piles weaken it: they are required, and 1 means nothing.
 `tension` is required too: `same`, `none`, or `separates`. Plane 1 of a pile goes along its
 `azimuth`, and plane 2 across it.

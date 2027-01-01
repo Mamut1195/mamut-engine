@@ -7233,7 +7233,8 @@ class InputPile_settlement(InputPile_settlementRequired, total=False):
     """Load against settlement with t-z and q-z curves, whose largest values are those of one of
     capacities without factors. toe_curve has rows of movement, m, and part of the toe resistance,
     from [0, 0]; that of API RP 2GEO unless given. ground has rows of depth and settlement of the
-    ground, m. toe_settlements, m, asks for points of the curve, and profile for the stations."""
+    ground, m; if it moves, every layer needs tension_ratio, because what hangs from the pile
+    pulls it. toe_settlements, m, asks for points of the curve, and profile for the stations."""
     toe_curve: list[list[float]]  # [m, 1]
     ground: list[list[float]]  # m
     toe_settlements: list[float]  # m
@@ -7304,7 +7305,8 @@ class InputPile(InputPileRequired, total=False):
     # Load against settlement with t-z and q-z curves, whose largest values are those of one of
     # capacities without factors. toe_curve has rows of movement, m, and part of the toe resistance,
     # from [0, 0]; that of API RP 2GEO unless given. ground has rows of depth and settlement of the
-    # ground, m. toe_settlements, m, asks for points of the curve, and profile for the stations.
+    # ground, m; if it moves, every layer needs tension_ratio, because what hangs from the pile
+    # pulls it. toe_settlements, m, asks for points of the curve, and profile for the stations.
     settlement: InputPile_settlement
     # Lateral load on the p-y curves of the layers, with the axial load on the deflection. spring,
     # N·m/rad, holds the rotation of the head.
@@ -13878,7 +13880,7 @@ ResultPile_block_settlement = TypedDict("ResultPile_block_settlement", {
 
 class ResultPile_block(TypedDict, total=False):
     """Group as a block: what the sum of the piles and the block hold, N, with their factors, and the
-    largest vertical load against the least of both."""
+    largest vertical load against the least of both, also if the piles do not hold it."""
     piles: float
     block: float
     in_compression: ResultPile_use

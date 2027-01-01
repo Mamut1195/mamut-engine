@@ -1,5 +1,8 @@
 //! `piles` against values worked by hand; see `provenance/ENG-GEO-017.md`.
-use engine_api::{run, validate, CancelToken, Status, Structure, UnitSystem};
+use engine_api::{
+    localize_document, run, validate, CancelToken, Lang, Status, Structure, UnitSystem,
+};
+
 use engine_core::math;
 use serde_json::{json, Value};
 
@@ -638,4 +641,93 @@ fn a_pile_out_of_the_ground_buckles() {
         error.contains("buckling") && error.contains("`spring`"),
         "{error}"
     );
+}
+
+/// Square pile of 0.4 m and 20 m in clay with su = 40 kPa: 64 kN/m and 57.6 kN at the toe.
+fn adhering(loads: Value) -> Value {
+    let mut options = plain();
+    let layer = &mut options["soils"][0]["layers"][0];
+    layer["undrained_strength"] = json!([40e3, 40e3]);
+    layer["tension_ratio"] = json!(1);
+    layer["alpha"]["adhesion"] = json!(1);
+    layer["t_z"] = json!({"kind": "clay", "peak": 0.004, "residual": 1});
+    options["piles"][0]["loads"] = loads;
+    options
+}
+
+#[test]
+fn ground_that_hangs_needs_its_friction() {
+    let mut options = adhering(json!([{"id": "dead", "axial": 300e3}]));
+    options["piles"][0]["settlement"] = json!({"capacity": "alpha", "ground": [[0, 0.4], [20, 0]]});
+    let result = found(&options);
+    let state = &result["piles"][0]["settlements"][0];
+    // 300 + 64·z = 57.6 + 64·(20 − z) with all the friction at work, which the curves almost reach.
+    let plane = (57.6 + 1280.0 - 300.0) / 128.0;
+    near(&state["neutral_plane"], plane, 1e-3);
+    let force = state["largest_force"].as_f64().unwrap();
+    let most = 300e3 + 64e3 * plane;
+    assert!(force < most && force > 0.99 * most, "{force} vs {most}");
+    let layer = options["soils"][0]["layers"][0].as_object_mut().unwrap();
+    layer.remove("tension_ratio");
+    let error = outcome(&document(&options), Status::Invalid).to_string();
+    assert!(error.contains("ENG-E-0003") && error.contains("give `tension_ratio` in every layer"));
+    // Ground that stays does not hang.
+    options["piles"][0]["settlement"]["ground"] = json!([[0, 0], [20, 0]]);
+    found(&options);
+}
+
+/// Four piles that hold 1337.6 kN each, by their curves, against one of them alone.
+#[test]
+fn a_group_with_more_than_its_piles_hold_fails() {
+    let most = 4.0 * 1337.6e3;
+    let loads: Vec<Value> = [0.9, 0.99, 1.01, 1.7]
+        .iter()
+        .map(|part| json!({"id": format!("{part}"), "axial": part * most / 4.0}))
+        .collect();
+    let mut options = adhering(json!(loads));
+    options["piles"][0]["settlement"] = json!({"capacity": "alpha"});
+    options["piles"][0]["lateral"] = json!({"loads": ["0.9"]});
+    options["piles"][0]["loads"][0]["lateral"] = json!(1e9);
+    options["piles"][0]["neutral_plane"] = json!({"capacity": "alpha", "loads": ["1.7"]});
+    let corners = [[1, 1], [-1, 1], [-1, -1], [1, -1]].iter().enumerate();
+    let piles: Vec<Value> = corners
+        .map(|(i, [x, y])| json!({"id": format!("{i}"), "head": "h", "at": [x, y, 0]}))
+        .collect();
+    options["groups"] = json!([{"id": "G", "columns": [{"id": "C", "at": [0, 0, 0]}],
+        "heads": [{"id": "h", "pile": "P", "axial_factor": 1, "capacity": "alpha",
+            "tension": "same", "lateral": [{"displacement": 1e7}]}],
+        "piles": piles,
+        "block": {"soil": "clay", "size": [2.4, 2.4], "depth": 20,
+            "capacity": {"strength": 40e3, "efficiency": 1}}}]);
+    let push = |part: f64, moment: f64| {
+        json!({"id": format!("{part} {moment}"),
+            "forces": [{"force": [0, 0, -part * most], "moment": [0, moment, 0]}]})
+    };
+    options["group_loads"] = json!([{"group": "G", "loads": [push(0.9, 0.0), push(0.99, 0.0),
+        push(1.01, 0.0), push(1.7, 300e3), push(-0.99, 0.0), push(0.5, 2800e3)]}]);
+    let input = document(&options);
+    let text = run(&input.to_string(), &CancelToken::new(), |_| {}).document;
+    let result: Value = serde_json::from_str(&text).unwrap();
+    let alone = &result["piles"][0]["settlements"];
+    let group = &result["pile_groups"][0];
+    for i in 0..2 {
+        let settlement = alone[i]["settlement"].as_f64().unwrap();
+        near(&group["loads"][i]["displacement"][2], -settlement, 1e-3);
+    }
+    for i in 2..6 {
+        let reason = group["loads"][i]["failure"].as_str().unwrap_or_default();
+        assert!(
+            reason.contains("the piles move without end"),
+            "{i}: {reason}"
+        );
+    }
+    // The block has every load, also those that the piles do not hold.
+    assert_eq!(group["block"]["in_compression"]["from"], "1.7 300000");
+    near(&group["block"]["in_compression"]["utilization"], 1.7, 1e-9);
+
+    let spanish = localize_document(&text, Lang::Es).unwrap();
+    for words in ["the ground", "the permanent load", "the pile"] {
+        assert!(text.contains(words) && !spanish.contains(words), "{words}");
+    }
+    assert!(spanish.contains("los pilotes se mueven sin fin"));
 }

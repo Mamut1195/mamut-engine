@@ -65,7 +65,11 @@ Broms sale de la estática de sus presiones: `9·su·b` desde 1,5 b en arcilla y
 
 ## 5. Grupo
 
-Cada pilote tiene seis movimientos de cabeza, lineales en los del encepado, `v = A·U`. La rigidez es `ΣAᵀkA`. Los signos en cada plano de flexión son los de `bending`, para pasar de uno a otro sin cambios. `iterate` repite con la rigidez secante de cada pilote.
+Cada pilote tiene seis movimientos de cabeza, lineales en los del encepado, `v = A·U`. La rigidez es `ΣAᵀkA`. Los signos en cada plano de flexión son los de `bending`, para pasar de uno a otro sin cambios.
+
+Con curvas, `iterate` busca el movimiento `U` del encepado en el que `R(U) = F − ΣAᵀq(A·U)` es cero. Da pasos de Newton, `ΔU = (ΣAᵀk_tA)⁻¹·R`, con la rigidez tangente `k_t` de cada pilote, y con la secante donde la tangente no sujeta el encepado. Cada paso se acorta, o con la secante se alarga, hasta que `R·ΔU` casi se anula: con curvas que solo crecen, eso es bajar por una energía convexa, y hay como mucho una solución. Acaba cuando lo que falta de cada fuerza y momento no pasa de 1e-6 de los mayores. Si en 25 pasos lo que falta no baja un 10 %, no hay equilibrio cerca: los pilotes se mueven sin fin.
+
+**Falso equilibrio corregido.** Antes se repetía con la rigidez secante hasta que las fuerzas de los pilotes dejaban de cambiar. Con una carga centrada sobre pilotes iguales, cada uno lleva `V/n` con cualquier rigidez, así que no cambiaban nunca y el primer o segundo paso se daba por bueno: nadie miraba si la curva daba esa fuerza con ese movimiento. Con cuatro pilotes de 691,2 kN y 9000 kN, más un momento de 300 kN·m, el encepado bajaba 652 078 m sin `failure`. Por debajo de la resistencia el asiento también salía corto: con un grupo de 1337,6 kN por pilote y el 99 % de la carga, 5,0 mm donde el pilote solo da 21,1. Es el mismo cálculo bajo una estructura, en `foundations.piles`.
 
 Tracción:
 
@@ -107,6 +111,8 @@ Contra soluciones cerradas e independientes:
 - Lateral: series de potencias para pilote finito en terreno uniforme (2e-6) y creciente (5e-6), en flecha, giro, momento y cortante a toda profundidad. Viga sin fin con axil de 0, 0,3 y 0,7 veces `√(k·EI)`, 1e-5, y pandeo a ±1 % de esa carga. El error baja con la cuarta potencia del tamaño.
 - Rigidez de cabeza secante: devuelve las fuerzas a 1e-7. La tangente predice un cambio pequeño a 0,2 %.
 - Grupo: equilibrio, compatibilidad y ley de cada pilote en 160 casos con pilotes desiguales e inclinados. Iterado sobre curvas p-y, da el pilote solo a 1e-4.
+- Grupo sobre curvas de dos tramos, a mano: 1,15 MN a 25 mm en un lado y 0,35 MN a 3,5 mm en el otro, 1e-7. Con curvas que se agotan, falla con 4,01 MN donde caben 4, también a tracción, y con un momento de 1,02 MN·m donde cabe 1.
+- Grupo centrado contra un pilote solo, por sus curvas t-z: 5,2361 y 5,2356 mm al 90 % de la resistencia, 21,1206 y 21,1206 al 99 %, 40,3931 y 40,3931 al 99,9 %. Al 100,1 %, al 150 % y a tracción al 120 %, `failure`.
 - Cono CPT: contra decenas de miles de rebanadas, 1e-7; el camino de mínimos, 2e-4.
 - Encepado: a mano y desde los dos lados de cada sección, 1e-9. Bielas: equilibrio de todos los nudos con reacciones desiguales.
 
@@ -122,7 +128,7 @@ Lo que se añadió al núcleo para conectarlo:
 - `Pile::head_curve`: carga-asiento de la cabeza ya resuelta, a 1e-3 entre puntos. `Pile::moved`: el pilote lateral con flecha y giro impuestos, con su rigidez secante.
 - El pilote lateral factoriza con una `LDLᵀ` de banda, de tres columnas, en vez de la de referencia, que es densa.
 - `cut_section` y `cut_perimeter` calculan una vez la geometría de cada corte del encepado, y `with_loads` cambia las cargas.
-- Un grupo con las curvas de un pilote itera la rigidez secante hasta que ninguna fuerza cambia más de 1e-6 de la mayor.
+- Un grupo con las curvas de un pilote itera hasta que las fuerzas de las curvas equilibran la carga a 1e-6 de la mayor (sección 5).
 
 Decisiones:
 
@@ -130,6 +136,8 @@ Decisiones:
 - Más allá del último punto de una curva de quien llama, la resistencia se queda en la última. Sin eso, `tz` prolonga el último tramo, y la punta pasaba de su resistencia.
 - `tension_ratio`, `tension`, `axial_factor` y `p_multipliers` no tienen valor por defecto: ninguno es seguro.
 - Una carga que nada sujeta lleva `failure` y no detiene las demás.
+- `settlement.ground` con algún asiento exige `tension_ratio` en todas las capas. El terreno que baja más que el pilote se cuelga de él por el lado a tracción de la curva t-z. Sin la relación ese lado valía cero y el rozamiento negativo desaparecía sin decirlo: 300 kN de carga máxima donde son 812.
+- El bloque se compara con todas las cargas, también las que los pilotes no sostienen.
 - Las bielas usan la reacción entera de cada pilote, con el peso del encepado, como si bajara por la columna: del lado seguro.
 
 Fallo que encontró el fixture, corregido y con prueba: en el plano sin carga, el giro del encepado deja flechas de 1e-20 m. El tramo negativo de cada curva p-y se interpolaba desde su extremo lejano, y la resta dejaba más ruido que fuerza, así que Newton no acababa. Ahora se parte del extremo cercano al origen. `HeadCurve::stiffness` tenía el mismo defecto.
@@ -141,7 +149,8 @@ Fallo que encontró el fixture, corregido y con prueba: en el plano sin carga, e
 | Asiento a compresión y a tracción con curvas lineales | `EA·w'' = k·w` | 1e-7 |
 | Reparto, sección, punzonamiento, bielas y bloque, y carga que gobierna | a mano | 1e-9 |
 | Asiento del bloque | integral | 2e-3 |
-| Grupo con curvas no lineales | el pilote solo con las mismas fuerzas | 1e-4 lateral, 2e-3 axial |
+| Grupo con curvas no lineales | el pilote solo con las mismas fuerzas | 1e-4 lateral, 1e-3 axial |
+| Rozamiento negativo por curvas, arcilla de 40 kPa y 300 kN | `300 + 64z = 57,6 + 64(20 − z)`: 8,106 m y 818,8 kN, con todo el rozamiento movilizado | 1e-3 el plano; 1 % menos la fuerza, porque junto al plano el rozamiento no llega al máximo |
 
 ## 10. Grupos bajo una estructura
 
@@ -194,6 +203,7 @@ Pruebas en `tests/foundations.rs`, a mano y con tolerancia de 1e-7: las tres for
 - El pilote lateral es elástico; no hay sección que se agriete ni rótulas. La compresión es constante a lo largo del pilote.
 - Las curvas p-y, t-z y q-z no tienen memoria: ni ciclos ni descarga.
 - El encepado es rígido. Los pilotes no interactúan salvo por los factores de quien llama.
+- Con curvas que pierden resistencia tras el pico (`residual < 1`) un grupo puede tener varios equilibrios. Se da uno, que puede no ser el que se alcanza al cargar despacio: en 2 de 40 grupos al azar, con cargas excéntricas, el motor halló equilibrio donde una subida lenta se para al 92 % y al 85 % de la carga. Seguir ese camino pide la historia de la carga, que no es un dato. Con `residual = 1` no pasa.
 - `Separates` puede no hallar un equilibrio que existe; da error, nunca un resultado falso. `Tension::Stiffness` no tiene ese problema.
 - Las bielas son para una sola columna, sin pilotes a tracción y solo con cargas verticales.
 - `inside` admite solo perímetros convexos.

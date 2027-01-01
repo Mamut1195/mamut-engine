@@ -224,6 +224,33 @@ fn piles_that_hold_nothing_have_no_bars() {
     assert_eq!(lost.unstable, ["P"]);
 }
 
+/// Four piles of 1337.6 kN, by their curves, under a column in their middle.
+#[test]
+fn piles_on_curves_do_not_hold_more_than_their_ground() {
+    let mut piles = group();
+    piles["soils"] = json!([{"id": "clay", "layers": [{"thickness": 25, "unit_weight": 18e3,
+        "undrained_strength": [40e3, 40e3], "tension_ratio": 1,
+        "alpha": {"adhesion": 1, "bearing_factor": 9},
+        "t_z": {"kind": "clay", "peak": 0.004, "residual": 1}}]}]);
+    piles["piles"] = json!([{"id": "P", "soil": "clay", "length": 20, "width": 0.4,
+        "perimeter": 1.6, "toe_area": 0.16, "area": 0.16, "modulus": 30e9, "inertia": 2e-3,
+        "loads": [], "capacities": [{"id": "a", "shaft": ["alpha"], "toe": "alpha"}],
+        "settlement": {"capacity": "a"}}]);
+    piles["groups"][0]["heads"] = json!([{"id": "h", "pile": "P", "axial_factor": 1,
+        "lateral": [{"displacement": 10e6}], "tension": "same", "capacity": "a",
+        "shape": {"diameter": 0.4}}]);
+    piles["groups"][0]["cap"]["weight"] = json!(0);
+    for (part, holds) in [(0.97, true), (1.03, false)] {
+        let down = part * 4.0 * 1337.6e3;
+        let mut s = columns(UnitSystem::Si, &[([0.0, 0.0], [0.0, 0.0, -down])]);
+        s.foundations(json!({"piles": piles.clone()}));
+        let results = s.static_linear().unwrap();
+        let load = &results.pile_groups[0].loads[0];
+        near(load.force[2], -down);
+        assert_eq!(load.failure.is_none(), holds, "{part}: {:?}", load.failure);
+    }
+}
+
 /// The extremes are enough only when the forces that a section resists make a convex body.
 #[test]
 fn a_spectrum_on_the_concrete_of_a_pile() {

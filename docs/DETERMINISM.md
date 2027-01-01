@@ -506,6 +506,11 @@ identical.
 
 MAM-1055, 2027-01-01: new case `masonry-shared-spectrum`. The other hashes remain identical.
 
+MAM-1055, 2027-01-01: a group of piles on curves finds its balance by Newton, which changes `piles` and
+`pile-foundations` within the tolerance of the iteration before: up to 5.1e-8 m of a settlement of 1.24 mm.
+In one pile of `pile-foundations` another section governs, with the same utilization to 4e-9. The other
+hashes remain identical.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -560,7 +565,7 @@ native/wasm and debug/release:
 | liquefaction | `0f07d727bdb34de92f538489801c875b49e78cd06976dc52908b9fca51b04054` |
 | sheet-walls | `03e6bc0f5eccf14d312fc7edb12d412c1311f98cc30f898d0128f3ca30a43e6f` |
 | site-response | `c994bf45c4fa774dcb70f969d3dfc3daa5652dd7d8a68e32e0858ed10bb6d45e` |
-| piles | `a0b4310f76bcc519ebb2cbf1b805f0fa5bba7518b70c1c1782beec7e703d516c` |
+| piles | `71c94e832acfe91f82145a05e9f48c8dd298ba6e816dc2219a094c0db2430d39` |
 | time-forces | `6a34b047603048b57ee832fb75e53dee49415a6b6991b87dc53719de90b85a01` |
 | harmonic | `6f2ade16db51f0fb6ae2f280c1bb6614f7a07b6796695f0fd07e41c1689e8e1c` |
 | random-vibration | `33789774674b935dd59c0a56f942549919e6bfa9bce7c8b05e9c78be973443e8` |
@@ -574,7 +579,7 @@ native/wasm and debug/release:
 | scalar-powers-norm | `63ce475e83d8fdbf276556f7481f68f03e62026131ae83d349d4409a0cd52b2c` |
 | load-rotation-bits | `1fbb21074fd7d82ef12b3a7de12bba2191cb9cbd42067f1454f2222a3533d341` |
 | scalar-sin-cos | `b01bfda9f708e6cb7aa4ff9922480b6d26db245e0da1ae4c4b9694bfa555cf7a` |
-| pile-foundations | `ca4db9db481506daccc95439d310cbf2da3f2a8de77d39fa3f91d560998b5208` |
+| pile-foundations | `ae3e60a4edde420f82e687a8ad9ace4055e4f2a758dc266531680f06f95270e7` |
 | tower-foundations | `4a0ab085bbb9ebabd494daa79ebd80377094199b67da68a04dbf8b3742b13cd2` |
 | solids | `a1d66c5e285108589f7d8d3ab7b9d09fb34ae07251a85ec617e45b06f9e1c5aa` |
 | raft | `8281bacf4859f09ea6e1aeb8217b1617b2a2c98f53d6caaa66f6d83edc03b0cb` |
