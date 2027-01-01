@@ -1,6 +1,6 @@
 //! Greatest value of every response of the model, combined after recovering each mode.
 
-use super::combination::{Coupled, Row};
+use super::combination::{Combiner, Coupled, Row};
 use super::{invalid, residual, AccidentalTorsion, Excitation, FloorTorsion, SpectrumResults};
 use crate::cuts::Cuts;
 use crate::finite;
@@ -190,9 +190,111 @@ fn cut_axes(cuts: &Cuts) -> [usize; 3] {
     }
 }
 
+/// What [`SpectrumResults::recover`] gives.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recovered {
+    /// One per direction, without its factor, and last the combination of all of them.
+    pub envelopes: Vec<SpectrumEnvelope>,
+    /// How the responses to the patterns add up.
+    pub combination: Combination,
+    /// With zeros.
+    shape: CaseResults,
+    /// One column per pattern, in the order of `patterns::responses`.
+    rows: Vec<Real>,
+}
+
+impl Recovered {
+    /// The responses of the model to each pattern whose values [`Combination`] takes, with their
+    /// signs: the unit modes, the mass outside them, and the accidental torsion.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0008 for nonfinite values.
+    pub fn patterns(&self) -> impl Iterator<Item = EResult<CaseResults>> + '_ {
+        let columns = self.combination.columns;
+        (0..columns).map(move |column| {
+            let own = self.rows.iter().skip(column).step_by(columns);
+            patterns::fill(&self.shape, "", own.copied())
+        })
+    }
+}
+
+/// The modal and directional combination of a spectrum, for any linear function of the responses
+/// of the model, from its value for each of [`Recovered::patterns`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Combination {
+    combiner: Combiner,
+    sources: Vec<Excitation>,
+    modes: usize,
+    /// Patterns before those of the torsion of each direction.
+    dynamic: usize,
+    columns: usize,
+}
+
+impl Combination {
+    /// The rows of the combination of a response, from its values for the unit patterns.
+    fn rows(&self, values: &[Real]) -> Vec<Row> {
+        let (modes, residuals) = values[..self.dynamic].split_at(self.modes);
+        let row = |source: &Excitation| {
+            source.row(modes, residuals.get(source.axis).copied().unwrap_or(0.0))
+        };
+        self.sources.iter().map(row).collect()
+    }
+
+    /// Greatest value for each direction, without its factor, and for all of them.
+    fn combine(&self, values: &[Real]) -> EResult<Vec<Real>> {
+        let mut combined = self.combiner.combine(&self.rows(values))?;
+        if self.dynamic < self.columns {
+            self.combiner
+                .add_static(&mut combined, &values[self.dynamic..])?;
+        }
+        Ok(combined)
+    }
+
+    /// One matrix per direction and for all of them, from the values of three responses.
+    fn coupled(&self, values: [&[Real]; 3]) -> EResult<Vec<Coupled>> {
+        let mut matrices = self.combiner.concurrent(&values.map(|v| self.rows(v)))?;
+        if self.dynamic < self.columns {
+            let statics: Vec<_> = (self.dynamic..self.columns)
+                .map(|column| values.map(|v| v[column]))
+                .collect();
+            self.combiner.add_static_concurrent(&mut matrices, &statics);
+        }
+        Ok(matrices)
+    }
+
+    /// Greatest value of a response in all the directions together. The earthquake reaches it with
+    /// both signs.
+    ///
+    /// # Errors
+    ///
+    /// ENG-E-0010 without a value for each pattern, and ENG-E-0008 for nonfinite values.
+    pub fn greatest(&self, values: &[Real]) -> EResult<Real> {
+        self.check(values)?;
+        Ok(self.combine(values)?.last().copied().unwrap_or(0.0))
+    }
+
+    /// Three responses when the first one has its greatest value.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::greatest`].
+    pub fn together(&self, values: [&[Real]; 3]) -> EResult<[Real; 3]> {
+        values.into_iter().try_for_each(|v| self.check(v))?;
+        let found = self.coupled(values)?;
+        Ok(found.last().map_or([0.0; 3], |matrix| matrix[0]))
+    }
+
+    fn check(&self, values: &[Real]) -> EResult<()> {
+        if values.len() != self.columns {
+            return Err(invalid("A response needs a value for each pattern."));
+        }
+        Ok(())
+    }
+}
+
 impl SpectrumResults {
-    /// Recovers every mode and combines each value: one envelope per direction, without its
-    /// factor, and last the combination of all of them.
+    /// Recovers every mode and combines each value.
     ///
     /// `members` and `surfaces` have no loads and are all the elements of the system.
     /// `torsions` is empty or has the accidental torsion of each direction, which needs
@@ -211,7 +313,7 @@ impl SpectrumResults {
         cuts: &Cuts,
         torsions: &[AccidentalTorsion],
         check: &mut dyn FnMut() -> EResult<()>,
-    ) -> EResult<Vec<SpectrumEnvelope>> {
+    ) -> EResult<Recovered> {
         residual::reject_imposed(system)?;
         let mass = system.global_mass(self.options.mass_kind);
         let forces = self.modal.modes.iter();
@@ -233,7 +335,13 @@ impl SpectrumResults {
         let turned = torsions.iter().flat_map(|t| &t.patterns);
         let all = Vec::from_iter(modes.iter().chain(&self.residuals).chain(turned));
         // The columns after these are the torsion of each direction.
-        let dynamic = modes.len() + self.residuals.len();
+        let combination = Combination {
+            combiner: self.combiner.clone(),
+            sources: self.sources.clone(),
+            modes: modes.len(),
+            dynamic: modes.len() + self.residuals.len(),
+            columns: all.len(),
+        };
         let (shape, rows) = patterns::recover(
             system,
             all.iter().map(|p| (&p.free[..], &p.force[..])),
@@ -242,30 +350,24 @@ impl SpectrumResults {
             cuts,
             check,
         )?;
-        let columns = all.len();
         let bases = all
             .iter()
             .map(|p| resultant(system, &p.force))
             .collect::<EResult<Vec<_>>>()?;
-        let mut values = Vec::with_capacity(rows.len() / columns);
-        for (i, row) in rows.chunks_exact(columns).enumerate() {
+        let mut values = Vec::with_capacity(rows.len() / combination.columns);
+        for (i, row) in rows.chunks_exact(combination.columns).enumerate() {
             if i % 32 == 0 {
                 check()?;
             }
-            let mut combined = self.combiner.combine(&self.rows(&row[..dynamic]))?;
-            if torsions.is_some() {
-                self.combiner.add_static(&mut combined, &row[dynamic..])?;
-            }
-            values.push(combined);
+            values.push(combination.combine(row)?);
         }
         let mut base = Vec::with_capacity(3);
         for axis in 0..3 {
             // The torsion has no resultant.
-            let row: Vec<_> = bases[..dynamic].iter().map(|b| b[axis]).collect();
-            base.push(self.combiner.combine(&self.rows(&row))?);
+            let row: Vec<_> = bases.iter().map(|b| b[axis]).collect();
+            base.push(self.combiner.combine(&combination.rows(&row))?);
         }
-        let mut concurrent =
-            self.concurrent(&shape, &rows, (dynamic, columns), cut_axes(cuts), check)?;
+        let mut concurrent = self.concurrent(&shape, &rows, &combination, cut_axes(cuts), check)?;
         let mut envelopes = Vec::with_capacity(self.directions.len() + 1);
         for d in 0..=self.directions.len() {
             let mut results = patterns::fill(&shape, "", values.iter().map(|v| v[d]))?;
@@ -286,16 +388,12 @@ impl SpectrumResults {
                     .unwrap_or_default(),
             });
         }
-        Ok(envelopes)
-    }
-
-    /// The rows of the combination of a response, from its values for the unit patterns.
-    fn rows(&self, values: &[Real]) -> Vec<Row> {
-        let (modes, residuals) = values.split_at(self.modal.modes.len());
-        let row = |source: &Excitation| {
-            source.row(modes, residuals.get(source.axis).copied().unwrap_or(0.0))
-        };
-        self.sources.iter().map(row).collect()
+        Ok(Recovered {
+            envelopes,
+            combination,
+            shape,
+            rows,
+        })
     }
 
     /// The matrices of each direction and, last, of the combination.
@@ -303,22 +401,14 @@ impl SpectrumResults {
         &self,
         shape: &CaseResults,
         rows: &[Real],
-        (dynamic, columns): (usize, usize),
+        combination: &Combination,
         axes: [usize; 3],
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Vec<Concurrent>> {
         // One matrix per direction and combination, from the rows of three responses.
         let coupled = |rows_of: [usize; 3]| -> EResult<Vec<Coupled>> {
-            let row = |i: usize| &rows[i * columns..][..columns];
-            let responses = rows_of.map(|i| self.rows(&row(i)[..dynamic]));
-            let mut matrices = self.combiner.concurrent(&responses)?;
-            if dynamic < columns {
-                let statics: Vec<_> = (dynamic..columns)
-                    .map(|column| rows_of.map(|i| row(i)[column]))
-                    .collect();
-                self.combiner.add_static_concurrent(&mut matrices, &statics);
-            }
-            Ok(matrices)
+            let columns = combination.columns;
+            combination.coupled(rows_of.map(|i| &rows[i * columns..][..columns]))
         };
         let mut result = vec![Concurrent::default(); self.directions.len() + 1];
         // The order of `patterns::responses`: nodes with 12 values, then members.

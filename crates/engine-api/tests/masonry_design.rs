@@ -1164,62 +1164,317 @@ fn a_corner_of_shells_is_in_equilibrium() {
     }
 }
 
-/// With one mass in one direction the earthquake is a force of either sign on it, so the largest
-/// force in a single sense is that of two static cases.
-#[test]
-fn a_spectrum_is_never_under_a_single_sense() {
-    let mut input = parse(SHARED);
-    let (mass, acceleration) = (60e3, 3.0);
-    let corner = list(&input["model"]["nodes"])
-        .iter()
-        .find(|n| {
-            let at = list(&n["coordinates"]).iter().map(number);
-            at.eq([0.0, 0.0, HEIGHT])
-        })
-        .unwrap()["id"]
-        .clone();
-    let force = json!([{"node": corner, "values": [
-        {"dof": "Ux", "value": mass * acceleration}]}]);
-    input["cases"][1]["loads"] = force;
-    for wall in input["masonry_design"]["walls"].as_array_mut().unwrap() {
-        wall["strength"] = json!(["G+E", "G-E"]);
-    }
-    let real = solved(&input);
-    input["model"]["masses"] = json!([{"id": "m", "node": corner, "values": [
-        {"dof": "Ux", "value": mass}]}]);
+/// `responseSpectrum` with a flat spectrum in some directions, and one combination with the loads of
+/// `case`. All the mass moves in the modes asked for or in the residual.
+fn shaken(
+    input: &mut Value,
+    masses: &[(&Value, &str, f64)],
+    modes: usize,
+    directions: &[([f64; 3], f64)],
+    (method, secondary): (&str, Option<f64>),
+    case: &str,
+) {
+    let masses = masses.iter().enumerate().map(|(i, (node, dof, mass))| {
+        json!({"id": format!("m{i}"), "node": node, "values": [{"dof": dof, "value": mass}]})
+    });
+    input["model"]["masses"] = masses.collect();
     input["combinations"] = json!([]);
     for wall in input["masonry_design"]["walls"].as_array_mut().unwrap() {
         wall["strength"] = json!(["earthquake"]);
     }
-    let spectrum = json!([{"pairs": [[0.0, acceleration], [9.0, acceleration]], "damping": 0.05,
-        "units": "periodSecondsAccelerationMetersPerSecondSquared",
-        "interpolation": "linear", "extrapolation": "error"}]);
-    input["analyses"] = json!([{"method": "responseSpectrum", "options": {"mode_count": 1,
-        "mass_kind": "lumped", "modal_combination": "cqc", "directional_combination": "srss",
-        "directional_factors": [1.0],
-        "directions": [{"direction": [1.0, 0.0, 0.0], "residual_acceleration": acceleration,
-            "spectra": spectrum}],
-        "combinations": [{"id": "earthquake", "static_loads": [{"case": "G", "factor": 1.0}],
-            "spectrum_factor": 1.0}]}}]);
-    let safe = solved(&input);
-    let of = |document: &Value, i: usize, key: &str| {
-        document["masonry_design"]["shared_ties"][i][key].clone()
-    };
-    for i in 0..2 {
-        for (key, side) in [("tension", "maximum"), ("compression", "minimum")] {
-            let (real, safe) = (of(&real, i, key), of(&safe, i, key));
-            assert_eq!(safe["side"], side);
-            let (real, force) = (number(&real["force"]), number(&safe["force"]));
-            assert!(
-                real <= force * (1.0 + 1e-9),
-                "{i} {key}: {real} is over {force}"
-            );
-            assert!(
-                force - number(&safe["seismic"]) <= real * (1.0 + 1e-9),
-                "{i} {key}"
-            );
+    let all = directions.iter().map(|(direction, acceleration)| {
+        json!({"direction": direction, "residual_acceleration": acceleration,
+            "spectra": [{"pairs": [[0.0, acceleration], [9.0, acceleration]], "damping": 0.05,
+                "units": "periodSecondsAccelerationMetersPerSecondSquared",
+                "interpolation": "linear", "extrapolation": "error"}]})
+    });
+    let mut options = json!({"mode_count": modes, "mass_kind": "lumped",
+        "modal_combination": "cqc", "directional_combination": method,
+        "directional_factors": vec![1.0; directions.len()],
+        "directions": all.collect::<Vec<_>>(),
+        "combinations": [{"id": "earthquake", "static_loads": [{"case": case, "factor": 1.0}],
+            "spectrum_factor": 1.0}]});
+    if let Some(secondary) = secondary {
+        options["secondary_factor"] = json!(secondary);
+    }
+    input["analyses"] = json!([{"method": "responseSpectrum", "options": options}]);
+}
+
+/// With one mass in one direction the earthquake is a force of either sign on it, so the largest
+/// forces are those of two static cases.
+#[test]
+fn a_spectrum_gives_the_forces_of_its_worst_sense() {
+    let (mass, acceleration) = (60e3, 3.0);
+    for (dof, direction) in [("Ux", [1.0, 0.0, 0.0]), ("Uy", [0.0, 1.0, 0.0])] {
+        let mut input = parse(SHARED);
+        input["masonry_design"]["shared_ties_detail"] = json!(true);
+        let corner = list(&input["model"]["nodes"])
+            .iter()
+            .find(|n| {
+                let at = list(&n["coordinates"]).iter().map(number);
+                at.eq([0.0, 0.0, HEIGHT])
+            })
+            .unwrap()["id"]
+            .clone();
+        input["cases"][1]["loads"] = json!([{"node": corner, "values": [
+            {"dof": dof, "value": mass * acceleration}]}]);
+        for wall in input["masonry_design"]["walls"].as_array_mut().unwrap() {
+            wall["strength"] = json!(["G+E", "G-E"]);
+        }
+        let real = solved(&input);
+        let one = [(direction, acceleration)];
+        let masses = [(&corner, dof, mass)];
+        shaken(&mut input, &masses, 1, &one, ("srss", None), "G");
+        let found = solved(&input);
+        let of = |document: &Value| document["masonry_design"]["shared_ties"].clone();
+        let (real, found) = (of(&real), of(&found));
+        assert_eq!(list(&real).len(), 2);
+        for (real, found) in list(&real).iter().zip(list(&found)) {
+            for (key, side) in [("tension", "maximum"), ("compression", "minimum")] {
+                let (real, own) = (number(&real[key]["force"]), &found[key]);
+                assert_eq!(own["side"], side);
+                near(number(&own["force"]), real, 1e-9);
+                assert!(number(&own["seismic"]) > 0.0);
+                let walls: f64 = list(&own["walls"]).iter().map(number).sum();
+                near(walls + number(&own["bars"]), real, 1e-9);
+                assert_eq!(found["cases"][0][key], *own);
+            }
         }
     }
+}
+
+/// Two walls that stand alone, each with a mass of its own at the top: a mode for each of them.
+///
+/// By hand, its push is `V = m d S`, and both pull the tie with `a = V h / b`. The modes add as
+/// `a² + b² + 2 ρ a b`, so the sense of the earthquake, which puts a sign on `a b`, counts.
+#[test]
+fn a_spectrum_adds_the_walls_of_a_tie_mode_by_mode() {
+    let (height, loads, acceleration) = (2.8, [50e3, 35e3], 5.0);
+    let solve = |masses: [f64; 2], directions: &[([f64; 3], f64)], method| {
+        let still = |load: f64| [[0.0, 0.0, load]];
+        let mut input = standing(&[
+            ([2.0, 0.0, 0.0], height, [1.0, 0.0], &still(-loads[0])),
+            ([0.0, 1.5, 0.0], height, [0.0, 1.0], &still(-loads[1])),
+            ([0.0, 0.0, 0.0], height, [1.0, 0.0], &still(6e3)),
+        ]);
+        input["masonry_design"]["walls"] = json!([
+            with_ties(
+                json!({"id": "A", "member": 1}),
+                4.0,
+                &[(-2.0, "corner"), (2.0, "")]
+            ),
+            with_ties(
+                json!({"id": "B", "member": 2}),
+                3.0,
+                &[(-1.5, "corner"), (1.5, "")]
+            ),
+        ]);
+        let tops = [json!(2), json!(4)];
+        let masses = [(&tops[0], "Ux", masses[0]), (&tops[1], "Uy", masses[1])];
+        shaken(&mut input, &masses, 2, directions, method, "a");
+        solved(&input)
+    };
+    // Half of each load is on the tie, and the strut lifts its top: see the corner above.
+    let rest = (loads[0] + loads[1]) / 2.0 - 6e3;
+    let check = |document: &Value, [pulls, pushes]: [f64; 2]| {
+        let [pull, push] = whole(document)[0];
+        near(pull, pulls - rest, 1e-9);
+        near(push, pushes + rest, 1e-9);
+        let own = &document["masonry_design"]["shared_ties"][0];
+        near(number(&own["tension"]["seismic"]), pulls, 1e-9);
+        assert!(own["cases"].is_null());
+    };
+    let masses = [30e3, 24e3];
+    let arms = |[x, y]: [f64; 2]| {
+        [
+            masses[0] * x * acceleration * height / 4.0,
+            masses[1] * y * acceleration * height / 3.0,
+        ]
+    };
+    for (x, y) in [(0.6, 0.8), (0.6, -0.8), (-0.8, 0.6)] {
+        let one = [([x, y, 0.0], acceleration)];
+        let document = solve(masses, &one, ("srss", None));
+        let [a, b] = arms([x, y]);
+        // Each mode is one wall, and the correlation is that of both, with the same damping.
+        let modes = list(&document["modes"]).iter();
+        let w: Vec<f64> = modes.map(|m| number(&m["angular_frequency"])).collect();
+        let r = w[0] / w[1];
+        let (z, one) = (0.05, 1.0 - r * r);
+        let across = 8.0 * z * z * (1.0 + r) * math::powf(r, 1.5);
+        let rho = across / (one * one + 4.0 * z * z * r * (1.0 + r) * (1.0 + r));
+        assert!(rho > 0.01, "{rho}");
+        // At the foot the push is linear. A wall pushed toward the tie does not take its pull from
+        // the other one, because its strut changes of diagonal.
+        let sum = math::sqrt(a * a + b * b + 2.0 * rho * a * b);
+        check(&document, [sum.max(a.abs()).max(b.abs()), sum]);
+    }
+    // Each direction moves one wall.
+    let both = [
+        ([1.0, 0.0, 0.0], acceleration),
+        ([0.0, 1.0, 0.0], acceleration),
+    ];
+    let [a, b] = arms([1.0, 1.0]);
+    for (method, peak) in [
+        (("srss", None), math::sqrt(a * a + b * b)),
+        (("percentage", Some(0.3)), (a + 0.3 * b).max(b + 0.3 * a)),
+        (("weightedSum", None), a + b),
+    ] {
+        check(&solve(masses, &both, method), [peak; 2]);
+    }
+    // The second wall does not crack, and gives nothing.
+    let document = solve([masses[0], 2e3], &both, ("srss", None));
+    let states = &document["masonry_design"]["shared_ties"][0]["walls"];
+    assert!(states[0]["state"] == "diagonal" && states[1]["state"] == "uncracked");
+    let [pull, push] = whole(&document)[0];
+    near(pull, a - loads[0] / 2.0 + 6e3, 1e-9);
+    near(push, a + loads[0] / 2.0 - 6e3, 1e-9);
+}
+
+/// The corner of 4 and 3 m, 2.8 m high, with 30 kN on its tie, in four cases: the force of each
+/// of them, and not only that of the worst.
+#[test]
+fn a_shared_tie_has_the_force_of_each_case() {
+    let (height, push) = (2.8, [130e3, 110e3]);
+    let senses = [[1.0, 1.0], [1.0, -1.0], [-1.0, 1.0]];
+    let along = |wall: usize| {
+        senses.map(|s| {
+            let mut force = [0.0; 3];
+            force[wall] = s[wall] * push[wall];
+            force
+        })
+    };
+    let bar = [[0.0, 0.0, -30e3]; 3];
+    let (a, b) = (along(0), along(1));
+    let mut input = standing(&[
+        ([2.0, 0.0, 0.0], height, [1.0, 0.0], &a),
+        ([0.0, 1.5, 0.0], height, [0.0, 1.0], &b),
+        ([0.0, 0.0, 0.0], height, [1.0, 0.0], &bar),
+    ]);
+    input["combinations"] = json!([{"id": "-X-Y", "terms": [{"case": "a", "factor": -1},
+        {"case": "b", "factor": 1}, {"case": "c", "factor": 1}]}]);
+    let wall = |id: &str, member: u32, half: f64| {
+        let ties = [(-half, "corner"), (half, "")];
+        let mut wall = with_ties(json!({"id": id, "member": member}), 2.0 * half, &ties);
+        wall["strength"] = json!(["a", "b", "c", "-X-Y"]);
+        wall
+    };
+    input["masonry_design"]["walls"] = json!([wall("A", 1, 2.0), wall("B", 2, 1.5)]);
+    let bare = solved(&input)["masonry_design"].clone();
+    input["masonry_design"]["shared_ties_detail"] = json!(true);
+    let mut document = solved(&input)["masonry_design"].clone();
+    let cases = document["shared_ties"][0]["cases"].take();
+    document["shared_ties"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("cases");
+    // Asking for them changes nothing else.
+    assert_eq!(document, bare);
+    let (x, y): (f64, f64) = (130e3 * 0.7, 110e3 * 2.8 / 3.0);
+    // A wall that pushes the tie does it at its foot, and at its top only the 30 kN are left.
+    let hand: [(&str, f64, f64); 4] = [
+        ("a", x + y - 30e3, 30e3),
+        ("b", x - 30e3, y + 30e3 - x),
+        ("c", y - 30e3, (x + 30e3 - y).max(30e3)),
+        ("-X-Y", 0.0, x + y + 30e3),
+    ];
+    assert_eq!(list(&cases).len(), hand.len());
+    for (case, (name, pull, push)) in list(&cases).iter().zip(hand) {
+        assert_eq!(case["from"], name);
+        for (key, hand) in [("tension", pull), ("compression", push)] {
+            assert_eq!(case[key].is_null(), hand == 0.0, "{case}");
+            if hand > 0.0 {
+                near(number(&case[key]["force"]), hand, 1e-9);
+            }
+        }
+    }
+}
+
+/// Above the end of a low wall, the tie only has the other one. That one is a group of one story,
+/// without a cut there, and the low wall pulls it up at that height.
+#[test]
+fn a_tie_has_the_force_of_one_wall_above_the_end_of_the_other() {
+    let (low, height) = (1.13, 2.8);
+    let mut input = standing(&[
+        ([2.0, 0.0, 0.0], low, [1.0, 0.0], &[[0.0, 0.0, 40e3]]),
+        (
+            [2.0, 0.0, low],
+            height - low,
+            [1.0, 0.0],
+            &[[130e3, 0.0, -60e3]],
+        ),
+        ([0.0, 1.5, 0.0], low, [0.0, 1.0], &[[0.0, 160e3, -10e3]]),
+    ]);
+    input["model"]["stories"] = json!([{"id": "P1", "bottom": 0, "top": height}]);
+    input["model"]["groups"] = json!([{"id": "A", "members": [1, 2]}]);
+    let source = json!({"id": "A", "group": "A", "along": [1, 0, 0], "origin": [2, 0]});
+    let mut walls = [
+        with_ties(source, 4.0, &[(-2.0, "corner"), (2.0, "")]),
+        with_ties(
+            json!({"id": "B", "member": 3}),
+            3.0,
+            &[(-1.5, "corner"), (1.5, "")],
+        ),
+    ];
+    walls.iter_mut().for_each(|w| w["strength"] = json!(["a"]));
+    input["masonry_design"]["walls"] = json!(walls);
+    assert_eq!(
+        list(&solved(&input)["masonry_design"]["shared_ties"]).len(),
+        1
+    );
+    input["masonry_design"]["shared_ties_detail"] = json!(true);
+    let document = solved(&input);
+    let ties = list(&document["masonry_design"]["shared_ties"]);
+    assert_eq!(ties.len(), 2);
+    for (tie, (ends, count)) in ties.iter().zip([([0.0, low], 2), ([low, height], 1)]) {
+        for (point, z) in list(&tie["ends"]).iter().zip(ends) {
+            near(number(&point[2]), z, 1e-9);
+        }
+        assert_eq!(list(&tie["walls"]).len(), count);
+    }
+    // 130 · 2.8 / 4 less half of 60 kN, or of the 20 kN that are left below.
+    let found = whole(&document);
+    near(found[0][0], 91e3 - 10e3 + 160e3 * low / 3.0 - 5e3, 1e-9);
+    near(found[1][0], 61e3, 1e-9);
+    near(found[1][1], 30e3, 1e-9);
+    // The strip that reads that height is only for the design.
+    assert!(!document.to_string().contains("masonry_design.walls"));
+    assert!(document["cases"][0]["strips"].is_null());
+}
+
+#[test]
+fn a_wall_cracks_between_its_floors_for_its_shared_tie() {
+    // Only the middle of wall A has shear, where its group has no cut and wall B stands beside it.
+    let mut input = standing(&[
+        ([2.0, 0.0, 0.0], 1.0, [1.0, 0.0], &[[-130e3, 0.0, 0.0]]),
+        ([2.0, 0.0, 1.0], 1.0, [1.0, 0.0], &[[130e3, 0.0, 0.0]]),
+        ([2.0, 0.0, 2.0], 0.8, [1.0, 0.0], &[[0.0, 0.0, -60e3]]),
+        ([0.0, 1.5, 0.0], 1.0, [0.0, 1.0], &[[0.0, 0.0, 0.0]]),
+        ([0.0, 1.5, 1.0], 1.0, [0.0, 1.0], &[[0.0, 160e3, -10e3]]),
+    ]);
+    input["model"]["stories"] = json!([{"id": "P1", "bottom": 0, "top": 2.8}]);
+    input["model"]["groups"] = json!([{"id": "A", "members": [1, 2, 3]}]);
+    let source = json!({"id": "A", "group": "A", "along": [1, 0, 0], "origin": [2, 0]});
+    let mut walls = [
+        with_ties(source, 4.0, &[(-2.0, "corner"), (2.0, "")]),
+        with_ties(
+            json!({"id": "B", "member": 5}),
+            3.0,
+            &[(-1.5, "corner"), (1.5, "")],
+        ),
+    ];
+    walls.iter_mut().for_each(|w| w["strength"] = json!(["a"]));
+    input["masonry_design"]["walls"] = json!(walls);
+    input["masonry_design"]["shared_ties_detail"] = json!(true);
+    let document = solved(&input);
+    assert_eq!(wall(&document, "A")["confinement"]["state"], "uncracked");
+    let ties = list(&document["masonry_design"]["shared_ties"]);
+    assert_eq!(ties.len(), 3);
+    for tie in ties {
+        assert_eq!(tie["walls"][0]["state"], "diagonal");
+    }
+    // The moment of 130 kN over 1 m in 4 m, and 1 m of the height of its strut over 2.8 in the same.
+    let hand = 130e3 / 4.0 + 130e3 / 4.0 - 30e3 + 160e3 / 3.0 - 5e3;
+    near(whole(&document)[1][0], hand, 1e-9);
 }
 
 #[test]

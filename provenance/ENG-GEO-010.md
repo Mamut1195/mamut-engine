@@ -29,6 +29,7 @@ Con `shear_tension`, el uso de las barras depende del momento y del cortante a l
 - Vuelco: por cada borde, cada acción suma por separado al lado que vuelca o al que sujeta.
 - Deslizamiento: roce por la fuerza normal, adhesión por el área en contacto y empuje pasivo dado.
 - Capacidad: la carga vertical frente a `q_últ` por el área efectiva `B′ L′`. El lado menor es el ancho. Hansen y Vesic no tienen solución si la zapata desliza antes; ese caso va a `unstable`. `hansen` usa la fórmula general de ENG-GEO-012, con `L` el lado mayor, y admite la fuerza horizontal en cualquier dirección. `local_shear` o `rigidity` reducen la resistencia por rotura local, y `seismic`, la de la arena por la inercia del suelo en los casos que nombra.
+- Casos sin equilibrio: la presión, el contacto y la capacidad salen solo de los casos que el suelo equilibra en todos sus estados. Un caso con espectro que vuelca en un sentido no está en pie en el otro, y su presión allí no es la mayor de nada: una zapata de 2 × 2 m con 400 kN y 100 ± 310 kN·m daba 280,7 kPa, un uso del 94 % de 300 kPa, mientras volcaba. El hormigón deja fuera esos mismos casos, y sin ninguno en pie no elige barras. El vuelco, el deslizamiento y la flotación sí los cuentan, porque son el fallo. Lo mismo vale para el asiento, las vigas de enlace, la base de los muros de contención y el encepado.
 - Asiento: la presión que asienta es la media menos la tensión que el suelo ya soportaba, y nunca negativa. Todas las zapatas cuentan en el centro de cada una. La distorsión es la diferencia de asientos entre la distancia de centros.
 
 ## 4. Hormigón
@@ -44,6 +45,7 @@ En el punzonamiento se equilibra la parte de dentro del perímetro: por él pasa
 ## 5. Comprobaciones
 
 - Presión, vuelco, deslizamiento y capacidad con la zapata girada 90° y descentrada, contra las fórmulas a mano. Error menor que 1e-7.
+- Zapata que vuelca en un sentido y no en el otro, hacia los dos lados: 175 kPa del caso fijo a mano, las barras de ese caso, y nada comparado sin ningún caso en pie.
 - Asientos de dos zapatas vecinas contra la suma de capas finas (20 000 rebanadas).
 - Momento, cortante y punzonamiento contra la integral de la presión lineal, en SI y en kN-m.
 - Contacto parcial con las dos caras traccionadas: triángulo de presiones a mano.

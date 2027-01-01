@@ -1341,6 +1341,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "masonry-design.json",
         "masonry-confinement.json",
         "masonry-shared-ties.json",
+        "masonry-shared-spectrum.json",
         "masonry-infill-push.json",
         "slopes.json",
         "reinforced-slopes.json",

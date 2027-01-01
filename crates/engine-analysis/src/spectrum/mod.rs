@@ -35,7 +35,7 @@ pub use combination::{
     combine_directions, combine_modal, cqc_correlation, Coupled, DirectionalCombination,
     ModalCombination,
 };
-pub use recovery::{Concurrent, SeismicExtreme, SpectrumEnvelope};
+pub use recovery::{Combination, Concurrent, Recovered, SeismicExtreme, SpectrumEnvelope};
 pub use table::{Extrapolation, Interpolation, SpectrumUnits, TabulatedSpectrum};
 pub use torsion::{AccidentalTorsion, FloorTorsion};
 

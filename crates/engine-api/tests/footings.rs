@@ -355,6 +355,104 @@ fn a_strip_settles_with_its_whole_length() {
     }
 }
 
+/// 400 kN on 2 × 2 m with 100 kN·m, and a swing that tips it toward one side and not toward the
+/// other: what the ground does in the sense that stands is not the worst of that case.
+#[test]
+fn a_case_that_falls_is_not_the_largest_of_any_check() {
+    let option = |area: f64| {
+        json!({"area": area, "layout": {"kind": "points",
+            "points": [[-0.25, -0.18], [0.25, -0.18], [-0.25, 0.18], [0.25, 0.18]]}})
+    };
+    let run = |sense: f64, swing: f64, names: Value| {
+        let force = json!([0, 0, -400e3]);
+        let fixed = json!({"node": 1, "force": force, "moment": [0, sense * 100e3]});
+        let mut moved = fixed.clone();
+        moved["moment_swing"] = json!([0, swing]);
+        let options = json!({"columns": [{"node": 1, "at": [0, 0]}, {"node": 2, "at": [5, 0]}],
+            "cases": [{"id": "a", "forces": [fixed, {"node": 2, "force": force}]},
+                {"id": "b", "forces": [moved, {"node": 2, "force": force}]},
+                {"id": "tips", "forces": [
+                    {"node": 1, "force": force, "moment": [0, sense * 450e3]},
+                    {"node": 2, "force": force}]}],
+            "footings": [
+                {"id": "F", "node": 1, "size": [2, 2], "thickness": 0.5, "depth": 1,
+                    "overburden": 0, "soil": "g", "strength": names, "results_by_case": true},
+                {"id": "G", "node": 2, "size": [2, 2], "thickness": 0.5, "overburden": 0}],
+            "soils": [{"id": "g", "pressure": 300e3, "sliding": {"friction": 0.45},
+                "bearing": {"methods": ["meyerhof"], "cohesion": 10e3, "friction_angle": 0.5,
+                    "unit_weight": 18e3}}],
+            "settlement": {"service": ["a", "tips"], "layers": [
+                {"thickness": 6, "modulus": 20e6, "poisson": 0.3, "unit_weight": 18e3}]},
+            "concrete_design": {"footings": [{"footing": "F", "size": [0.4, 0.4],
+                    "strength": names, "sections": ["s", "s"], "results_by_case": true}],
+                "concretes": [{"id": "c",
+                    "curve": {"kind": "block", "stress": 20e6, "depth_ratio": 0.8}}],
+                "steels": [{"id": "s",
+                    "curve": {"kind": "elastic_plastic", "modulus": 2e11, "yield_stress": 4e8}}],
+                "sections": [{"id": "s", "concrete": "c",
+                    "shape": {"kind": "rectangle", "width": 0.5, "height": 1},
+                    "bars": [{"steel": "s", "options": [option(1e-4), option(3e-4)]}],
+                    "strength": {"crushing": 0.003}}]}});
+        let all = found(&document(&options));
+        [
+            all["footings"][0].clone(),
+            all["concrete_footings"][0].clone(),
+            all["footings"][1].clone(),
+        ]
+    };
+    for sense in [1.0, -1.0] {
+        // At 310 kN·m the other sense stands with 281 kPa under 300; at 400, with 533.
+        for swing in [310e3, 400e3] {
+            let [ground, concrete, _] = run(sense, swing, json!(["a", "b"]));
+            assert_eq!(ground["unstable"], json!(["b", "tips"]));
+            assert_eq!(concrete["unstable"], json!(["b"]));
+            // 400 / 4 + 100 · 6 / 8 kPa.
+            near(&ground["pressure"]["pressure"], 175e3, 1e-12);
+            for check in [
+                &ground["pressure"],
+                &ground["contact"],
+                &ground["bearing"][0],
+            ] {
+                assert_eq!(check["from"], "a", "{check}");
+            }
+            // The failure itself is there: the swing and 100 kN·m against 400 kN at 1 m.
+            assert_eq!(ground["overturning"]["from"], "b");
+            near(
+                &ground["overturning"]["utilization"],
+                (swing + 100e3) / 400e3,
+                1e-12,
+            );
+            let case = &ground["cases"][1];
+            assert!(
+                case["stable"] == false && case.get("pressure").is_none(),
+                "{case}"
+            );
+            // ∫ (100 + 75 x)(x − 0.2) from the face at 0.2 m to the edge at 1 m.
+            let along = &concrete["bending"][0];
+            assert_eq!(along["from"], "a");
+            near(&along["moment"], 49.6e3, 1e-9);
+            assert_eq!(concrete["chosen"]["along"]["bars"][0]["option"], 1);
+            let case = &concrete["cases"][1];
+            assert!(
+                case["stable"] == false && case["bending"] == json!([]),
+                "{case}"
+            );
+        }
+        // Without any case that stands, nothing looks as if it resisted, nor has bars.
+        let [ground, concrete, other] = run(sense, 310e3, json!(["b"]));
+        assert_eq!(ground["unstable"], json!(["b", "tips"]));
+        for check in ["pressure", "contact", "bearing"] {
+            assert!(ground.get(check).is_none(), "{ground}");
+        }
+        assert_eq!(concrete["unstable"], json!(["b"]));
+        assert!(concrete.get("chosen").is_none() && concrete["bending"] == json!([]));
+        // The footing that tips settles in no sense, and its neighbor still does.
+        assert_eq!(ground["settlement"]["from"], "a");
+        assert_eq!(ground["distortion"]["from"], "a");
+        assert!(other["settlement"].is_object() && other.get("unstable").is_none());
+    }
+}
+
 /// Groups of piles take the same forces: those given, as loads of the method `piles`, and those
 /// that swing, as every combination of their signs.
 #[test]

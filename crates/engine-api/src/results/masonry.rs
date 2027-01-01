@@ -752,6 +752,22 @@ pub struct MasonrySharedTie {
     /// The largest one, if something presses it, with all of the struts that land on each end.
     #[serde(default)]
     pub compression: Option<MasonrySharedForce>,
+    /// Each case apart, if the design asks for `shared_ties_detail`.
+    #[serde(default)]
+    pub cases: Vec<MasonrySharedCase>,
+}
+
+/// A [`MasonrySharedTie`] in one case, each force at its worst place there.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonrySharedCase {
+    /// Case or combination.
+    pub from: String,
+    /// The largest one, if something pulls it.
+    #[serde(default)]
+    pub tension: Option<MasonrySharedForce>,
+    /// The largest one, if something presses it.
+    #[serde(default)]
+    pub compression: Option<MasonrySharedForce>,
 }
 
 /// Wall of a [`MasonrySharedTie`].
@@ -764,7 +780,8 @@ pub struct MasonrySharingWall {
     pub story: Option<String>,
     /// ID of the tie in this wall.
     pub tie: String,
-    /// That of its [`MasonryConfinement`].
+    /// That of its [`MasonryConfinement`], or the one of more cuts of its group, with
+    /// `shared_ties_detail`.
     pub state: String,
 }
 
@@ -784,8 +801,8 @@ pub struct MasonrySharedForce {
     pub walls: Vec<f64>,
     /// What makes the axial force of the members count once.
     pub bars: f64,
-    /// With a spectrum, the part that adds extremes: the largest force in a single sense is
-    /// between `force` less this, and `force`.
+    /// With a spectrum, the part of the earthquake. `walls` and `bars` are those that act with
+    /// `force`.
     #[serde(default)]
     pub seismic: Option<f64>,
     /// Of its section, if some wall gives it.
@@ -1106,7 +1123,10 @@ impl MasonryDesign {
         }
         for tie in &mut self.shared_ties {
             tie.ends.iter_mut().flatten().for_each(length);
-            for own in tie.tension.iter_mut().chain(&mut tie.compression) {
+            let cases = tie.cases.iter_mut();
+            let cases = cases.flat_map(|c| c.tension.iter_mut().chain(&mut c.compression));
+            let whole = tie.tension.iter_mut().chain(&mut tie.compression);
+            for own in whole.chain(cases) {
                 force(&mut own.force);
                 force(&mut own.bars);
                 own.walls.iter_mut().for_each(force);

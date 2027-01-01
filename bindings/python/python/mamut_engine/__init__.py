@@ -83,6 +83,7 @@ from .masonry_views import (
     MasonryWallCheck as MasonryWallCheck,
     MasonryStrutCheck as MasonryStrutCheck,
     MasonrySharingWall as MasonrySharingWall,
+    MasonrySharedCase as MasonrySharedCase,
     MasonrySharedForce as MasonrySharedForce,
     MasonrySharedTie as MasonrySharedTie,
     MasonryDesign as MasonryDesign,

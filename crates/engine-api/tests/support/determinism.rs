@@ -281,6 +281,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/masonry-shared-ties.json"),
     ),
     (
+        "masonry-shared-spectrum",
+        include_str!("../../fixtures/input/valid/masonry-shared-spectrum.json"),
+    ),
+    (
         "masonry-infill-push",
         include_str!("../../fixtures/input/valid/masonry-infill-push.json"),
     ),

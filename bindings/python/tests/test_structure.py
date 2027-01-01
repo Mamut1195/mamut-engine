@@ -2209,6 +2209,19 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(tie.compression.position, 1)
         self.assertIsNone(tie.tension.seismic)
         self.assertIsNone(tie.tension.utilization)
+        self.assertEqual(tie.cases, [])
+        # Con detalle, cada caso: aquí el único es también el mayor.
+        with self.assertWarns(engine.UnitsWarning):
+            corner.masonry_design({
+                "masonries": [{"id": "brick", "cohesion": 2e5, "friction": 0.4,
+                               "tension": 1.2e5, "crushing": 3.2e6, "factors": {
+                                   "sliding": 0.6, "diagonal": 0.7, "toe_crushing": 0.65,
+                                   "rocking": 0.9}}],
+                "walls": walls, "shared_ties_detail": True})
+        detailed, = corner.static_linear().masonry_design.shared_ties
+        case, = detailed.cases
+        self.assertEqual((case.source, case.tension, case.compression),
+                         ("push", tie.tension, tie.compression))
 
     def test_load_envelope(self):
         beam = engine.Structure(units="kN-m")

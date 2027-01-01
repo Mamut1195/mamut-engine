@@ -9,8 +9,8 @@
 //! concrete ties, which take those of the whole section again and not on top of their own.
 mod shared;
 
-use super::concrete_members::forces::{forces, mixes, pair_extremes, Bar, Forces};
-use super::concrete_members::{walls::cuts, Worst};
+use super::concrete_members::forces::{forces, pair_extremes, Bar, Forces};
+use super::concrete_members::{hide_strips, walls::cuts, Worst};
 use super::masonry::{infill, share, write_share};
 use super::*;
 use crate::concrete_sections::ShearParts;
@@ -20,14 +20,19 @@ use crate::masonry_design::{Confinement, Local, Options, OutOfPlane, Source, Str
 use engine_design::masonry::demand::{Check, Section, SectionForces};
 use engine_design::masonry::pier::Masonry;
 use engine_design::section::SectionStrength;
+pub(crate) use shared::Modal;
 
 /// Rounding of the forces out of the plane, over the largest one of the wall.
 const ROUNDING: f64 = 1e-6;
+
+/// State of a wall that no case cracks.
+const UNCRACKED: &str = "uncracked";
 
 /// Adds `masonry_design` to a document with the results.
 pub(super) fn execute(
     e: &input::Execution,
     options: &Options,
+    modal: Option<&Modal>,
     cancel: &CancelToken,
     document: &mut Value,
 ) -> Result<(), Failure> {
@@ -36,7 +41,7 @@ pub(super) fn execute(
     for Object(wall) in &options.walls {
         cancel.check()?;
         let place = || format!("masonry_design: wall {}", wall.id);
-        for part in parts(e, wall, document, false)? {
+        for part in parts(e, wall, &wall.strength, document)? {
             let compared = part.compare(wall, options, &sections, cancel);
             let mut record = compared.map_err(|error| place_failure(error, &place()))?;
             record["wall"] = json!(wall.id);
@@ -53,7 +58,9 @@ pub(super) fn execute(
         let place = format!("masonry_design: infill {}", strut.infill);
         struts.extend(found.map_err(|error| place_failure(error, &place))?);
     }
-    let shared = shared::execute(e, options, &sections, &walls, cancel, document)?;
+    let shared = shared::execute(e, options, (&sections, &walls), modal, cancel, document)?;
+    let cuts = crate::masonry_design::shared::cuts(e).into_iter();
+    hide_strips(&cuts.map(|strip| strip.id).collect::<Vec<_>>(), document);
     let mut found = json!({});
     for (key, records) in [
         ("walls", walls),
@@ -86,38 +93,37 @@ struct Part<'a> {
     states: Vec<Forces<'a>>,
 }
 
-/// With `apart`, the axial forces and moments of a spectrum are every mix of their extremes, and
-/// not those that act together.
+/// The only part of a wall that is a bar, with its forces in some cases.
+fn whole_bar<'a>(
+    bar: Bar<'_>,
+    length: f64,
+    names: &'a [String],
+    document: &Value,
+) -> Result<Part<'a>, Failure> {
+    let mut states = Vec::new();
+    for name in names {
+        let found = forces(document, name, bar)?;
+        if found.is_empty() {
+            let message = format!("masonry_design: {name} has no forces of {bar}.");
+            return Err(EngineError::new("ENG-E-0010", message).into());
+        }
+        states.extend(found);
+    }
+    Ok(Part {
+        story: None,
+        length,
+        states,
+    })
+}
+
+/// The parts of a wall with their forces in some cases.
 fn parts<'a>(
     e: &input::Execution,
-    wall: &'a Wall,
+    wall: &Wall,
+    names: &'a [String],
     document: &Value,
-    apart: bool,
 ) -> Result<Vec<Part<'a>>, Failure> {
-    let bar = |bar: Bar<'_>, length: f64| -> Result<Vec<Part<'a>>, Failure> {
-        let mut states = Vec::new();
-        for name in &wall.strength {
-            let mut found = forces(document, name, bar)?;
-            if apart && found.iter().any(|f| f.side.is_some()) {
-                let half = found.len() / 2;
-                let (greatest, least) = found.split_at_mut(half);
-                for (greatest, least) in greatest.iter_mut().zip(least) {
-                    greatest.bending = mixes(&greatest.bending, &least.bending);
-                    least.bending.clone_from(&greatest.bending);
-                }
-            }
-            if found.is_empty() {
-                let message = format!("masonry_design: {name} has no forces of {bar}.");
-                return Err(EngineError::new("ENG-E-0010", message).into());
-            }
-            states.extend(found);
-        }
-        Ok(vec![Part {
-            story: None,
-            length,
-            states,
-        }])
-    };
+    let bar = |bar, length| Ok(vec![whole_bar(bar, length, names, document)?]);
     match wall.source(e)? {
         Source::Member(id, index) => {
             let [a, b] = crate::concrete_line::ends(e, index)?;
@@ -132,8 +138,8 @@ fn parts<'a>(
             let mut found = Vec::new();
             for panel in group.placed(e)? {
                 let mut states = Vec::new();
-                for name in &wall.strength {
-                    let mut own = cuts(&group, &panel, name, document, apart)?;
+                for name in names {
+                    let mut own = cuts(&group, &panel, name, document)?;
                     pair_extremes(&mut own);
                     states.extend(own);
                 }
@@ -287,25 +293,26 @@ impl Part<'_> {
         Ok(record)
     }
 
-    /// The forces of the concrete ties, if some case cracks the wall. Cracks do not close, so the
-    /// other cases find it cracked too. Forces up to `least` are rounding.
-    fn confine(
+    /// What can act in the plane in each state.
+    fn in_plane(&self, local: Local, least: f64) -> Vec<(&Forces<'_>, SectionForces)> {
+        let own = self.states.iter().flat_map(|f| {
+            let forces = in_plane(f, local, least).into_iter();
+            forces.map(move |forces| (f, forces))
+        });
+        own.collect()
+    }
+
+    /// Whether some case cracks the wall, and the closest one to it.
+    fn state(
         &self,
-        asked: &Confinement,
         local: Local,
         least: f64,
-        (section, masonry): (Section, &Masonry),
-        sections: &Sections,
-        cancel: &CancelToken,
-    ) -> Result<Value, Failure> {
-        let mut all = Vec::new();
-        for f in &self.states {
-            let own = in_plane(f, local, least).into_iter();
-            all.extend(own.map(|forces| (f, forces)));
-        }
+        section: Section,
+        masonry: &Masonry,
+    ) -> Result<(&'static str, Worst), EngineError> {
         let mut cracking = Worst::default();
         let (mut cracked, mut lifted) = (false, false);
-        for (f, forces) in &all {
+        for (f, forces) in &self.in_plane(local, least) {
             let strength = section.cracking(forces.compression, masonry)?;
             let demand = forces.shear.abs();
             let used = share(demand, strength);
@@ -323,18 +330,33 @@ impl Part<'_> {
         let state = match (cracked, lifted) {
             (true, _) => "diagonal",
             (_, true) => "lifted",
-            _ => "uncracked",
+            _ => UNCRACKED,
         };
+        Ok((state, cracking))
+    }
+
+    /// The forces of the concrete ties, if some case cracks the wall. Cracks do not close, so the
+    /// other cases find it cracked too. Forces up to `least` are rounding.
+    fn confine(
+        &self,
+        asked: &Confinement,
+        local: Local,
+        least: f64,
+        (section, masonry): (Section, &Masonry),
+        sections: &Sections,
+        cancel: &CancelToken,
+    ) -> Result<Value, Failure> {
+        let (state, cracking) = self.state(local, least, section, masonry)?;
         let mut record = json!({"state": state});
         cracking.write(&mut record, "cracking");
-        if !(cracked || lifted) {
+        if state == UNCRACKED {
             return Ok(record);
         }
         let truss = asked.truss(self.length)?;
         // Tension, compression, and shear of each tie, and the strut of each panel.
         let mut ties: Vec<[Worst; 3]> = asked.ties.iter().map(|_| Default::default()).collect();
         let mut panels: Vec<Worst> = truss.lengths().map(|_| Worst::default()).collect();
-        for (f, forces) in &all {
+        for (f, forces) in &self.in_plane(local, least) {
             cancel.check()?;
             let found = truss.cracked(forces, f.position.clamp(0.0, 1.0))?;
             let on_tie = asked.push_on_ties.unwrap_or(1.0);

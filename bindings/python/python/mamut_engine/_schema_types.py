@@ -6180,6 +6180,9 @@ class InputMasonry_design(InputMasonry_designRequired, total=False):
     infills: list[InputMasonry_infill]
     struts: list[InputMasonry_design_strut]
     concrete_design: InputMasonry_design_concrete_design
+    # Gives each shared tie also in each case, in cases, and between the heights where only one of
+    # its walls has it.
+    shared_ties_detail: bool
 
 class InputEnd_springs(TypedDict, total=False):
     """Stiffness of a joint about the local axes of the member, between its node, or its rigid arm,
@@ -9376,12 +9379,23 @@ ResultMasonry_shared_forceRequired = TypedDict("ResultMasonry_shared_forceRequir
 class ResultMasonry_shared_force(ResultMasonry_shared_forceRequired, total=False):
     """Size of the force, N: the sum of what each wall gives, in the order of walls and zero while it
     is not cracked, and of bars, which makes the axial force of the analysis in members count
-    once. position goes from the first of ends to the second. With a spectrum every term takes its
-    own extreme, and the largest force in a single sense is between force less seismic, and force."""
+    once. position goes from the first of ends to the second. With a spectrum the force is
+    combined mode by mode, walls and bars are those that act with it, and seismic is the part of
+    the earthquake."""
     side: Literal['maximum', 'minimum']
     seismic: float
     strength: float
     utilization: float
+
+ResultMasonry_shared_caseRequired = TypedDict("ResultMasonry_shared_caseRequired", {
+    "from": "str",
+})
+
+class ResultMasonry_shared_case(ResultMasonry_shared_caseRequired, total=False):
+    """Largest tension and compression of a shared tie in one case, each at its worst place. Without
+    one of them, nothing pulls it, or presses it."""
+    tension: ResultMasonry_shared_force
+    compression: ResultMasonry_shared_force
 
 class ResultMasonry_shared_tie_wallsRequired(TypedDict):
     wall: str
@@ -9399,12 +9413,14 @@ class ResultMasonry_shared_tieRequired(TypedDict):
 
 class ResultMasonry_shared_tie(ResultMasonry_shared_tieRequired, total=False):
     """Whole axial force of a vertical tie of several walls between two heights, ends, where some of
-    them start or end. It replaces the tension and the compression of the tie in the record of
-    each wall. The shears stay there."""
+    them start or end. With shared_ties_detail also where only one wall has it. It replaces the
+    tension and the compression of the tie in the record of each wall. The shears stay there."""
     # Those of the model that stand in the tie.
     members: list[int]
     tension: ResultMasonry_shared_force
     compression: ResultMasonry_shared_force
+    # One for each case of strength, in its order, with shared_ties_detail.
+    cases: list[ResultMasonry_shared_case]
 
 class ResultMasonry_wall_check_left_out(TypedDict):
     """Largest moment and shear out of the plane, and torsion, that nothing here compares."""

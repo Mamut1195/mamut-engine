@@ -20,6 +20,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
         progress,
         document,
         total,
+        modal,
         ..
     } = context;
     let model = &execution.model;
@@ -139,6 +140,7 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             document,
             total,
             cases: &cases,
+            modal,
         })?;
     } else {
         step(cancel, progress, "combinations", total - 1, total)?;

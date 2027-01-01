@@ -105,9 +105,14 @@ pub(super) fn execute<'a>(
         if let Place::Stem(height) = part.place {
             record["height"] = json!(height);
         }
+        // Nothing says what bars the base needs when the ground holds none of the cases.
+        let falls = matches!(part.place, Place::Toe | Place::Heel)
+            && !strength.is_empty()
+            && strength.iter().all(|s| s.contact.is_none());
+        let section = part.section(options).map_err(place)?;
         let compared = Compared {
             name: part.place.name(),
-            section: part.section(options).map_err(place)?,
+            section: section.filter(|_| !falls),
             faces: part.place.faces(),
         };
         compare(&mut record, compared, &demands, place, cancel)?;

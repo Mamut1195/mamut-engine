@@ -115,6 +115,22 @@ impl Confinement {
     /// # Errors
     /// `ENG-E-0008` or `ENG-E-0010` for values out of range.
     pub fn cracked(&self, forces: &SectionForces, position: Real) -> EResult<CrackedForces> {
+        self.toward(forces, position, forces.shear >= 0.0)
+    }
+
+    /// [`Self::cracked`] with the struts of a shear toward the end of the wall, or toward its
+    /// start, whatever the sign of that of the section: one against them gives struts that pull.
+    /// So every force is linear in those of the section. The real pull of a tie is the largest of
+    /// both senses, and its real push between its ends, the least one.
+    ///
+    /// # Errors
+    /// Those of [`Self::cracked`].
+    pub fn toward(
+        &self,
+        forces: &SectionForces,
+        position: Real,
+        end: bool,
+    ) -> EResult<CrackedForces> {
         let axial = -finite(forces.compression, "compression of the section (N)")?;
         let shear = finite(forces.shear, "shear of the section (N)")?;
         let moment = finite(forces.moment, "moment of the section (N·m)")?;
@@ -122,17 +138,19 @@ impl Confinement {
             return Err(invalid("The section goes from 0 to 1 of the panel."));
         }
         let last = self.ties.len() - 1;
-        let (first, end) = (self.ties[0], self.ties[last]);
-        let between = end - first;
+        let (first, last_tie) = (self.ties[0], self.ties[last]);
+        let between = last_tie - first;
         // The axial force shared by length has its resultant half way between the end ties.
-        let couple = (moment - axial * (first + end) / 2.0) / between;
+        let couple = (moment - axial * (first + last_tie) / 2.0) / between;
+        // Adding zero turns −0 into 0.
+        let size = if end { shear } else { -shear } + 0.0;
         let panels: Vec<_> = self
             .lengths()
             .map(|length| {
-                let own = shear.abs() * length / between;
+                let own = size * length / between;
                 PanelForces {
                     shear: own,
-                    lift: shear.abs() * self.height / between,
+                    lift: size * self.height / between,
                     strut: own * math::hypot(length, self.height) / length,
                 }
             })
@@ -151,17 +169,17 @@ impl Confinement {
                 line += couple;
             }
             // The strut of a positive shear goes down toward the end of the wall.
-            let (starts, ends) = if shear < 0.0 {
-                (before, after)
-            } else {
+            let (starts, ends) = if end {
                 (after, before)
+            } else {
+                (before, after)
             };
             let lift = |strut: Option<(Real, PanelForces)>| strut.map_or(0.0, |s| s.1.lift);
             let lifts = [lift(ends), lift(starts)];
             let axial = line + position * lifts[1] + (1.0 - position) * lifts[0];
             TieForces {
                 axial,
-                compression: shear.abs() * self.height / between - axial,
+                compression: size * self.height / between - axial,
                 lifts,
                 push: beside.map(|(_, p)| p.shear).fold(0.0, Real::max),
             }

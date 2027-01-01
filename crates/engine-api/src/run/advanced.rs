@@ -752,6 +752,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         progress,
         document,
         total,
+        modal,
         ..
     } = context;
     let Analysis::Spectrum {
@@ -867,7 +868,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         });
         cancel.check()?;
         let recovered = recovered?;
-        if let (Some(all), true, true) = (recovered.last(), refined, crests.is_empty()) {
+        if let (Some(all), true, true) = (recovered.envelopes.last(), refined, crests.is_empty()) {
             // The earthquake moves the greatest moments of the loads: read them where they are.
             crests = super::spectrum_combinations::crests(o, &states, all, members, cuts)?;
             if !crests.is_empty() {
@@ -887,6 +888,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         })
         .chain([(Value::Null, Value::Null, result.combined.base_shear)]);
     let mut envelopes: Vec<_> = recovered
+        .envelopes
         .iter()
         .zip(directions)
         .map(|(envelope, (direction, factor, base_shear))| {
@@ -912,7 +914,7 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
             });
         }
     }
-    for (object, envelope) in envelopes.iter_mut().zip(&recovered) {
+    for (object, envelope) in envelopes.iter_mut().zip(&recovered.envelopes) {
         if !envelope.torsion.is_empty() {
             let rows = execution.stories.stories.iter().zip(&envelope.torsion);
             object["accidental_torsion"] = rows
@@ -924,10 +926,11 @@ pub(crate) fn spectrum(context: MethodContext<'_>) -> Result<(), Failure> {
         }
     }
     document["envelopes"] = json!(envelopes);
-    if let (Some(all), false) = (recovered.last(), o.combinations.is_empty()) {
+    if let (Some(all), false) = (recovered.envelopes.last(), o.combinations.is_empty()) {
         document["seismic_combinations"] =
             super::spectrum_combinations::results(o, &states, all, cuts)?;
         cancel.check()?;
+        *modal = super::masonry_design::Modal::new(execution, recovered)?;
     }
     document["combinations"] = super::spectrum_combinations::still(execution, o, &states);
     Ok(())

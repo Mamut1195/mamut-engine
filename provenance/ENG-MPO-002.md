@@ -133,9 +133,29 @@ No hace falta que los muros tengan dos castillos, ni que formen un ángulo dado:
 
 **Tramos.** Los muros pueden empezar y acabar a alturas distintas, como uno con una dala intermedia. Entre cada dos de esas alturas están los mismos muros. Los muros que se tocan se pasan fuerza de nudo a nudo a lo largo del castillo, así que `T_w` va a saltos. Por eso la suma se hace en los extremos del tramo y, dentro, solo donde todos los muros agrietados tienen un corte. Una franja con `positions` necesita una en cada extremo; sin ella, la entrada se rechaza.
 
-**Espectro.** El documento da, en cada corte, el valor de dos fuerzas cuando la tercera es máxima. Eso no acota una suma de ellas ni dice nada entre cortes. Cada término es una combinación lineal de respuestas, y su máximo no pasa de la suma de los máximos; `|V|` es convexo, y su máximo está en un extremo. Así se toman todas las mezclas de extremos de `N`, `M` y `V` de cada corte, y el de `N` de la barra. La fuerza real no baja de la que hay sin sismo, así que el exceso no pasa de `seismic`, la parte que suma extremos.
+**Espectro.** El máximo de una suma no es la suma de los máximos, así que `T` se combina modo a modo. Con el estado de cada muro fijo, todo en `T` es lineal en las fuerzas menos la subida del puntal, `|V| h / b`. Esa es la mayor de dos formas lineales, una por sentido del puntal. Con `σ` el sentido de cada muro agrietado:
 
-La cota puede quedar lejos. En la esquina de láminas de la tabla, con una sola masa, da 260,8 kN a tracción y 220,9 a compresión, y las fuerzas de un solo sentido son 74,3 y 120,1. De los 186 kN de más a tracción, 92 son de la barra, que está en los dos cortes, y 94 del cortante del muro largo, que se toma en el sentido contrario a su momento, como ya hace su registro. Sacar la barra de un corte quita la primera parte, pero cambia el registro del muro que la pierde. Para quitar las dos hay que combinar `T` modo a modo dentro del análisis espectral, donde los signos existen.
+```text
+T = máx_σ L_σ        pico(T) = máx_σ [ L_σ(estático) + f · comb(L_σ) ]
+```
+
+`comb` es la misma combinación modal, direccional y de torsión accidental que da las demás respuestas: `L_σ` es una respuesta más, con un valor por modo. El pico del mayor de varias funciones es el mayor de sus picos, así que la igualdad es exacta dentro del método espectral. Se prueban todos los `σ`, a lo más 2⁴ en una cruz.
+
+La compresión en un extremo del muro es `−línea`, sin puntal, y por tanto lineal. Entre los extremos de un muro, como el alto donde acaba el bajo, es `−línea` menos la subida: la menor de varias formas lineales. Cualquiera de ellas la acota, y se toma el menor de sus picos. Es el único sitio donde queda una cota.
+
+`walls` y `bars` son los valores de cada parte cuando el total es máximo, `C_ij/√C_ii`, y por eso suman `force`.
+
+**Agrietamiento con espectro.** No es lineal y no se combina. Cada muro está agrietado o no según su propio registro, que compara el cortante mayor con el axil más desfavorable de todos los casos. Una grieta no se cierra, así que el muro queda agrietado en todos los casos y en los dos sentidos. Eso no queda del lado inseguro:
+
+1. un muro que el registro da por entero no llega a su cortante de fisuración con ningún par de axil y cortante del espectro, y su castillo no recibe puntal;
+2. el agrietado toma el puntal de la fuerza entera del análisis elástico, sin descontar lo que la grieta alivia;
+3. dados los estados, el pico es el de la fórmula de arriba, no una estimación.
+
+Lo que no se da es la fuerza con otro reparto de estados, por ejemplo con un muro entero que se agrieta después: si interesa, su tracción diagonal se baja en la entrada.
+
+Hasta esta versión se sumaban los extremos de cada término. Era seguro y muy alto: 260,8 kN a tracción en la esquina de láminas de la tabla, donde la fuerza de un solo sentido es 74,3.
+
+**Tramos de un solo muro y cada caso.** `shared_ties_detail` da un registro donde solo un muro tiene el castillo, con la misma fórmula. Un grupo solo tiene cortes en sus pisos, e interpolar entre ellos no vale si otro muro le pasa fuerza a media altura: en la prueba de 2,8 m con un muro de 1,13 m daba 110 kN en vez de 61. Por eso el motor añade entonces una franja interna con las piezas del grupo y un corte en cada altura donde otro muro empieza o acaba. No sale en los resultados. Si el registro del muro no lo da por agrietado, su estado para el castillo se mira también en esos cortes: el cortante puede ser mayor entre pisos que en ellos.
 
 **Empujes.** Los de dos muros que llegan al mismo extremo tienen por resultante su suma vectorial. Lo que resiste una sección a un cortante oblicuo depende de sus ramas y de la regla de interacción de cada norma: no se combinan.
 
@@ -145,10 +165,17 @@ La cota puede quedar lejos. En la esquina de láminas de la tabla, con una sola 
 | Castillo interior de un muro de 2 y 3 m con otros dos a 53° y a −90°, por grupo, franja y barra hacia abajo | A mano | 10⁻⁹ |
 | Muro de una pieza junto a otro con dala intermedia | A mano, por tramos | 10⁻⁹ |
 | Esquina y T de láminas, con un muro sin agrietar | Solo las cargas: fuerza y dos momentos de todo el conjunto en el pie | 0,1 N y 0,1 N·m |
-| Espectro con una masa y una dirección | Las dos combinaciones estáticas equivalentes: entre `force − seismic` y `force` | desigualdad |
+| Espectro con una masa, en X y en Y | Las dos combinaciones estáticas equivalentes | 10⁻⁹ |
+| Dos muros sueltos con un modo cada uno, CQC con las dos en fase y en contra, tres reglas de direcciones y uno sin agrietar | A mano, con la correlación de los dos modos | 10⁻⁹ |
+| Esquina, T a 53° y cruz de cuatro muros de láminas, con todos los modos, CQC y una o dos direcciones | Aparte, en Python: cada modo como caso estático, el equilibrio de cada corte, los sentidos y la CQC | 10⁻⁶ kN |
+| Cuatro cargas de la esquina de 4 y 3 m, una a una | 163,67; 61,0 y 41,67; 72,67; 223,67 kN a mano, con barras sueltas | 10⁻⁹ |
+| La misma de láminas, como grupo | 162,71; 59,67 y 41,50; 71,62; 222,66 kN contra la tabla: falta el momento fuera del plano | 2,2 % |
+| Grupo que solo se agrieta a media altura | 83,333 kN a mano; su registro, sin esos cortes, dice que está entero | 10⁻⁹ |
+| Encima de un muro bajo que tira del alto | 61 kN a tracción y 30 a compresión, a mano | 10⁻⁹ |
 
 Límites:
 
 - El momento fuera del plano se comprueba en cada muro. Si su mampostería no lo resiste, hace falta otro castillo o un modelo no lineal: el equilibrio no dice adónde va.
 - En un castillo interior, el muro que lleva la barra en su corte reparte su axil por longitud, como en la sección 6; si no la lleva, el axil va entero al castillo. Los dos repartos están en equilibrio.
-- Con espectro la fuerza es una cota, que puede ser varias veces la de un solo sentido. Afinarla pide otro método: combinar `T` modo a modo.
+- Con espectro, la compresión entre los extremos de un muro es una cota.
+- Sin `shared_ties_detail`, un grupo se interpola entre sus pisos donde otro muro acaba a media altura. Con él se corta ahí. No es lo normal para no cambiar resultados anteriores.

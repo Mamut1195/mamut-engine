@@ -192,6 +192,38 @@ fn a_spectrum_takes_every_combination_or_is_an_error() {
     );
 }
 
+/// Piles that do not pull under a column that lifts them: nothing says what bars they need.
+#[test]
+fn piles_that_hold_nothing_have_no_bars() {
+    let solve = |down: f64| {
+        let mut piles = group();
+        let bars = |area: f64| {
+            json!({"area": area, "layout": {"kind": "points",
+                "points": [[-0.14, -0.14], [0.14, -0.14], [0.14, 0.14], [-0.14, 0.14]]}})
+        };
+        piles["concrete_design"] = json!({
+            "concretes": [{"id": "c", "curve": {"kind": "block", "stress": 20e6, "depth_ratio": 0.85}}],
+            "steels": [{"id": "s", "curve": {"kind": "elastic_plastic", "modulus": 200e9,
+                "yield_stress": 420e6}}],
+            "sections": [{"id": "pile", "concrete": "c",
+                "shape": {"kind": "rectangle", "width": 0.4, "height": 0.4},
+                "bars": [{"steel": "s", "options": [bars(1e-4), bars(3e-4)]}],
+                "strength": {"crushing": 0.003}}]});
+        piles["groups"][0]["concrete"] = json!({"strength": ["P"],
+            "piles": [{"head": "h", "section": "pile"}]});
+        let mut s = columns(UnitSystem::Si, &[([0.0; 2], [0.0, 0.0, -down])]);
+        s.foundations(below(piles));
+        let results = s.static_linear().unwrap();
+        results.pile_groups[0].concrete.clone().unwrap()
+    };
+    let held = solve(400e3);
+    assert_eq!((held.piles.len(), held.unstable.len()), (4, 0));
+    assert!(held.piles[0].chosen.is_some());
+    let lost = solve(-400e3);
+    assert!(lost.piles.is_empty());
+    assert_eq!(lost.unstable, ["P"]);
+}
+
 /// The extremes are enough only when the forces that a section resists make a convex body.
 #[test]
 fn a_spectrum_on_the_concrete_of_a_pile() {

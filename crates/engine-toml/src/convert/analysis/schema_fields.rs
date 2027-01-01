@@ -4787,6 +4787,7 @@ pub(super) const MASONRY_DESIGN: &[Field] = &[
     may("infills", Tables(MASONRY_INFILL)),
     may("struts", Tables(MASONRY_DESIGN_STRUT)),
     may("concrete_design", Table(FOUNDATION_PILES_CONCRETE_DESIGN)),
+    may("shared_ties_detail", Flag),
 ];
 
 const FIBER_PATCH: &[Field] = &[

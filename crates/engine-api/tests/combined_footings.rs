@@ -396,6 +396,11 @@ fn each_case_of_a_strap_is_that_of_its_own_document() {
     assert_eq!(all.cases.len(), 3);
     assert!(!all.cases[2].stable && all.cases[2].strength.is_none());
     assert_eq!(all.force_diagrams.len(), 2);
+    // Alone, the case that lifts a footing says nothing of the beam.
+    let lifted = run(&mut s, &["up"]);
+    assert_eq!(lifted.unstable, ["up"]);
+    assert!(lifted.strength.is_none() && lifted.plain.is_none() && lifted.chosen.is_none());
+    assert!(!lifted.cases[0].stable && lifted.force_diagrams.is_empty());
     for (case, diagram) in all.cases[..2].iter().zip(&all.force_diagrams) {
         let alone = run(&mut s, &[&case.from]);
         assert!(case.stable);

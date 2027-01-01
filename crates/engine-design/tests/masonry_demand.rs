@@ -286,6 +286,40 @@ fn the_formulas_of_a_published_building() {
     assert!((mean - 17.08).abs() < 0.005, "{mean}");
 }
 
+/// With the sense of its struts given, what a wall gives its ties is linear in the forces of the
+/// section, and the sense of the shear is the worst one for the pull.
+#[test]
+fn ties_are_linear_with_struts_in_one_sense() {
+    let wall = Confinement::new(vec![-2.0, -0.5, 1.5], 2.5).unwrap();
+    let section = |[n, v, m]: [f64; 3]| SectionForces {
+        compression: n,
+        shear: v,
+        moment: m,
+    };
+    let [one, other] = [[50e3, 80e3, -90e3], [-20e3, -130e3, 60e3]];
+    let sum = [0, 1, 2].map(|i| 2.0 * one[i] - 0.5 * other[i]);
+    for position in [0.0, 0.3, 1.0] {
+        for end in [true, false] {
+            let read = |forces| wall.toward(&section(forces), position, end).unwrap().ties;
+            let (a, b, both) = (read(one), read(other), read(sum));
+            for ((a, b), both) in a.iter().zip(&b).zip(&both) {
+                near(Some(both.axial), 2.0 * a.axial - 0.5 * b.axial);
+                near(Some(both.lifts[1]), 2.0 * a.lifts[1] - 0.5 * b.lifts[1]);
+            }
+        }
+        for forces in [one, other] {
+            let real = wall.cracked(&section(forces), position).unwrap().ties;
+            let [to, from] = [true, false].map(|end| {
+                let found = wall.toward(&section(forces), position, end);
+                found.unwrap().ties
+            });
+            for (i, tie) in real.iter().enumerate() {
+                assert_eq!(tie.axial, to[i].axial.max(from[i].axial));
+            }
+        }
+    }
+}
+
 #[test]
 fn a_confined_wall_needs_its_ties_in_order() {
     for (ties, height) in [

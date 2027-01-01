@@ -145,6 +145,8 @@ pub(crate) struct MethodContext<'a> {
     pub document: &'a mut Value,
     pub total: usize,
     pub cases: &'a [CaseResults],
+    /// What the design that follows needs of a spectrum, mode by mode.
+    pub modal: &'a mut Option<masonry_design::Modal>,
 }
 
 pub(crate) struct Failure(pub(crate) Status, pub(crate) Vec<Diagnostic>);
@@ -447,9 +449,9 @@ fn execute(
         return step(cancel, progress, "serialization", total, total);
     }
     let settled = semi_rigid::settle(source, &mut execution, cancel, &mut |trial, document| {
-        solve_model(trial, &method, cancel, &mut |_| {}, document, total)
+        solve_model(trial, &method, cancel, &mut |_| {}, document, total).map(|_| ())
     })?;
-    solve_model(&mut execution, &method, cancel, progress, document, total)?;
+    let modal = solve_model(&mut execution, &method, cancel, progress, document, total)?;
     if let Some(options) = &execution.foundations {
         foundations::execute(&execution, options, cancel, document)?;
     }
@@ -463,7 +465,7 @@ fn execute(
         connection_design::execute(&execution, options, &settled, cancel, document)?;
     }
     if let Some(options) = &execution.masonry_design {
-        masonry_design::execute(&execution, options, cancel, document)?;
+        masonry_design::execute(&execution, options, modal.as_ref(), cancel, document)?;
     }
     if !execution.load_envelopes.is_empty() {
         load_envelopes::execute(&execution, cancel, document)?;
@@ -502,7 +504,7 @@ fn solve_model(
     progress: &mut dyn FnMut(Progress),
     document: &mut Value,
     total: usize,
-) -> Result<(), Failure> {
+) -> Result<Option<masonry_design::Modal>, Failure> {
     let seismic = seismic::resolve(execution, Some(cancel))?;
     if !seismic.is_empty() {
         document["seismic_loads"] = seismic::results(execution, &seismic);
@@ -545,6 +547,7 @@ fn solve_model(
     if !shells.is_empty() {
         document["shells"] = crate::shells::identities(&execution.shells, &shells)?;
     }
+    let mut modal = None;
     let solved = method.run(MethodContext {
         execution,
         members: &members,
@@ -558,6 +561,7 @@ fn solve_model(
         document,
         total,
         cases: &[],
+        modal: &mut modal,
     });
     solved.map_err(|failure| divide::name_joints(failure, &members))?;
     if !cuts.stories.is_empty() {
@@ -567,11 +571,14 @@ fn solve_model(
         });
         cancel.check()?;
         document["stories"] = found?;
+        if let Some(modal) = &mut modal {
+            modal.document["stories"] = document["stories"].clone();
+        }
     }
     if paired {
         struts::write(execution, document);
     }
-    Ok(())
+    Ok(modal)
 }
 
 /// The system of `model`, with the constraints of the input and what each case moves.

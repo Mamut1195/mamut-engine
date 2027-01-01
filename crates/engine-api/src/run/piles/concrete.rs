@@ -35,7 +35,10 @@ pub(super) fn execute(
 ) -> Result<Value, Failure> {
     held.apart(asked)?;
     let mut record = json!({});
-    if !asked.piles.is_empty() {
+    let holds = |name: &String| held.states.iter().any(|s| s.load.id == *name);
+    // Nothing says what bars it needs when the piles hold none of the loads.
+    let stands = asked.strength.is_empty() || asked.strength.iter().any(holds);
+    if !asked.piles.is_empty() && stands {
         record["piles"] = json!(held.piles(asked, unchecked)?);
     }
     if !asked.cuts.is_empty() || !asked.punching.is_empty() {
@@ -46,7 +49,7 @@ pub(super) fn execute(
             let cap = held.group.loaded_cap(&bare, state.load, &piles)?;
             caps.push((state.load.id.as_str(), cap));
         }
-        if !asked.cuts.is_empty() {
+        if !asked.cuts.is_empty() && stands {
             record["cuts"] = json!(held.cuts(asked, &bare, &caps)?);
         }
         if !asked.punching.is_empty() {
@@ -66,7 +69,7 @@ pub(super) fn execute(
     let all = asked.strength.iter().chain(&asked.service);
     let mut unstable: Vec<&String> = Vec::new();
     for name in all {
-        if !held.states.iter().any(|s| s.load.id == *name) && !unstable.contains(&name) {
+        if !holds(name) && !unstable.contains(&name) {
             unstable.push(name);
         }
     }

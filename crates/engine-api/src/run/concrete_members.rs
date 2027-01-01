@@ -190,17 +190,15 @@ pub(super) fn execute(
         document["concrete_joints"] = json!(joined);
     }
     warn(document, &unchecked);
-    hide_joints(e, document)
+    let joints = crate::concrete_punching::joints(e)?.into_iter();
+    hide_strips(&joints.map(|joint| joint.id).collect::<Vec<_>>(), document);
+    Ok(())
 }
 
 /// Takes out of the results the strips that only the design reads.
-fn hide_joints(e: &input::Execution, document: &mut Value) -> Result<(), Failure> {
-    let hidden: Vec<_> = crate::concrete_punching::joints(e)?
-        .into_iter()
-        .map(|joint| joint.id)
-        .collect();
+pub(super) fn hide_strips(hidden: &[String], document: &mut Value) {
     if hidden.is_empty() {
-        return Ok(());
+        return;
     }
     let clean = |results: &mut Value| {
         let Some(results) = results.as_object_mut() else {
@@ -228,7 +226,6 @@ fn hide_joints(e: &input::Execution, document: &mut Value) -> Result<(), Failure
     for step in steps.and_then(Value::as_array_mut).into_iter().flatten() {
         clean(&mut step["results"]);
     }
-    Ok(())
 }
 
 /// The section with the options that all the demands need, if it has any.

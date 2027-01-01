@@ -1,7 +1,7 @@
 """Lectura de los resultados del método masonry, en las unidades de los resultados."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Sequence
 
 from .types import (
@@ -637,8 +637,8 @@ class MasonrySharedForce:
     """Fuerza de un castillo de varios muros, en magnitud: la suma de walls y bars.
 
     walls: lo que pone cada muro, en su orden; 0 si no se agrieta. bars: lo que hace que el axil de
-    las barras cuente una vez. seismic: con espectro, la parte que suma extremos; la máxima en un
-    solo sentido queda entre force menos seismic, y force. strength y utilization: None sin sección."""
+    las barras cuente una vez. seismic: con espectro, la parte del sismo; walls y bars son los que
+    actúan con force. strength y utilization: None sin sección."""
 
     source: str
     position: float
@@ -652,11 +652,21 @@ class MasonrySharedForce:
 
 
 @dataclass(frozen=True)
+class MasonrySharedCase:
+    """MasonrySharedTie en un caso, cada fuerza en su peor sitio. None si no ocurre."""
+
+    source: str
+    tension: MasonrySharedForce | None = None
+    compression: MasonrySharedForce | None = None
+
+
+@dataclass(frozen=True)
 class MasonrySharedTie:
     """Castillo de varios muros entre dos alturas, ends, en las que empieza o acaba alguno.
 
     Sustituye a la tracción y la compresión de ese castillo en cada muro; los cortantes siguen en
-    cada uno. members: barras del modelo que están en él. tension y compression: None si no ocurren."""
+    cada uno. members: barras del modelo que están en él. tension y compression: None si no ocurren.
+    cases: cada caso, con shared_ties_detail, que también da los tramos de un solo muro."""
 
     tie: str
     ends: tuple[tuple[float, float, float], tuple[float, float, float]]
@@ -664,6 +674,7 @@ class MasonrySharedTie:
     members: list[int]
     tension: MasonrySharedForce | None = None
     compression: MasonrySharedForce | None = None
+    cases: list[MasonrySharedCase] = field(default_factory=list)
 
 
 class MasonryDesign(_View[ResultMasonry_design_results]):
@@ -769,5 +780,9 @@ class MasonryDesign(_View[ResultMasonry_design_results]):
              for w in t["walls"]],
             list(t.get("members", [])),
             self._shared(t["tension"]) if "tension" in t else None,
-            self._shared(t["compression"]) if "compression" in t else None)
+            self._shared(t["compression"]) if "compression" in t else None,
+            [MasonrySharedCase(
+                c["from"], self._shared(c["tension"]) if "tension" in c else None,
+                self._shared(c["compression"]) if "compression" in c else None)
+             for c in t.get("cases", [])])
             for t in self.data.get("shared_ties", [])]

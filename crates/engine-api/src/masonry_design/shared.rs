@@ -24,7 +24,7 @@ pub(crate) struct Stretch {
     /// Distances of both ends along the tie, m.
     pub from: f64,
     pub to: f64,
-    /// Two or more.
+    /// Two or more, unless the input asks for all the height.
     pub walls: Vec<Beside>,
     pub bars: Vec<Bar>,
     pub section: Option<String>,
@@ -47,6 +47,12 @@ impl Beside {
     pub fn tie<'o>(&self, options: &'o Options) -> Option<&'o Tie> {
         let confinement = options.walls[self.wall].0.confinement.as_ref()?;
         confinement.0.ties.get(self.tie).map(|tie| &tie.0)
+    }
+
+    /// Name of its strip in [`cuts`], if it needs one.
+    pub fn cut(&self, options: &Options) -> String {
+        let wall = &options.walls[self.wall].0.id;
+        format!("masonry_design.walls.{wall}.{}", self.part)
     }
 }
 
@@ -168,6 +174,69 @@ pub(crate) fn stretches(
     Ok(found)
 }
 
+/// The strips that read the walls of a group at the heights between its floors where another wall
+/// of a shared tie starts or ends, with `shared_ties_detail`. [`validate`] reports what is wrong
+/// with the ties.
+///
+/// [`validate`]: super::validate
+pub(crate) fn cuts(e: &Execution) -> Vec<Strip> {
+    let options = e.masonry_design.as_ref();
+    let Some(options) = options.filter(|o| o.shared_ties_detail) else {
+        return Vec::new();
+    };
+    let found = options.masonry.sections();
+    let found = found.and_then(|sections| stretches(e, options, &sections));
+    let mut strips: Vec<Strip> = Vec::new();
+    for stretch in found.unwrap_or_default() {
+        for beside in &stretch.walls {
+            let wall = &options.walls[beside.wall].0;
+            let group = e
+                .stories
+                .groups
+                .iter()
+                .find(|g| Some(&g.id) == wall.group.as_ref());
+            let (Some(group), Some(along)) = (group, wall.along) else {
+                continue;
+            };
+            let [a, b] = beside.ends;
+            let inside = [stretch.from, stretch.to].map(|at| (at - a) / (b - a));
+            let near = NEAR / (b - a).abs();
+            let inside = inside.into_iter().filter(|p| *p > near && *p < 1.0 - near);
+            let id = beside.cut(options);
+            for position in inside {
+                let old = strips.iter().position(|s| s.id == id);
+                let index = old.unwrap_or_else(|| {
+                    // The line of the tie goes up as the axis of the wall.
+                    let line = [0, 1].map(|end| {
+                        let at = beside.ends[end] - stretch.from;
+                        let up = unit(minus(stretch.ends[1], stretch.ends[0])).0;
+                        [0, 1, 2].map(|k| stretch.ends[0][k] + at * up[k])
+                    });
+                    let [x, y] = wall.origin.unwrap_or_default();
+                    let [from, to] = line.map(|p| [x, y, p[2]]);
+                    strips.push(Strip {
+                        id: id.clone(),
+                        members: group.members.clone(),
+                        shells: group.shells.clone(),
+                        from,
+                        to,
+                        // Local y goes along the wall.
+                        orientation: Some([-along[1], along[0], 0.0]),
+                        positions: vec![0.0, 1.0],
+                    });
+                    strips.len() - 1
+                });
+                let own = &mut strips[index].positions;
+                if own.iter().all(|p| (p - position).abs() > near) {
+                    own.push(position);
+                    own.sort_by(f64::total_cmp);
+                }
+            }
+        }
+    }
+    strips
+}
+
 fn of(
     e: &Execution,
     options: &Options,
@@ -214,7 +283,8 @@ fn of(
         let (from, to) = (pair[0], pair[1]);
         let covers = |[a, b]: [f64; 2]| a.min(b) <= from + NEAR && a.max(b) >= to - NEAR;
         let walls: Vec<_> = all.iter().filter(|b| covers(b.ends)).copied().collect();
-        if walls.len() < 2 {
+        let alone = walls.len() == 1 && options.shared_ties_detail;
+        if walls.len() < 2 && !alone {
             continue;
         }
         if let Some(pair) = walls.windows(2).find(|pair| pair[0].wall == pair[1].wall) {
@@ -298,7 +368,10 @@ fn of(
             bars: own,
         });
     }
-    if found.is_empty() {
+    if found
+        .iter()
+        .all(|stretch: &Stretch| stretch.walls.len() < 2)
+    {
         return Err(invalid(
             "it needs two walls that have it at the same height.",
         ));

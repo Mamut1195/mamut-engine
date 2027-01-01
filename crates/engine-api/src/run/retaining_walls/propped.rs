@@ -109,7 +109,9 @@ fn on_ground(
     let soil = wall.soil(options)?;
     let slab = wall.footing.as_ref().is_some_and(|f| f.0.slab);
     let (mut pressed, mut slid) = <(Worst, Worst)>::default();
+    let mut fallen: Vec<&str> = Vec::new();
     let mut unstable: Vec<&str> = Vec::new();
+    let mut pressures = Vec::with_capacity(states.len());
     for (i, state) in states.iter().enumerate() {
         let foot = held.section(state.factors, &state.found, held.wall.height())?;
         let Some((plan, load)) = held.on_base(state.factors, &foot)? else {
@@ -125,13 +127,9 @@ fn on_ground(
             base["from_front"] = json!(p.resultant[0]);
             base["pressures"] = json!([p.at([0.0; 2]), p.at([plan.area(), 0.0])]);
             base["fraction"] = json!(p.contact_fraction);
-            pressed.add(p.max, || {
-                let mut at = json!({"from": from, "pressure": p.max, "from_front": p.max_point[0]});
-                if let Some(most) = soil.and_then(|s| s.pressure) {
-                    at["utilization"] = json!(p.max / most);
-                }
-                at
-            });
+            pressures.push((from, p));
+        } else if !fallen.contains(&from) {
+            fallen.push(from);
         }
         record["cases"][i]["footing"] = base;
         if let (Some(Object(sliding)), false) = (soil.and_then(|s| s.sliding.as_ref()), slab) {
@@ -149,6 +147,16 @@ fn on_ground(
         if !stands && !unstable.contains(&from) {
             unstable.push(from);
         }
+    }
+    // A case that falls with one seismic method does not stand with the others.
+    for (from, p) in pressures.iter().filter(|(from, _)| !fallen.contains(from)) {
+        pressed.add(p.max, || {
+            let mut at = json!({"from": from, "pressure": p.max, "from_front": p.max_point[0]});
+            if let Some(most) = soil.and_then(|s| s.pressure) {
+                at["utilization"] = json!(p.max / most);
+            }
+            at
+        });
     }
     pressed.write(record, "pressure");
     slid.write(record, "sliding");

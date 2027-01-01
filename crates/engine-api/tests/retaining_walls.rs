@@ -294,6 +294,15 @@ fn partial_contact() {
         json!({"strength": ["all"], "toe": {}, "heel": {}}),
         json!([section("s", 0.5, 1e-3)]),
     );
+    for (i, bars) in [
+        (0, [[-0.25, -0.2], [0.25, -0.2]]),
+        (1, [[-0.25, 0.2], [0.25, 0.2]]),
+    ] {
+        let option =
+            |area: f64| json!({"area": area, "layout": {"kind": "points", "points": bars}});
+        options["concrete_design"]["sections"][0]["bars"][i] =
+            json!({"steel": "s", "options": [option(1e-3), option(2e-3)]});
+    }
     options["cases"][0]["factors"]["earth"] = json!(3.2);
     let w = wall(&options);
     let n: f64 = WEIGHTS.iter().map(|w| w[0]).sum();
@@ -316,7 +325,11 @@ fn partial_contact() {
     assert_eq!(w["unstable"], json!(["all"]));
     assert!(w.get("pressure").is_none() && w["cases"][0].get("fraction").is_none());
     assert!(w["overturning"]["utilization"].as_f64().unwrap() > 1.0);
-    assert_eq!(w["concrete"][0]["bending"], json!([]));
+    // Nothing says what bars its base needs.
+    for part in [&w["concrete"][0], &w["concrete"][1]] {
+        assert_eq!(part["bending"], json!([]));
+        assert!(part.get("chosen").is_none() && part.get("section").is_none());
+    }
 }
 
 /// A wall with every action, whose forces come one by one from the difference between two cases.
@@ -1442,6 +1455,35 @@ fn a_basement_with_an_earthquake() {
     w["backfill"]["layers"][0]["saturated_unit_weight"] = json!(20e3);
     w.insert("water_unit_weight".into(), json!(9810));
     rejected(&options, "ENG-E-0003", "`uplift` is missing");
+}
+
+/// With the whole push of the earthquake the strip tips; with a third of it, it does not. The case
+/// falls, so its pressure with the second method is not the one of a wall that stands.
+#[test]
+fn a_basement_that_tips_with_one_method_does_not_stand_with_the_other() {
+    let mut options = with_more_factors(held());
+    let mut calm = options["cases"][0].clone();
+    calm["id"] = json!("calm");
+    calm["factors"]["seismic"] = json!(0);
+    calm["factors"]["inertia"] = json!(0);
+    options["cases"].as_array_mut().unwrap().push(calm);
+    let w = &mut options["propped_walls"][0];
+    w["strength"] = json!(["all", "calm"]);
+    w["seismic"] = json!({"horizontal": 0.3, "height_ratio": 0.5,
+        "methods": ["wood", "candia_sitar"]});
+    let w = propped(&options);
+    let pressed = |i: usize| w["cases"][i]["footing"].get("pressures").is_some();
+    assert!(!pressed(0) && pressed(1));
+    assert_eq!(w["unstable"], json!(["all"]));
+    // That of the wall without an earthquake.
+    assert_eq!(w["pressure"]["from"], "calm");
+    let n = 48.8e3 + 21.6e3 + 36e3;
+    let holds = 48.8e3 * 1.15 + 21.6e3 * 0.9 + 36e3 * 1.55;
+    let x = (holds - 37.4e3 - 56.85e3 * 0.5) / n;
+    close(
+        &w["pressure"]["pressure"],
+        n / 1.8 * (1.0 + 6.0 * (0.9 - x) / 1.8),
+    );
 }
 
 /// The example in N and mm.

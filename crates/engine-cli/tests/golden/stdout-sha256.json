@@ -511,6 +511,16 @@
       "sha256": "0691d8230bbdb3e443dfa5bba4278db2fdf7eb53eac961e64d772fd186fe8416"
     },
     {
+      "name": "input-masonry-shared-spectrum-run",
+      "bytes": 652880,
+      "sha256": "30bdfbf8fab40dc0272eea1e8d5f5993e88b67988e8bafbe4099639dd5b0c46c"
+    },
+    {
+      "name": "input-masonry-shared-spectrum-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-masonry-shared-ties-run",
       "bytes": 295666,
       "sha256": "4c6f154e8e65f830cd33a2c15f3b496f4171b2e92837aeed3218ac43de51f1c7"

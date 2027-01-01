@@ -31,25 +31,23 @@ pub(super) fn execute(
             cases.push(run.states(name, document)?);
         }
         let mut record = json!({"strap": strap.strap});
+        if let Some(count) = strap.stations {
+            let mut diagrams = Vec::with_capacity(cases.len());
+            for case in cases.iter_mut().filter(|c| c.stands) {
+                cancel.check()?;
+                let diagram = run.diagram(case, count, document)?;
+                case.stands = diagram.is_some();
+                diagrams.extend(diagram);
+            }
+            record["force_diagrams"] = json!(diagrams);
+        }
         if let Some(section) = &strap.section {
             record["section"] = json!(section);
             let asked = strap.asked(options.section(section)?);
             unchecked.extend(run.compare(options, &asked, &cases, &mut record, cancel)?);
         }
-        let unstable = cases.iter().filter(|c| !c.stands());
-        let mut unstable: Vec<_> = unstable.map(|c| c.from).collect();
-        if let Some(count) = strap.stations {
-            let mut diagrams = Vec::with_capacity(cases.len());
-            for case in &cases {
-                cancel.check()?;
-                match run.diagram(case, count, document)? {
-                    Some(diagram) => diagrams.push(diagram),
-                    None if unstable.contains(&case.from) => {}
-                    None => unstable.push(case.from),
-                }
-            }
-            record["force_diagrams"] = json!(diagrams);
-        }
+        let unstable = cases.iter().filter(|c| !c.stands);
+        let unstable: Vec<_> = unstable.map(|c| c.from).collect();
         if !unstable.is_empty() {
             record["unstable"] = json!(unstable);
         }
@@ -62,13 +60,8 @@ pub(super) fn execute(
 struct Case<'a> {
     from: &'a String,
     states: Vec<State<'a>>,
-}
-
-impl Case<'_> {
     /// Whether the ground holds the footings in all of them.
-    fn stands(&self) -> bool {
-        self.states.iter().all(|s| s.straps.is_some())
-    }
+    stands: bool,
 }
 
 struct Run<'e> {
@@ -115,7 +108,12 @@ impl<'e> Run<'e> {
                 states.extend(self.site.states(document, name, &checks)?);
             }
         }
-        Ok(Case { from, states })
+        let stands = states.iter().all(|s| s.straps.is_some());
+        Ok(Case {
+            from,
+            states,
+            stands,
+        })
     }
 
     /// Shear and moment with either sign in each place.
@@ -173,6 +171,17 @@ impl<'e> Run<'e> {
         cancel: &CancelToken,
     ) -> Result<Option<Unchecked>, Failure> {
         let place = format!("strap {}", self.strap.strap);
+        let holds = |c: &Case<'_>| c.stands && asked.strength.contains(c.from);
+        if !asked.strength.is_empty() && !cases.iter().any(holds) {
+            // Nothing says what bars it needs.
+            if self.strap.results_by_case {
+                let cases = cases.iter();
+                record["cases"] = cases
+                    .map(|c| json!({"from": c.from, "stable": c.stands}))
+                    .collect();
+            }
+            return Ok(None);
+        }
         let demands = |own: &Asked<'_>| -> Result<Demands<'_>, EngineError> {
             Ok(Demands {
                 strength: self.forces(own.strength, cases)?,
@@ -192,7 +201,7 @@ impl<'e> Run<'e> {
                     service: if has(asked.service) { only } else { &[] },
                     ..*asked
                 };
-                let mut each = json!({"from": case.from, "stable": case.stands()});
+                let mut each = json!({"from": case.from, "stable": case.stands});
                 compare(&place, &mut each, &own, &chosen, &demands(&own)?)?;
                 // All the cases take the same bars, which the strap already says.
                 if let Some(each) = each.as_object_mut() {
@@ -205,7 +214,7 @@ impl<'e> Run<'e> {
         Ok(left_out(place, asked, record, &all))
     }
 
-    /// Forces along the strap in some cases, without the states that do not hold.
+    /// Forces along the strap in those of some cases that hold.
     fn forces<'a>(
         &self,
         names: &[String],
@@ -213,7 +222,7 @@ impl<'e> Run<'e> {
     ) -> Result<Vec<Forces<'a>>, EngineError> {
         let mut found = Vec::new();
         for name in names {
-            for case in cases.iter().filter(|c| c.from == name) {
+            for case in cases.iter().filter(|c| c.stands && c.from == name) {
                 for beam in case.states.iter().filter_map(|s| self.beam(s)) {
                     self.add(beam, case.from, &mut found)?;
                 }

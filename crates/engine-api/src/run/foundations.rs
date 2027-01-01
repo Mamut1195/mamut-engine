@@ -453,6 +453,11 @@ impl<'e> Site<'e> {
     }
 }
 
+/// Whether the ground balances all the states of a case.
+pub(super) fn holds(states: &[State<'_>]) -> bool {
+    states.iter().all(|s| s.contact.is_some())
+}
+
 /// Compares a demand with what resists it, unless there is none. False if nothing does.
 pub(super) fn compare(worst: &mut Worst, from: &str, demand: f64, resisted: f64) -> bool {
     if demand > 0.0 && resisted > 0.0 {
@@ -651,10 +656,11 @@ impl Compared<'_, '_> {
             <(Worst, Worst, Worst, Worst, Worst)>::default();
         let mut capacities: Vec<Worst> = self.methods.iter().map(|_| Worst::default()).collect();
         let mut unstable: Vec<&str> = Vec::new();
-        for state in states {
-            let from = state.from;
-            let mut stands = state.contact.is_some();
-            if let Some(p) = &state.contact {
+        for own in states.chunk_by(|a, b| a.from == b.from) {
+            let from = own[0].from;
+            let mut stands = holds(own);
+            // What the ground does in the other states of a case that falls is not its worst.
+            for p in own.iter().filter_map(|s| s.contact.filter(|_| stands)) {
                 pressed.add(p.max, || {
                     let mut at = json!({"from": from, "pressure": p.max, "point": p.max_point});
                     if let Some(most) = soil.and_then(|s| s.pressure) {
@@ -667,44 +673,41 @@ impl Compared<'_, '_> {
                     || json!({"from": from, "fraction": p.contact_fraction}),
                 );
             }
-            for edge in tips(site, state)? {
-                let resisted = factors.overturning * edge.resisting;
-                stands &= compare(&mut tipped, from, edge.overturning, resisted);
-            }
-            let uplift = uplift(state, footing, plan)?;
-            stands &= compare(
-                &mut raised,
-                from,
-                uplift.demand,
-                factors.uplift * uplift.resistance,
-            );
-            let normal = state.normal().max(0.0);
-            if let Some(base) = self.base {
-                let result = slide(footing, base, state)?;
-                stands &= compare(
-                    &mut slid,
-                    from,
-                    result.demand,
-                    factors.sliding * result.resistance,
-                );
-            }
-            if let (Some(soil), Some(_)) = (soil, &state.contact) {
+            if let Some(soil) = soil.filter(|_| stands) {
                 for ((name, method), worst) in self.methods.iter().zip(&mut capacities) {
-                    let place = within(format!("In footing {}, {from}, {name}", footing.id));
-                    match capacity(footing, soil, plan, state, method.as_ref()).map_err(place)? {
-                        Some((pressure, area)) => {
-                            let resisted = factors.bearing * pressure * area;
-                            worst.add(normal / resisted, || {
-                                json!({"method": name, "from": from, "pressure": pressure,
-                                    "area": area, "demand": normal, "resisted": resisted,
-                                    "utilization": normal / resisted})
-                            });
-                        }
-                        None => stands = false,
+                    let found = own.iter().map(|state| {
+                        capacity(footing, soil, plan, state, method.as_ref())
+                            .map_err(within(format!("In footing {}, {from}, {name}", footing.id)))
+                    });
+                    let found = found.collect::<Result<Option<Vec<_>>, _>>()?;
+                    stands &= found.is_some();
+                    for (state, (pressure, area)) in own.iter().zip(found.into_iter().flatten()) {
+                        let normal = state.normal();
+                        let resisted = factors.bearing * pressure * area;
+                        worst.add(normal / resisted, || {
+                            json!({"method": name, "from": from, "pressure": pressure,
+                                "area": area, "demand": normal, "resisted": resisted,
+                                "utilization": normal / resisted})
+                        });
                     }
                 }
             }
-            if !stands && !unstable.contains(&from) {
+            // These show how it falls.
+            for state in own {
+                for edge in tips(site, state)? {
+                    let resisted = factors.overturning * edge.resisting;
+                    stands &= compare(&mut tipped, from, edge.overturning, resisted);
+                }
+                let uplift = uplift(state, footing, plan)?;
+                let resisted = factors.uplift * uplift.resistance;
+                stands &= compare(&mut raised, from, uplift.demand, resisted);
+                if let Some(base) = self.base {
+                    let result = slide(footing, base, state)?;
+                    let resisted = factors.sliding * result.resistance;
+                    stands &= compare(&mut slid, from, result.demand, resisted);
+                }
+            }
+            if !stands {
                 unstable.push(from);
             }
         }
@@ -886,6 +889,18 @@ fn case_of<'v>(record: &'v mut Value, from: &str) -> &'v mut Value {
     &mut record["cases"][place.unwrap_or(count)]
 }
 
+/// Says that the ground does not hold a footing in a case, if its strength did not.
+fn falls(record: &mut Value, from: &str, by_case: bool) {
+    if by_case {
+        case_of(record, from)["stable"] = json!(false);
+    }
+    match record["unstable"].as_array_mut() {
+        Some(all) if all.iter().any(|one| one == from) => {}
+        Some(all) => all.push(json!(from)),
+        None => record["unstable"] = json!([from]),
+    }
+}
+
 /// Settlement at the center of each footing under all of them, and the largest slope toward
 /// another one in the same case.
 fn settle(
@@ -902,6 +917,7 @@ fn settle(
     let mut steepest: Vec<Worst> = (0..count).map(|_| Worst::default()).collect();
     for from in &settlement.service {
         let mut loaded = Vec::with_capacity(count);
+        let mut stands = Vec::with_capacity(count);
         for Object(footing) in &options.footings {
             let site = Site::new(e, options, footing)?;
             let one = std::slice::from_ref(from);
@@ -912,6 +928,7 @@ fn settle(
                 );
                 return Err(EngineError::new("ENG-E-0010", text).into());
             };
+            stands.push(state.contact.is_some());
             let [x, y] = footing.center(e)?;
             let [width_x, width_y] = footing.sides()?.ok_or_else(absent)?;
             // What the ground already carried does not settle it.
@@ -959,13 +976,21 @@ fn settle(
             }
         }
         for (i, own) in settled.iter().enumerate() {
+            if !stands[i] {
+                // Its load still settles the others, but it falls.
+                falls(&mut found[i], from, options.footings[i].0.results_by_case);
+                continue;
+            }
             let settles = || {
                 json!({"from": from, "pressure": loaded[i].pressure, "immediate": own.immediate,
                     "consolidation": own.consolidation, "total": own.total})
             };
             largest[i].add(own.total, settles);
             let mut steep = Worst::default();
-            for (j, other) in settled.iter().enumerate().filter(|(j, _)| *j != i) {
+            for (j, other) in settled.iter().enumerate() {
+                if j == i || !stands[j] {
+                    continue;
+                }
                 let slope = own.differential(other)?;
                 steep.add(slope.angular_distortion, || {
                     json!({"from": from, "other": options.footings[j].0.id,

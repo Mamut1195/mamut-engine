@@ -1703,7 +1703,9 @@ worst case of each check:
 
 - `pressure` and `contact` allow part of the base to lift. `overturning`, `sliding`, `uplift`, and
   `bearing` compare a demand with what resists it: up to 1 in `utilization` it resists. `unstable`
-  names the cases that the ground cannot balance.
+  names the cases that the ground cannot balance. `pressure`, `contact`, and `bearing` come only from cases
+  in equilibrium: a case of a spectrum that tips in one sense does not stand in the other. So **look at
+  `unstable` before any `utilization`**. Without a case in equilibrium they are missing.
 - `bearing` has one entry for each of `terzaghi`, `meyerhof`, `hansen`, and `vesic` asked for.
   `resistance_factors` multiplies what resists. For loose or soft ground, `local_shear = true` takes two
   thirds of the strength, or `rigidity = { shear_modulus = 4e6 }` uses the stiffness of the ground. For
@@ -1868,8 +1870,10 @@ are empty, and `options` has the forces; the rest of its fields are those of `fo
   whatever the real correlation is, and it can be well on the safe side. Never combine the columns
   before, nor leave a swing out because it seems small: a missing one is zero. If you know states that
   happen at once, such as those of each mode or instant, give each one as a case without swings.
-- When some state of a case has no equilibrium, `unstable` names it. The footing fails there, and its other
-  values are not the worst ones of that case: the search stops at the failure.
+- When some state of a case has no equilibrium, `unstable` names it: the footing fails there. `pressure`,
+  `contact`, `bearing`, and its concrete leave out the whole case. `overturning`, `sliding`, and `uplift`
+  keep it, because they show how it fails, but they are not its worst ones: the search stops at the failure.
+  If no case of `strength` stands, its concrete has no bars chosen nor anything compared.
 - `piles` puts groups of piles under the columns, with `group_supports`, as under a structure: footings
   and pile caps go in one document. A case with a swing is a spectrum for them, with the same conditions:
   one column in the group, and heads whose stiffnesses are numbers.
@@ -2037,7 +2041,8 @@ them. `stations = 11` beside it gives the diagrams of each case, to decide where
 
 `API-W-UNCHECKED-WALL` lists what the input leaves without a check. `API-W-PASSIVE-FRICTION` says
 that a passive Coulomb pressure has a wall friction above a third of the friction angle: it resists
-more than the ground does. `unstable` names the cases that something in the ground cannot balance.
+more than the ground does. `unstable` names the cases that something in the ground cannot balance. Without
+any case in equilibrium, the toe and the heel have no section and no bars.
 
 Examples: [cantilever](../crates/engine-api/fixtures/input/valid/retaining-walls.json), and [gravity,
 counterfort, tied, and propped](../crates/engine-api/fixtures/input/valid/gravity-walls.json).
@@ -3107,10 +3112,17 @@ default it has one at every line of nodes.
 Every wall keeps its moment **out of its plane**. With it the whole corner is in equilibrium, and the tie
 does not take it: ask for `out_of_plane`, or look at `left_out`.
 
-With a spectrum every term takes its own extreme, and the shear of each wall both senses. The largest force in
-a single sense is never over `force`, nor under `force − seismic`, and it can be far below: in the example,
-with one mass at the corner, `force` is 261 kN and the real one 74. About half of that comes from a bar that is
-in both cuts, which adds its seismic part again. If the corner governs, compare it also with static cases.
+With a spectrum the force is combined mode by mode, with the signs that each mode has: it is as exact as any
+other force of the analysis. `walls` and `bars` are those that act with `force`, and `seismic` is the part of
+the earthquake. Only the push of a tie between the ends of one of its walls, as where a low wall ends, can be
+over the real one. Whether each wall cracks is what its own record says, with the largest forces of every case.
+
+`shared_ties_detail = true` in `masonry_design` adds two things. `cases` has the `tension` and `compression` of
+each case of `strength`, in its order; one that does not occur is missing. And a shared tie has also a record
+where only one of its walls has it, as above the end of a low wall, where the record of the high wall, which
+is the largest of its whole height, is too much. With it the engine cuts the walls of a group at the heights
+where the others start or end, and not only at its floors, so the forces near there are also closer. Those
+cuts can also crack it: `state` in `walls` of the shared tie is then not the one of the record of the wall.
 
 The walls need the same cases in `strength`. Their ties have to be in the same place, within half a
 thickness, and with sections of the same axial strength. Nothing but the bars of the tie may be in two cuts.
@@ -3127,7 +3139,8 @@ of shells, two walls of members, and a frame with an infill.
 [Another](../crates/engine-api/fixtures/input/valid/masonry-confinement.json): a confined wall of two
 stories, of shells with its ties as columns and beams.
 [And another](../crates/engine-api/fixtures/input/valid/masonry-shared-ties.json): a corner and a T that
-share their ties. Derivation, tests, and limits:
+share their ties. [And the last](../crates/engine-api/fixtures/input/valid/masonry-shared-spectrum.json): a
+corner with a low wall under a spectrum, case by case. Derivation, tests, and limits:
 [ENG-MPO-002](../provenance/ENG-MPO-002.md).
 
 ### 7.6.9. Steel members

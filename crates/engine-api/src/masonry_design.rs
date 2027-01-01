@@ -27,6 +27,8 @@ struct Raw {
     struts: Vec<Object<Strut>>,
     #[serde(default, deserialize_with = "optional")]
     concrete_design: Option<Object<crate::concrete_sections::Options>>,
+    #[serde(default)]
+    shared_ties_detail: bool,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +38,8 @@ pub(crate) struct Options {
     pub masonry: masonry::Options,
     pub walls: Vec<Object<Wall>>,
     pub struts: Vec<Object<Strut>>,
+    /// Each shared tie also in each case, and where only one wall has it.
+    pub shared_ties_detail: bool,
 }
 
 impl From<Raw> for Options {
@@ -44,6 +48,7 @@ impl From<Raw> for Options {
             masonry: masonry::Options::shared(raw.masonries, raw.infills, raw.concrete_design),
             walls: raw.walls,
             struts: raw.struts,
+            shared_ties_detail: raw.shared_ties_detail,
         }
     }
 }

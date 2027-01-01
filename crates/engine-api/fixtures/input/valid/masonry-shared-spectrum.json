@@ -1,0 +1,1784 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          0.0,
+          0
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          1.0,
+          0.0,
+          0
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          1.0,
+          0.0,
+          0.7
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          0.0,
+          0.7
+        ]
+      },
+      {
+        "id": 5,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          2.0,
+          0.0,
+          0
+        ]
+      },
+      {
+        "id": 6,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          2.0,
+          0.0,
+          0.7
+        ]
+      },
+      {
+        "id": 7,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          3.0,
+          0.0,
+          0
+        ]
+      },
+      {
+        "id": 8,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          3.0,
+          0.0,
+          0.7
+        ]
+      },
+      {
+        "id": 9,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          4.0,
+          0.0,
+          0
+        ]
+      },
+      {
+        "id": 10,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          4.0,
+          0.0,
+          0.7
+        ]
+      },
+      {
+        "id": 11,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          1.0,
+          0.0,
+          1.4
+        ]
+      },
+      {
+        "id": 12,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          0.0,
+          1.4
+        ]
+      },
+      {
+        "id": 13,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          2.0,
+          0.0,
+          1.4
+        ]
+      },
+      {
+        "id": 14,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          3.0,
+          0.0,
+          1.4
+        ]
+      },
+      {
+        "id": 15,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          4.0,
+          0.0,
+          1.4
+        ]
+      },
+      {
+        "id": 16,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          1.0,
+          0.0,
+          2.1
+        ]
+      },
+      {
+        "id": 17,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          0.0,
+          2.1
+        ]
+      },
+      {
+        "id": 18,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          2.0,
+          0.0,
+          2.1
+        ]
+      },
+      {
+        "id": 19,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          3.0,
+          0.0,
+          2.1
+        ]
+      },
+      {
+        "id": 20,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          4.0,
+          0.0,
+          2.1
+        ]
+      },
+      {
+        "id": 21,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          1.0,
+          0.0,
+          2.8
+        ]
+      },
+      {
+        "id": 22,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          0.0,
+          2.8
+        ]
+      },
+      {
+        "id": 23,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          2.0,
+          0.0,
+          2.8
+        ]
+      },
+      {
+        "id": 24,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          3.0,
+          0.0,
+          2.8
+        ]
+      },
+      {
+        "id": 25,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          4.0,
+          0.0,
+          2.8
+        ]
+      },
+      {
+        "id": 26,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          1.0,
+          0
+        ]
+      },
+      {
+        "id": 27,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          1.0,
+          0.7
+        ]
+      },
+      {
+        "id": 28,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          2.0,
+          0
+        ]
+      },
+      {
+        "id": 29,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          2.0,
+          0.7
+        ]
+      },
+      {
+        "id": 30,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          3.0,
+          0
+        ]
+      },
+      {
+        "id": 31,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          3.0,
+          0.7
+        ]
+      },
+      {
+        "id": 32,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          1.0,
+          1.4
+        ]
+      },
+      {
+        "id": 33,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          2.0,
+          1.4
+        ]
+      },
+      {
+        "id": 34,
+        "dim": "D3",
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ],
+        "coordinates": [
+          0.0,
+          3.0,
+          1.4
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          4
+        ],
+        "section": "castillo",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 2,
+        "nodes": [
+          9,
+          10
+        ],
+        "section": "castillo",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 3,
+        "nodes": [
+          4,
+          12
+        ],
+        "section": "castillo",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 4,
+        "nodes": [
+          10,
+          15
+        ],
+        "section": "castillo",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 5,
+        "nodes": [
+          12,
+          17
+        ],
+        "section": "castillo",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 6,
+        "nodes": [
+          15,
+          20
+        ],
+        "section": "castillo",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 7,
+        "nodes": [
+          17,
+          22
+        ],
+        "section": "castillo",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 8,
+        "nodes": [
+          20,
+          25
+        ],
+        "section": "castillo",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 9,
+        "nodes": [
+          30,
+          31
+        ],
+        "section": "castillo",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 10,
+        "nodes": [
+          31,
+          34
+        ],
+        "section": "castillo",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "id": "castillo",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.03
+          },
+          {
+            "name": "J",
+            "value": 0.000135
+          },
+          {
+            "name": "Iy",
+            "value": 5.624999999999999e-05
+          },
+          {
+            "name": "Iz",
+            "value": 0.00010000000000000003
+          }
+        ]
+      },
+      {
+        "id": "castillo ancho",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.045
+          },
+          {
+            "name": "J",
+            "value": 0.0002025
+          },
+          {
+            "name": "Iy",
+            "value": 8.437499999999998e-05
+          },
+          {
+            "name": "Iz",
+            "value": 0.0003374999999999999
+          }
+        ]
+      },
+      {
+        "id": "dala",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.03
+          },
+          {
+            "name": "J",
+            "value": 0.000135
+          },
+          {
+            "name": "Iy",
+            "value": 5.624999999999999e-05
+          },
+          {
+            "name": "Iz",
+            "value": 0.00010000000000000003
+          }
+        ]
+      },
+      {
+        "id": "muro",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.3
+          },
+          {
+            "name": "J",
+            "value": 0.00135
+          },
+          {
+            "name": "Iy",
+            "value": 0.0005625
+          },
+          {
+            "name": "Iz",
+            "value": 0.09999999999999999
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "masonry",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 4500000000.0
+          },
+          {
+            "name": "G",
+            "value": 1800000000.0
+          },
+          {
+            "name": "rho",
+            "value": 1800
+          }
+        ]
+      },
+      {
+        "name": "concrete",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 30000000000.0
+          },
+          {
+            "name": "G",
+            "value": 12500000000.0
+          },
+          {
+            "name": "rho",
+            "value": 2500
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "s1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s2",
+        "node": 2,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s5",
+        "node": 5,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s7",
+        "node": 7,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s9",
+        "node": 9,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s26",
+        "node": 26,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s28",
+        "node": 28,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "s30",
+        "node": 30,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": [
+      {
+        "id": "m1",
+        "node": 22,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 9000.0
+          },
+          {
+            "dof": "Uy",
+            "value": 9000.0
+          }
+        ]
+      },
+      {
+        "id": "m2",
+        "node": 25,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 7000.0
+          },
+          {
+            "dof": "Uy",
+            "value": 7000.0
+          }
+        ]
+      },
+      {
+        "id": "m3",
+        "node": 34,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 8000.0
+          },
+          {
+            "dof": "Uy",
+            "value": 8000.0
+          }
+        ]
+      }
+    ],
+    "shells": [
+      {
+        "id": 1001,
+        "nodes": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1002,
+        "nodes": [
+          2,
+          5,
+          6,
+          3
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1003,
+        "nodes": [
+          5,
+          7,
+          8,
+          6
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1004,
+        "nodes": [
+          7,
+          9,
+          10,
+          8
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1005,
+        "nodes": [
+          4,
+          3,
+          11,
+          12
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1006,
+        "nodes": [
+          3,
+          6,
+          13,
+          11
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1007,
+        "nodes": [
+          6,
+          8,
+          14,
+          13
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1008,
+        "nodes": [
+          8,
+          10,
+          15,
+          14
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1009,
+        "nodes": [
+          12,
+          11,
+          16,
+          17
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1010,
+        "nodes": [
+          11,
+          13,
+          18,
+          16
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1011,
+        "nodes": [
+          13,
+          14,
+          19,
+          18
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1012,
+        "nodes": [
+          14,
+          15,
+          20,
+          19
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1013,
+        "nodes": [
+          17,
+          16,
+          21,
+          22
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1014,
+        "nodes": [
+          16,
+          18,
+          23,
+          21
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1015,
+        "nodes": [
+          18,
+          19,
+          24,
+          23
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1016,
+        "nodes": [
+          19,
+          20,
+          25,
+          24
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1017,
+        "nodes": [
+          1,
+          26,
+          27,
+          4
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1018,
+        "nodes": [
+          26,
+          28,
+          29,
+          27
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1019,
+        "nodes": [
+          28,
+          30,
+          31,
+          29
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1020,
+        "nodes": [
+          4,
+          27,
+          32,
+          12
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1021,
+        "nodes": [
+          27,
+          29,
+          33,
+          32
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      },
+      {
+        "id": 1022,
+        "nodes": [
+          29,
+          31,
+          34,
+          33
+        ],
+        "thickness": 0.15,
+        "law": "masonry"
+      }
+    ],
+    "stories": [
+      {
+        "id": "alto",
+        "bottom": 0,
+        "top": 2.8
+      },
+      {
+        "id": "bajo",
+        "bottom": 0,
+        "top": 1.4
+      }
+    ],
+    "groups": [
+      {
+        "id": "A",
+        "members": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "shells": [
+          1001,
+          1002,
+          1003,
+          1004,
+          1005,
+          1006,
+          1007,
+          1008,
+          1009,
+          1010,
+          1011,
+          1012,
+          1013,
+          1014,
+          1015,
+          1016
+        ]
+      },
+      {
+        "id": "B",
+        "members": [
+          1,
+          9,
+          3,
+          10
+        ],
+        "shells": [
+          1017,
+          1018,
+          1019,
+          1020,
+          1021,
+          1022
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "G",
+      "loads": [
+        {
+          "node": 22,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -40000.0
+            }
+          ]
+        },
+        {
+          "node": 25,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -60000.0
+            }
+          ]
+        },
+        {
+          "node": 34,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -45000.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [
+    {
+      "id": "1.4G",
+      "terms": [
+        {
+          "case": "G",
+          "factor": 1.4
+        }
+      ]
+    }
+  ],
+  "analyses": [
+    {
+      "method": "responseSpectrum",
+      "options": {
+        "mode_count": 5,
+        "mass_kind": "lumped",
+        "modal_combination": "cqc",
+        "directional_combination": "percentage",
+        "secondary_factor": 0.3,
+        "directional_factors": [
+          1,
+          1
+        ],
+        "directions": [
+          {
+            "direction": [
+              1,
+              0,
+              0
+            ],
+            "residual_acceleration": 2.4,
+            "spectra": [
+              {
+                "pairs": [
+                  [
+                    0,
+                    2.4
+                  ],
+                  [
+                    0.1,
+                    6
+                  ],
+                  [
+                    0.5,
+                    6
+                  ],
+                  [
+                    4,
+                    0.75
+                  ]
+                ],
+                "damping": 0.05,
+                "units": "periodSecondsAccelerationMetersPerSecondSquared",
+                "interpolation": "linear",
+                "extrapolation": "error"
+              }
+            ]
+          },
+          {
+            "direction": [
+              0,
+              1,
+              0
+            ],
+            "residual_acceleration": 2.4,
+            "spectra": [
+              {
+                "pairs": [
+                  [
+                    0,
+                    2.4
+                  ],
+                  [
+                    0.1,
+                    6
+                  ],
+                  [
+                    0.5,
+                    6
+                  ],
+                  [
+                    4,
+                    0.75
+                  ]
+                ],
+                "damping": 0.05,
+                "units": "periodSecondsAccelerationMetersPerSecondSquared",
+                "interpolation": "linear",
+                "extrapolation": "error"
+              }
+            ]
+          }
+        ],
+        "combinations": [
+          {
+            "id": "1.2G+E",
+            "static_loads": [
+              {
+                "case": "G",
+                "factor": 1.2
+              }
+            ],
+            "spectrum_factor": 1
+          },
+          {
+            "id": "0.9G+E",
+            "static_loads": [
+              {
+                "case": "G",
+                "factor": 0.9
+              }
+            ],
+            "spectrum_factor": 1
+          }
+        ]
+      }
+    }
+  ],
+  "masonry_design": {
+    "masonries": [
+      {
+        "id": "tabique",
+        "cohesion": 200000.0,
+        "friction": 0.4,
+        "tension": 1000.0,
+        "crushing": 3200000.0,
+        "factors": {
+          "sliding": 0.6,
+          "diagonal": 0.7,
+          "toe_crushing": 0.65,
+          "rocking": 0.9
+        }
+      }
+    ],
+    "walls": [
+      {
+        "id": "A",
+        "masonry": "tabique",
+        "length": 4.15,
+        "thickness": 0.15,
+        "strength": [
+          "1.4G",
+          "1.2G+E",
+          "0.9G+E"
+        ],
+        "confinement": {
+          "ties": [
+            {
+              "id": "K1",
+              "at": -2.0,
+              "shared": "corner",
+              "section": "castillo"
+            },
+            {
+              "id": "K2",
+              "at": 2.0,
+              "section": "castillo"
+            }
+          ]
+        },
+        "group": "A",
+        "along": [
+          1,
+          0,
+          0
+        ],
+        "origin": [
+          2.0,
+          0.0
+        ],
+        "stories": [
+          "alto"
+        ]
+      },
+      {
+        "id": "B",
+        "masonry": "tabique",
+        "length": 3.15,
+        "thickness": 0.15,
+        "strength": [
+          "1.4G",
+          "1.2G+E",
+          "0.9G+E"
+        ],
+        "confinement": {
+          "ties": [
+            {
+              "id": "K1",
+              "at": -1.5,
+              "shared": "corner",
+              "section": "castillo"
+            },
+            {
+              "id": "K2",
+              "at": 1.5,
+              "section": "castillo"
+            }
+          ]
+        },
+        "group": "B",
+        "along": [
+          0,
+          1,
+          0
+        ],
+        "origin": [
+          0.0,
+          1.5
+        ],
+        "stories": [
+          "bajo"
+        ]
+      }
+    ],
+    "concrete_design": {
+      "concretes": [
+        {
+          "id": "c15",
+          "curve": {
+            "kind": "block",
+            "stress": 12750000.0,
+            "depth_ratio": 0.85
+          }
+        }
+      ],
+      "steels": [
+        {
+          "id": "bar",
+          "curve": {
+            "kind": "elastic_plastic",
+            "modulus": 200000000000.0,
+            "yield_stress": 420000000.0
+          }
+        }
+      ],
+      "sections": [
+        {
+          "id": "castillo",
+          "concrete": "c15",
+          "shape": {
+            "kind": "rectangle",
+            "width": 0.15,
+            "height": 0.2
+          },
+          "bars": [
+            {
+              "steel": "bar",
+              "area": 7.1e-05,
+              "layout": {
+                "kind": "points",
+                "points": [
+                  [
+                    -0.07,
+                    -0.045
+                  ],
+                  [
+                    -0.07,
+                    0.045
+                  ],
+                  [
+                    0.07,
+                    -0.045
+                  ],
+                  [
+                    0.07,
+                    0.045
+                  ]
+                ]
+              }
+            }
+          ],
+          "strength": {
+            "crushing": 0.003,
+            "factors": [
+              [
+                0.002,
+                0.65
+              ],
+              [
+                0.005,
+                0.9
+              ]
+            ],
+            "compression_cap": 0.8
+          },
+          "webs": [
+            {
+              "id": "stirrups",
+              "width": 0.15,
+              "lever_arm": 0.16,
+              "concrete": 8000.0,
+              "strut_stress": 5000000.0,
+              "strut_cot": 1,
+              "stirrups": {
+                "area": 6.4e-05,
+                "legs": 2,
+                "spacing": 0.05,
+                "strength": 210000000.0
+              }
+            }
+          ],
+          "shear": {
+            "y": "stirrups"
+          }
+        },
+        {
+          "id": "castillo ancho",
+          "concrete": "c15",
+          "shape": {
+            "kind": "rectangle",
+            "width": 0.15,
+            "height": 0.3
+          },
+          "bars": [
+            {
+              "steel": "bar",
+              "area": 7.1e-05,
+              "layout": {
+                "kind": "points",
+                "points": [
+                  [
+                    -0.12,
+                    -0.045
+                  ],
+                  [
+                    -0.12,
+                    0.045
+                  ],
+                  [
+                    0.12,
+                    -0.045
+                  ],
+                  [
+                    0.12,
+                    0.045
+                  ]
+                ]
+              }
+            }
+          ],
+          "strength": {
+            "crushing": 0.003,
+            "factors": [
+              [
+                0.002,
+                0.65
+              ],
+              [
+                0.005,
+                0.9
+              ]
+            ],
+            "compression_cap": 0.8
+          },
+          "webs": [
+            {
+              "id": "stirrups",
+              "width": 0.15,
+              "lever_arm": 0.24,
+              "concrete": 8000.0,
+              "strut_stress": 5000000.0,
+              "strut_cot": 1,
+              "stirrups": {
+                "area": 6.4e-05,
+                "legs": 2,
+                "spacing": 0.05,
+                "strength": 210000000.0
+              }
+            }
+          ],
+          "shear": {
+            "y": "stirrups"
+          }
+        },
+        {
+          "id": "dala",
+          "concrete": "c15",
+          "shape": {
+            "kind": "rectangle",
+            "width": 0.15,
+            "height": 0.2
+          },
+          "bars": [
+            {
+              "steel": "bar",
+              "area": 7.1e-05,
+              "layout": {
+                "kind": "points",
+                "points": [
+                  [
+                    -0.07,
+                    -0.045
+                  ],
+                  [
+                    -0.07,
+                    0.045
+                  ],
+                  [
+                    0.07,
+                    -0.045
+                  ],
+                  [
+                    0.07,
+                    0.045
+                  ]
+                ]
+              }
+            }
+          ],
+          "strength": {
+            "crushing": 0.003,
+            "factors": [
+              [
+                0.002,
+                0.65
+              ],
+              [
+                0.005,
+                0.9
+              ]
+            ],
+            "compression_cap": 0.8
+          },
+          "webs": [
+            {
+              "id": "stirrups",
+              "width": 0.15,
+              "lever_arm": 0.16,
+              "concrete": 8000.0,
+              "strut_stress": 5000000.0,
+              "strut_cot": 1,
+              "stirrups": {
+                "area": 6.4e-05,
+                "legs": 2,
+                "spacing": 0.05,
+                "strength": 210000000.0
+              }
+            }
+          ],
+          "shear": {
+            "y": "stirrups"
+          }
+        }
+      ]
+    },
+    "shared_ties_detail": true
+  },
+  "options": {
+    "allow_experimental": true
+  }
+}

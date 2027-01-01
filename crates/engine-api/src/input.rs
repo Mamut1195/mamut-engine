@@ -951,7 +951,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         }
     }
     crate::areas::expand(&area_loads, &mut model, &elements, &shells, &mut loads)?;
-    Ok(Execution {
+    let mut execution = Execution {
         allow_experimental: input.options.0.allow_experimental,
         model,
         methods,
@@ -989,5 +989,8 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         connection_design: input.connection_design.map(|Object(c)| c),
         masonry_design: input.masonry_design.map(|Object(m)| m),
         load_envelopes: input.load_envelopes,
-    })
+    };
+    let cuts = crate::masonry_design::shared::cuts(&execution);
+    execution.strips.extend(cuts);
+    Ok(execution)
 }

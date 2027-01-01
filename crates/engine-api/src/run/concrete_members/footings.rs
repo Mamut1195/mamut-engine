@@ -8,7 +8,7 @@ use crate::concrete_footings::{limits, row, Footing, Spot};
 use crate::concrete_punching::Checked;
 use crate::concrete_sections::Input;
 use crate::foundations::Footing as Base;
-use crate::run::foundations::{Check, Site, State};
+use crate::run::foundations::{holds, Check, Site, State};
 use engine_design::punching::{Loads, Stresses};
 use engine_design::slab::StripStrength;
 use engine_geo::footing::{Column, Combined, Line, Peak, Plan, Plane, Pressure, Side};
@@ -152,6 +152,7 @@ pub(super) fn execute(
             })
         }));
         let strength = read(&footing.strength, &checks)?;
+        let (strength, service, unstable) = standing(strength, service);
         let mut record = json!({"footing": footing.footing});
         let demands = slab.demands(&strength).map_err(&place)?;
         let in_service = slab.demands(&service).map_err(&place)?;
@@ -161,7 +162,12 @@ pub(super) fn execute(
             demands: &demands,
             in_service: &in_service,
         };
-        let built = bars.built(footing)?;
+        // Nothing says what bars a footing needs when the ground holds none of its cases.
+        let built = if strength.is_empty() && !footing.strength.is_empty() {
+            [None, None]
+        } else {
+            bars.built(footing)?
+        };
         for (direction, side) in DIRECTIONS.iter().zip(&built) {
             if let Some(options) = side.as_ref().and_then(|s| s.chosen.record.as_ref()) {
                 record["chosen"][*direction] = options.clone();
@@ -189,25 +195,38 @@ pub(super) fn execute(
                 if !punched.is_empty() {
                     case["punching"] = json!(punched);
                 }
-                let mut all = strong.iter().chain(&serving);
-                case["stable"] = json!(all.all(|s| s.contact.is_some()));
+                case["stable"] = json!(!unstable.contains(&&*from));
                 cases.push(case);
             }
             record["cases"] = json!(cases);
         }
         slab.sections(document, &mut record)?;
-        let mut unstable: Vec<&str> = Vec::new();
-        for state in strength.iter().chain(&service) {
-            if state.contact.is_none() && !unstable.contains(&state.from) {
-                unstable.push(state.from);
-            }
-        }
         if !unstable.is_empty() {
             record["unstable"] = json!(unstable);
         }
         found.push(record);
     }
     Ok(found)
+}
+
+/// The states for the strength and in service without those of the cases that the ground does
+/// not balance, and these cases.
+fn standing<'a>(
+    mut strength: Vec<State<'a>>,
+    mut service: Vec<State<'a>>,
+) -> (Vec<State<'a>>, Vec<State<'a>>, Vec<&'a str>) {
+    let mut unstable: Vec<&str> = Vec::new();
+    for own in [&strength, &service] {
+        for own in own.chunk_by(|a, b| a.from == b.from) {
+            if !holds(own) && !unstable.contains(&own[0].from) {
+                unstable.push(own[0].from);
+            }
+        }
+    }
+    for all in [&mut strength, &mut service] {
+        all.retain(|s| !unstable.contains(&s.from));
+    }
+    (strength, service, unstable)
 }
 
 /// The states of one case or combination.
@@ -502,8 +521,7 @@ impl<'e> Slab<'e> {
             .map(|v| v / width))
     }
 
-    /// Moments and shears of each direction beyond the faces of the columns. Without contact
-    /// there is no pressure to take them from.
+    /// Moments and shears of each direction beyond the faces of the columns.
     fn demands<'a>(&self, states: &[State<'a>]) -> Result<[Demand<'a>; 2], EngineError> {
         let mut found = <[Demand<'_>; 2]>::default();
         for state in states {
