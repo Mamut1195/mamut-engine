@@ -68,26 +68,6 @@
   },
   {
    "owner": "mamut-geotechnics",
-   "what": "Walls with counterforts, held at their top, or with a load on it",
-   "paths": [
-    "method:retainingWalls.walls.counterforts",
-    "method:retainingWalls.propped_walls",
-    "method:retainingWalls.walls.top_load",
-    "method:retainingWalls.cases.factors.top_load"
-   ]
-  },
-  {
-   "owner": "mamut-geotechnics",
-   "what": "Pressure of walls: between rest and active, earthquake along the height, and passive that ignores the first soil",
-   "paths": [
-    "*.rest_share",
-    "*.seismic_increments",
-    "method:retainingWalls.walls.front.passive.ignored_depth",
-    "method:retainingWalls.walls.stem_pressure"
-   ]
-  },
-  {
-   "owner": "mamut-geotechnics",
    "what": "Bearing capacity: adhesion of the base and a lower layer with its own shape",
    "paths": [
     "*.bearing.base_adhesion",
@@ -461,6 +441,34 @@
     "mamut-geotechnics"
    ],
    "what": "Piles past the peak of their t-z curves"
+  },
+  {
+   "path": "results:retaining_walls.counterforts.sections.about",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Weight and inertia of the counterfort itself in its section, and the point about which its moment is given"
+  },
+  {
+   "path": "method:retainingWalls.walls.counterforts.end_span",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Slab of the stem past the last counterfort"
+  },
+  {
+   "path": "method:retainingWalls.walls.top_load.horizontal",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Sideways force of the load on the top in an earthquake"
+  },
+  {
+   "path": "method:retainingWalls.propped_walls.stations",
+   "apps": [
+    "mamut-geotechnics"
+   ],
+   "what": "Moment, shear and compression along a propped wall in each case"
   }
  ],
  "settled": [
