@@ -1337,6 +1337,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "connection-design.json",
         "semi-rigid.json",
         "masonry-design.json",
+        "masonry-confinement.json",
         "slopes.json",
         "reinforced-slopes.json",
         "earth-dam.json",

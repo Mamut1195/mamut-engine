@@ -466,6 +466,16 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-masonry-confinement-run",
+      "bytes": 333939,
+      "sha256": "0b09acc85dd43e608df1966b38e6cbfe925de3fe5c5d0644ca14295b03bc4ee8"
+    },
+    {
+      "name": "input-masonry-confinement-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-masonry-design-run",
       "bytes": 262942,
       "sha256": "86bf6f7f4f00b103410f4b17e9c8c172aeca7d4ff945db45440cd2a91f85c882"

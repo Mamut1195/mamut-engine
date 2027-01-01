@@ -6030,6 +6030,32 @@ class InputSteel_group(InputSteel_groupRequired, total=False):
     length_factors serve members of any length. net_area_share is the net area over the whole one."""
     net_area_share: float
 
+class InputMasonry_confinement_tiesRequired(TypedDict):
+    id: str
+    # Its axis from the middle of the length of the wall, m: along a group, or along the local axis
+    # of in_plane.
+    at: float
+
+class InputMasonry_confinement_ties(InputMasonry_confinement_tiesRequired, total=False):
+    # Section of concrete_design with its local y along the wall. Without it, the forces are not
+    # compared.
+    section: str
+
+class InputMasonry_confinementRequired(TypedDict):
+    # Vertical ties, in order along the wall, with one at each end.
+    ties: list[InputMasonry_confinement_ties]
+
+class InputMasonry_confinement(InputMasonry_confinementRequired, total=False):
+    """Concrete ties around the panels of a wall. Once a case cracks the masonry along its diagonal,
+    or pulls the whole wall, every panel is a strut from corner to corner, and these ties take the
+    forces of the whole wall with it. They replace those of the same ties in the analysis. The
+    wall goes from one horizontal tie to the next one."""
+    # Section of concrete_design of the horizontal ties at both floors, with its local y up.
+    beam: str
+    # Part of the push of each strut that enters through the vertical ties; the rest enters through
+    # the horizontal ones. Without it, both are given the whole push, on the safe side.
+    push_on_ties: float
+
 class InputMasonry_design_wall_out_of_plane(TypedDict):
     """Also bends the wall out of its plane between its ends, with the effect of its deflection: use
     forces of first order."""
@@ -6057,6 +6083,9 @@ class InputMasonry_design_wall(InputMasonry_design_wallRequired, total=False):
     stories: list[str]
     # Horizontal direction of the length of a group.
     along: list[float]
+    # Of a group: [x, y] of the middle of its length, m, about which its moments are. Its centroid
+    # unless given; confinement needs it.
+    origin: list[float]
     # Local axis of the member or strip along length; y unless given.
     in_plane: Literal['y', 'z']
     # Between floors, m: that of the member, strip, or story unless given.
@@ -6067,6 +6096,7 @@ class InputMasonry_design_wall(InputMasonry_design_wallRequired, total=False):
     # Also bends the wall out of its plane between its ends, with the effect of its deflection: use
     # forces of first order.
     out_of_plane: InputMasonry_design_wall_out_of_plane
+    confinement: InputMasonry_confinement
 
 class InputMasonry_design_strut(TypedDict):
     """Members of the model that stand for the diagonals of an infill."""
@@ -9140,6 +9170,79 @@ class ResultMasonry_leaning(ResultMasonry_leaningRequired, total=False):
     eccentricities: list[float]
     state: ResultMasonry_leaning_state
 
+ResultMasonry_tie_forceRequired = TypedDict("ResultMasonry_tie_forceRequired", {
+    "from": "str",
+    "position": "float",
+    "force": "float",
+})
+
+class ResultMasonry_tie_force(ResultMasonry_tie_forceRequired, total=False):
+    """Size of the force and where it comes from. strength is that of its section, if it has one for
+    this force."""
+    side: Literal['maximum', 'minimum']
+    strength: float
+    utilization: float
+
+class ResultMasonry_beam_forceRequired(TypedDict):
+    force: float
+
+class ResultMasonry_beam_force(ResultMasonry_beam_forceRequired, total=False):
+    strength: float
+    utilization: float
+
+class ResultMasonry_tieRequired(TypedDict):
+    tie: str
+    shear: ResultMasonry_tie_force
+
+class ResultMasonry_tie(ResultMasonry_tieRequired, total=False):
+    """Vertical tie of a cracked wall, N. compression is at the end where a strut lands, with its
+    whole vertical part, so an upper bound. shear is the push of a strut on one of its ends."""
+    tension: ResultMasonry_tie_force
+    compression: ResultMasonry_tie_force
+
+ResultMasonry_tied_panelRequired = TypedDict("ResultMasonry_tied_panelRequired", {
+    "ties": "list[str]",
+    "from": "str",
+    "position": "float",
+    "shear": "float",
+    "strut": "float",
+    "beam_tension": "ResultMasonry_beam_force",
+    "beam_shear": "ResultMasonry_beam_force",
+})
+
+class ResultMasonry_tied_panel(ResultMasonry_tied_panelRequired, total=False):
+    """Panel between two vertical ties in the case of its largest shear, N: its part of that shear,
+    the compression of its strut, and the tension and the vertical push on the horizontal ties
+    above and below it."""
+    side: Literal['maximum', 'minimum']
+
+ResultMasonry_confinement_crackingRequired = TypedDict("ResultMasonry_confinement_crackingRequired", {
+    "from": "str",
+    "position": "float",
+    "compression": "float",
+    "shear": "float",
+    "strength": "float",
+})
+
+class ResultMasonry_confinement_cracking(ResultMasonry_confinement_crackingRequired, total=False):
+    """Largest share of the shear that cracks the masonry along its diagonal, without factor. Without
+    utilization, the tension leaves nothing that resists."""
+    side: Literal['maximum', 'minimum']
+    utilization: float
+
+class ResultMasonry_confinementRequired(TypedDict):
+    state: Literal['uncracked', 'diagonal', 'lifted']
+    # Largest share of the shear that cracks the masonry along its diagonal, without factor. Without
+    # utilization, the tension leaves nothing that resists.
+    cracking: ResultMasonry_confinement_cracking
+
+class ResultMasonry_confinement(ResultMasonry_confinementRequired, total=False):
+    """Concrete ties of a wall once its masonry cracks: uncracked has no forces; diagonal, a case
+    reaches the cracking shear; lifted, none does, but one pulls the whole wall. The forces
+    replace those of the same ties in the analysis."""
+    ties: list[ResultMasonry_tie]
+    panels: list[ResultMasonry_tied_panel]
+
 class ResultMasonry_wall_check_left_out(TypedDict):
     """Largest moment and shear out of the plane, and torsion, that nothing here compares."""
     moment: float
@@ -9157,6 +9260,7 @@ class ResultMasonry_wall_check(ResultMasonry_wall_checkRequired, total=False):
     out_of_plane: ResultMasonry_leaning
     # Largest moment and shear out of the plane, and torsion, that nothing here compares.
     left_out: ResultMasonry_wall_check_left_out
+    confinement: ResultMasonry_confinement
 
 ResultMasonry_strut_check_worstRequired = TypedDict("ResultMasonry_strut_check_worstRequired", {
     "from": "str",

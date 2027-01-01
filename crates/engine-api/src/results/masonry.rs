@@ -749,6 +749,146 @@ pub struct MasonryWallCheck {
     /// Largest forces that nothing here compares.
     #[serde(default)]
     pub left_out: Option<MasonryLeftOut>,
+    /// Its concrete ties when the masonry cracks, if asked for.
+    #[serde(default)]
+    pub confinement: Option<MasonryConfinement>,
+}
+
+/// Concrete ties of a wall whose masonry cracks. Their forces replace those that the analysis
+/// gives to the same ties, which the forces of the wall already include.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonryConfinement {
+    /// `uncracked`, without forces; `diagonal`, if some case reaches the shear that cracks it; or
+    /// `lifted`, if none does but some case pulls the whole wall.
+    pub state: String,
+    /// The case closest to cracking it along the diagonal, or farthest past it.
+    pub cracking: MasonryCracking,
+    /// Vertical ties, in the order given.
+    #[serde(default)]
+    pub ties: Vec<MasonryTie>,
+    /// Between each two vertical ties.
+    #[serde(default)]
+    pub panels: Vec<MasonryTiedPanel>,
+}
+
+/// Shear of a wall against the one that cracks its masonry, without factor.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonryCracking {
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum` of a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// x/L, or 0 and 1 at the levels of a story.
+    pub position: f64,
+    /// Compression there; negative in tension.
+    pub compression: f64,
+    /// Shear there.
+    pub shear: f64,
+    /// The one that cracks it with that compression.
+    pub strength: f64,
+    /// Shear over strength; none when the tension leaves nothing.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Vertical tie of a cracked wall.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonryTie {
+    /// ID given.
+    pub tie: String,
+    /// The largest one, if something pulls it.
+    #[serde(default)]
+    pub tension: Option<MasonryTieForce>,
+    /// The largest one, if something presses it: with all of the strut that lands on it, so an
+    /// upper bound.
+    #[serde(default)]
+    pub compression: Option<MasonryTieForce>,
+    /// Push of a strut on one of its ends.
+    pub shear: MasonryTieForce,
+}
+
+/// Force of a tie, and where it comes from.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonryTieForce {
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum` of a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// Section of the wall that gives it: x/L, or 0 and 1 at the levels of a story.
+    pub position: f64,
+    /// Its size.
+    pub force: f64,
+    /// Of its section, if it has one for this force.
+    #[serde(default)]
+    pub strength: Option<f64>,
+    /// Force over strength.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+/// Panel of masonry between two vertical ties, in the case of its largest shear.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonryTiedPanel {
+    /// Those on its sides.
+    pub ties: [String; 2],
+    /// Case or combination.
+    pub from: String,
+    /// `maximum` or `minimum` of a spectrum.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// x/L, or 0 and 1 at the levels of a story.
+    pub position: f64,
+    /// Its part of the shear of the wall.
+    pub shear: f64,
+    /// Compression along its diagonal.
+    pub strut: f64,
+    /// Of the horizontal ties above and below it.
+    pub beam_tension: MasonryBeamForce,
+    /// Vertical push of the strut on them, beside the vertical tie.
+    pub beam_shear: MasonryBeamForce,
+}
+
+/// Force of a horizontal tie.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MasonryBeamForce {
+    /// Its size.
+    pub force: f64,
+    /// Of its section, if it has one for this force.
+    #[serde(default)]
+    pub strength: Option<f64>,
+    /// Force over strength.
+    #[serde(default)]
+    pub utilization: Option<f64>,
+}
+
+impl MasonryConfinement {
+    fn scale(&mut self, to: &Scale) {
+        let crack = &mut self.cracking;
+        for value in [
+            &mut crack.compression,
+            &mut crack.shear,
+            &mut crack.strength,
+        ] {
+            value.convert(to.force);
+        }
+        for tie in &mut self.ties {
+            let forces = tie.tension.iter_mut().chain(&mut tie.compression);
+            for own in forces.chain([&mut tie.shear]) {
+                own.force.convert(to.force);
+                own.strength.convert(to.force);
+            }
+        }
+        for panel in &mut self.panels {
+            panel.shear.convert(to.force);
+            panel.strut.convert(to.force);
+            for own in [&mut panel.beam_tension, &mut panel.beam_shear] {
+                own.force.convert(to.force);
+                own.strength.convert(to.force);
+            }
+        }
+    }
 }
 
 /// A check of one section of a wall in its plane.
@@ -887,6 +1027,9 @@ impl MasonryDesign {
                 moment(&mut left.moment);
                 force(&mut left.shear);
                 moment(&mut left.torsion);
+            }
+            if let Some(own) = &mut wall.confinement {
+                own.scale(to);
             }
         }
         for strut in &mut self.struts {

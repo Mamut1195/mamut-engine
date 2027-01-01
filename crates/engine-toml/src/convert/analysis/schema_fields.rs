@@ -4696,6 +4696,18 @@ const MASONRY_DESIGN_WALL_OUT_OF_PLANE: &[Field] = &[
     need("factor", Number),
 ];
 
+const MASONRY_CONFINEMENT_TIES: &[Field] = &[
+    need("id", Text),
+    need("at", Number),
+    may("section", Text),
+];
+
+const MASONRY_CONFINEMENT: &[Field] = &[
+    need("ties", Tables(MASONRY_CONFINEMENT_TIES)),
+    may("beam", Text),
+    may("push_on_ties", Number),
+];
+
 const MASONRY_DESIGN_WALL: &[Field] = &[
     need("id", Text),
     need("masonry", Text),
@@ -4704,6 +4716,7 @@ const MASONRY_DESIGN_WALL: &[Field] = &[
     may("group", Text),
     may("stories", Texts),
     may("along", Numbers),
+    may("origin", Numbers),
     need("length", Number),
     need("thickness", Number),
     may("in_plane", Text),
@@ -4712,6 +4725,7 @@ const MASONRY_DESIGN_WALL: &[Field] = &[
     need("strength", Texts),
     may("reinforcement", Table(MASONRY_REINFORCEMENT)),
     may("out_of_plane", Table(MASONRY_DESIGN_WALL_OUT_OF_PLANE)),
+    may("confinement", Table(MASONRY_CONFINEMENT)),
 ];
 
 const MASONRY_DESIGN_STRUT: &[Field] = &[

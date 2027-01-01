@@ -10,6 +10,7 @@ use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
 use crate::masonry::{self, Reinforcement};
 use engine_core::{Dim, EResult, EngineError};
+use engine_design::masonry::confinement::Confinement as Truss;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -64,6 +65,9 @@ pub(crate) struct Wall {
     /// Horizontal direction of the length of the group.
     #[serde(default, deserialize_with = "optional")]
     pub along: Option<[f64; 3]>,
+    /// Global `[x, y]` of the middle of the length of the group; its centroid without this.
+    #[serde(default, deserialize_with = "optional")]
+    pub origin: Option<[f64; 2]>,
     /// In its plane, m: the height of a spandrel.
     pub length: f64,
     pub thickness: f64,
@@ -81,6 +85,34 @@ pub(crate) struct Wall {
     pub reinforcement: Option<Object<Reinforcement>>,
     #[serde(default, deserialize_with = "optional")]
     pub out_of_plane: Option<Object<OutOfPlane>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub confinement: Option<Object<Confinement>>,
+}
+
+/// Concrete ties around the panels of a wall, for when its masonry cracks along the diagonal.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Confinement {
+    /// Vertical ones, along the wall.
+    pub ties: Vec<Object<Tie>>,
+    /// Section of the horizontal ones.
+    #[serde(default, deserialize_with = "optional")]
+    pub beam: Option<String>,
+    /// Part of the push of a strut that enters through the vertical tie, and the rest through the
+    /// horizontal one; without it, each of them is given the whole push.
+    #[serde(default, deserialize_with = "optional")]
+    pub push_on_ties: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Tie {
+    #[serde(deserialize_with = "nonempty")]
+    pub id: String,
+    /// Its axis from the middle of the length of the wall, m.
+    pub at: f64,
+    #[serde(default, deserialize_with = "optional")]
+    pub section: Option<String>,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -142,7 +174,8 @@ impl Wall {
                 let along = self.along.ok_or_else(|| {
                     missing("a group needs `along`, the horizontal direction of its length.")
                 })?;
-                let wall = concrete_walls::Wall::plain(group.clone(), self.stories.clone(), along);
+                let (stories, origin) = (self.stories.clone(), self.origin);
+                let wall = concrete_walls::Wall::plain(group.clone(), stories, along, origin);
                 Ok(Source::Group(Box::new(wall)))
             }
             _ => Err(invalid(
@@ -185,8 +218,15 @@ impl Wall {
                 ));
             }
             wall.placed(e)?;
+            if self.confinement.is_some() && self.origin.is_none() {
+                return Err(missing(
+                    "`confinement` of a group needs `origin`, the `[x, y]` of the middle of its length.",
+                ));
+            }
         } else if self.along.is_some() || !self.stories.is_empty() {
             return Err(invalid("`stories` and `along` are only for a group."));
+        } else if self.origin.is_some() {
+            return Err(invalid("`origin` is only for a group."));
         }
         if let Source::Member(_, index) = source {
             if e.elements[index].kind.starts_with("truss") {
@@ -210,6 +250,46 @@ impl Wall {
             given
                 .along(sections, self.length)
                 .map_err(within("reinforcement".into()))?;
+        }
+        if let Some(Object(given)) = &self.confinement {
+            given
+                .check(self, sections)
+                .map_err(within("confinement".into()))?;
+        }
+        Ok(())
+    }
+}
+
+impl Confinement {
+    /// Its truss in a panel of some height between floors.
+    pub fn truss(&self, height: f64) -> EResult<Truss> {
+        Truss::new(self.ties.iter().map(|t| t.0.at).collect(), height)
+    }
+
+    fn check(&self, wall: &Wall, sections: &masonry::Sections) -> EResult<()> {
+        if wall.tie > 0.0 {
+            return Err(invalid(
+                "`tie` is for a spandrel, and this is for a wall that stands.",
+            ));
+        }
+        unique("tie", self.ties.iter().map(|t| &t.0.id))?;
+        self.truss(1.0)?;
+        for Object(tie) in &self.ties {
+            let place = within(format!("tie {}", tie.id));
+            if tie.at.abs() > wall.length / 2.0 {
+                return Err(place(invalid(
+                    "`at` is out of the wall: it goes from the middle of `length`.",
+                )));
+            }
+            if let Some(id) = &tie.section {
+                masonry::section_named(sections, id).map_err(place)?;
+            }
+        }
+        if let Some(id) = &self.beam {
+            masonry::section_named(sections, id).map_err(within("`beam`".into()))?;
+        }
+        if self.push_on_ties.is_some_and(|p| !(0.0..=1.0).contains(&p)) {
+            return Err(invalid("`push_on_ties` goes from 0 to 1."));
         }
         Ok(())
     }

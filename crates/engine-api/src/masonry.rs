@@ -8,8 +8,8 @@ pub(crate) mod building;
 pub(crate) mod plane;
 
 use crate::analysis_input::Analysis;
-use crate::concrete_sections::{self, unique, within};
-use crate::concrete_slabs::strip_section;
+use crate::concrete_sections::{self, unique, within, ShearParts};
+use crate::concrete_slabs::fixed_section;
 use crate::extensions::{nonempty, optional};
 use crate::foundations::{not_negative, positive};
 use crate::input::{Execution, Object};
@@ -129,8 +129,16 @@ pub(crate) struct Reinforcement {
     limit: Option<f64>,
 }
 
-/// The sections that the walls name, built once.
-pub(crate) type Sections = BTreeMap<String, SectionStrength>;
+/// The sections that the walls and their ties name, built once, with what resists their shear.
+pub(crate) type Sections = BTreeMap<String, (SectionStrength, Option<ShearParts>)>;
+
+pub(crate) fn section_named<'s>(
+    sections: &'s Sections,
+    id: &str,
+) -> EResult<&'s (SectionStrength, Option<ShearParts>)> {
+    let found = sections.get(id);
+    found.ok_or_else(|| missing(format!("section {id} is missing.")))
+}
 
 fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::new("ENG-E-0010", message)
@@ -285,10 +293,7 @@ impl Reinforcement {
         let section = self.section.as_ref();
         Ok(Strengthening {
             section: section
-                .map(|id| {
-                    let found = sections.get(id);
-                    found.ok_or_else(|| missing(format!("section {id} is missing.")))
-                })
+                .map(|id| section_named(sections, id).map(|(strength, _)| strength))
                 .transpose()?,
             ties: self.ties,
             horizontal: self.horizontal,
@@ -406,7 +411,7 @@ impl Options {
                         section.id
                     )));
                 }
-                found.insert(section.id.clone(), strip_section(design, section, false)?);
+                found.insert(section.id.clone(), fixed_section(design, section)?);
             }
         }
         Ok(found)

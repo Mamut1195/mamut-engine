@@ -2921,6 +2921,50 @@ The axis of the member or strip has to go through the middle of `length`. Its lo
   wall without `out_of_plane`.
 - With a spectrum, each axial force comes with its own moments, and with the largest shear of both
   extremes. The states of the two ends of a wall that bends out of its plane can come in any pair.
+- **`origin`** of a group is `[x, y]` of the middle of `length`. Its moments are about that point, and
+  about the centroid of the group without it.
+
+**Confined walls.** `confinement` gives the forces of the concrete ties once the masonry cracks:
+
+```toml
+[[masonry_design.walls]]
+id = "axis A"
+masonry = "brick"
+group = "axis A"
+along = [1, 0, 0]
+origin = [2.5, 0]
+length = 5.2
+thickness = 0.15
+strength = ["G+E", "G-E"]
+[masonry_design.walls.confinement]
+beam = "bond beam"
+ties = [
+  { id = "K1", at = -2.5, section = "tie" },
+  { id = "K2", at = -0.5, section = "tie" },
+  { id = "K3", at = 2.5, section = "tie" },
+]
+```
+
+`at` goes from the middle of `length` toward `along`, or along the local axis of a member or strip. The
+wall goes from one horizontal tie to the next: with one at half the height, give two stories. The
+sections are those of `masonry_design.concrete_design`, with local y along the wall in a vertical tie and
+up in the horizontal one. They are optional: without them, or without a web or `plain` in `shear.y`, that
+force is not compared.
+
+`state` is `uncracked` while the shear stays under the one that cracks the masonry, without factor, and
+`cracking` says how close it comes. In `diagonal` some case reaches it, and in `lifted` some case pulls
+the whole wall. Then every case of `strength` finds the wall cracked, and each panel is a strut from
+corner to corner:
+
+- `tension` of a vertical tie is the one along the story, and `compression` the one at the end where a
+  strut lands, with all its vertical part.
+- `shear` is the push of the strut on the end of the tie, and `beam_shear` the one on the horizontal tie.
+  `push_on_ties` shares the push between them. Without it, each one is given all of it.
+- `beam_tension` is for the horizontal ties above and below the panel. One between two stories takes the
+  larger of both, not the sum.
+
+These forces start from those of the whole section, so they **replace** the axial force and the shear in
+the plane that the analysis gives to the same bars: do not add them. `governing` does not include them.
 
 `struts` says which members stand for the diagonals of each of `infills`. Give them the element
 `truss3d.linear`, and the area of the strut: `stiffness_share` is 1 when E·A is that of the diagonal. A
@@ -2928,7 +2972,9 @@ linear analysis also pulls the other diagonal, and `tension` says how much: with
 each one half of the area and compare the sum, or use members that only push in a nonlinear analysis.
 
 [Example](../crates/engine-api/fixtures/input/valid/masonry-design.json): a wall with an opening, made
-of shells, two walls of members, and a frame with an infill. Derivation, tests, and limits:
+of shells, two walls of members, and a frame with an infill.
+[Another](../crates/engine-api/fixtures/input/valid/masonry-confinement.json): a confined wall of two
+stories, of shells with its ties as columns and beams. Derivation, tests, and limits:
 [ENG-MPO-002](../provenance/ENG-MPO-002.md).
 
 ### 7.6.9. Steel members

@@ -7,6 +7,7 @@
 //! | [`bending`] | Axial force and moment that a wall without bars resists. |
 //! | [`slender`] | How much its height takes from a wall that bends out of its plane. |
 //! | [`pier`] | Shear in the plane, by mode of failure. |
+//! | [`confinement`] | Forces of the concrete ties once the masonry cracks along its diagonal. |
 //! | [`stiffness`] | Stiffness in the plane, solid or with openings. |
 //! | [`floors`] | Which part of the lateral load each wall of a building takes. |
 //! | [`building`] | Whether each wall of a whole building resists, and how it fails. |
@@ -45,6 +46,7 @@
 pub mod arching;
 pub mod bending;
 pub mod building;
+pub mod confinement;
 pub mod demand;
 pub mod floors;
 pub mod infill;

@@ -74,6 +74,25 @@ pub struct Compared {
 }
 
 impl Section {
+    /// Shear that cracks the masonry along its diagonal with a compression, without ties, bars,
+    /// or factors, N; the `diagonal` of [`Pier::modes`].
+    ///
+    /// # Errors
+    /// `ENG-E-0008` or `ENG-E-0010` for values out of range.
+    pub fn cracking(&self, compression: Real, masonry: &Masonry) -> EResult<Real> {
+        let pier = Pier {
+            length: self.length,
+            thickness: self.thickness,
+            height: self.length,
+            ends: Ends::Fixed,
+        };
+        let axial = Axial {
+            top: compression,
+            weight: 0.0,
+        };
+        Ok(pier.modes(&axial, masonry)?.diagonal)
+    }
+
     /// Compares the forces with every mode that the section has, in the order of [`Check`].
     ///
     /// `factors` and `added` are those of [`Pier::strengths`]. The axial check of a section

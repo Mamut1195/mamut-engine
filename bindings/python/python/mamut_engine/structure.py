@@ -1095,10 +1095,11 @@ class Structure:
 
         masonries tiene los materiales de masonry. Cada elemento de walls es un muro, machón o
         dintel que toma sus fuerzas de una barra, una banda o un grupo por pisos, en su plano y,
-        con out_of_plane, fuera de él. struts dice qué barras hacen de diagonal de cada elemento
-        de infills. Los números van en SI, no en las unidades de la estructura. Los resultados
-        están en Results.masonry_design. modal, buckling, random_vibration y footfall lo omiten.
-        Requiere allow_experimental."""
+        con out_of_plane, fuera de él; con confinement da las fuerzas de sus castillos y dalas
+        cuando se agrieta. struts dice qué barras hacen de diagonal de cada elemento de infills.
+        Los números van en SI, no en las unidades de la estructura. Los resultados están en
+        Results.masonry_design. modal, buckling, random_vibration y footfall lo omiten. Requiere
+        allow_experimental."""
         self._reads_si("masonry_design")
         self._masonry_design = deepcopy(cast("dict[str, Any]", design))
 

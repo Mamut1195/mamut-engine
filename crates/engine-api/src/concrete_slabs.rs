@@ -5,7 +5,7 @@
 use crate::concrete_line::{cross, dot, unit};
 use crate::concrete_members::named;
 use crate::concrete_punching::Punching;
-use crate::concrete_sections::{unique, within, Choice, Input, Options};
+use crate::concrete_sections::{unique, within, Choice, Input, Options, ShearParts};
 use crate::concrete_slab_deflections::Deflections;
 use crate::extensions::{nonempty, optional};
 use crate::input::{Execution, Object};
@@ -690,18 +690,27 @@ pub(crate) fn strip_section(
         let text = format!("section {} has nothing for `service`.", section.id);
         return Err(invalid(text));
     }
+    Ok(fixed_section(options, section)?.0)
+}
+
+/// The strength of a section without options, and what resists its shear if it says it.
+pub(crate) fn fixed_section(
+    options: &Options,
+    section: &Input,
+) -> EResult<(SectionStrength, Option<ShearParts>)> {
     let choice = Choice {
         bars: vec![0; section.bar_options().len()],
         stirrups: 0,
         ..Choice::default()
     };
-    let strength = options.build(section, &choice)?.strength;
-    strength.ok_or_else(|| {
+    let built = options.build(section, &choice)?;
+    let strength = built.strength.ok_or_else(|| {
         invalid(format!(
             "section {} has nothing for `strength`.",
             section.id
         ))
-    })
+    })?;
+    Ok((strength, built.shear))
 }
 
 pub(crate) fn not_turned(

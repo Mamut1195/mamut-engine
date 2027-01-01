@@ -4,14 +4,20 @@
 //! there. Out of it, the strip between floors takes the resultants of both ends and the pressure
 //! that balances them. With a spectrum, each axial force comes with its own moments and with the
 //! largest shear of both extremes; the two ends of a wall can then have any pair of states.
+//!
+//! With `confinement`, a wall that some case cracks along its diagonal also gives the forces of its
+//! concrete ties, which take those of the whole section again and not on top of their own.
 use super::concrete_members::forces::{forces, pair_extremes, Bar, Forces};
 use super::concrete_members::{walls::cuts, Worst};
 use super::masonry::{infill, share, write_share};
 use super::*;
+use crate::concrete_sections::ShearParts;
 use crate::input::Object;
-use crate::masonry::Sections;
-use crate::masonry_design::{Local, Options, OutOfPlane, Source, Strut, Wall};
-use engine_design::masonry::demand::{Check, SectionForces};
+use crate::masonry::{section_named, Sections};
+use crate::masonry_design::{Confinement, Local, Options, OutOfPlane, Source, Strut, Wall};
+use engine_design::masonry::demand::{Check, Section, SectionForces};
+use engine_design::masonry::pier::Masonry;
+use engine_design::section::SectionStrength;
 
 /// Rounding of the forces out of the plane, over the largest one of the wall.
 const ROUNDING: f64 = 1e-6;
@@ -229,6 +235,142 @@ impl Part<'_> {
             record["left_out"] =
                 json!({"moment": across[0], "shear": across[1], "torsion": across[2]});
         }
+        if let Some(Object(asked)) = &wall.confinement {
+            let least = ROUNDING * largest[0];
+            record["confinement"] =
+                self.confine(asked, local, least, (section, &masonry), sections, cancel)?;
+        }
+        Ok(record)
+    }
+
+    /// The forces of the concrete ties, if some case cracks the wall. Cracks do not close, so the
+    /// other cases find it cracked too. Forces up to `least` are rounding.
+    fn confine(
+        &self,
+        asked: &Confinement,
+        local: Local,
+        least: f64,
+        (section, masonry): (Section, &Masonry),
+        sections: &Sections,
+        cancel: &CancelToken,
+    ) -> Result<Value, Failure> {
+        let real = |force: f64| if force.abs() > least { force } else { 0.0 };
+        let mut all = Vec::new();
+        for f in &self.states {
+            let (along, sense) = match local {
+                Local::Y => (0, -1.0),
+                Local::Z => (1, 1.0),
+            };
+            // The extremes of a spectrum have no sign.
+            let shears = match f.side {
+                Some(_) => vec![f.largest[along], -f.largest[along]],
+                None => vec![f.shear[along]],
+            };
+            for &row in &f.bending {
+                for &shear in &shears {
+                    let forces = SectionForces {
+                        compression: -real(row[0]),
+                        shear: real(shear),
+                        // Positive when it pulls the end toward which the wall goes.
+                        moment: sense * moments(local, row)[0],
+                    };
+                    all.push((f, forces));
+                }
+            }
+        }
+        let mut cracking = Worst::default();
+        let (mut cracked, mut lifted) = (false, false);
+        for (f, forces) in &all {
+            let strength = section.cracking(forces.compression, masonry)?;
+            let demand = forces.shear.abs();
+            let used = share(demand, strength);
+            cracked |= used >= 1.0;
+            lifted |= forces.compression < 0.0;
+            cracking.add(used, || {
+                let mut record = place(f);
+                record["compression"] = json!(forces.compression);
+                record["shear"] = json!(demand);
+                record["strength"] = json!(strength);
+                write_share(&mut record, used);
+                record
+            });
+        }
+        let state = match (cracked, lifted) {
+            (true, _) => "diagonal",
+            (_, true) => "lifted",
+            _ => "uncracked",
+        };
+        let mut record = json!({"state": state});
+        cracking.write(&mut record, "cracking");
+        if !(cracked || lifted) {
+            return Ok(record);
+        }
+        let truss = asked.truss(self.length)?;
+        // Tension, compression, and shear of each tie, and the strut of each panel.
+        let mut ties: Vec<[Worst; 3]> = asked.ties.iter().map(|_| Default::default()).collect();
+        let mut panels: Vec<Worst> = truss.lengths().map(|_| Worst::default()).collect();
+        for (f, forces) in &all {
+            cancel.check()?;
+            let found = truss.cracked(forces, f.position.clamp(0.0, 1.0))?;
+            let on_tie = asked.push_on_ties.unwrap_or(1.0);
+            let on_beam = asked.push_on_ties.map_or(1.0, |share| 1.0 - share);
+            for (worst, tie) in ties.iter_mut().zip(&found.ties) {
+                let sizes = [tie.axial, tie.compression, on_tie * tie.push];
+                for (i, (worst, size)) in worst.iter_mut().zip(sizes).enumerate() {
+                    if size > least || i == 2 {
+                        worst.add(size, || {
+                            let mut record = place(f);
+                            record["force"] = json!(size);
+                            record
+                        });
+                    }
+                }
+            }
+            for (worst, panel) in panels.iter_mut().zip(&found.panels) {
+                worst.add(panel.shear, || {
+                    let mut record = place(f);
+                    record["shear"] = json!(panel.shear);
+                    record["strut"] = json!(panel.strut);
+                    record["beam_tension"] = json!({"force": panel.shear});
+                    record["beam_shear"] = json!({"force": on_beam * panel.lift});
+                    record
+                });
+            }
+        }
+        let named = |id: &Option<String>| {
+            let id = id.as_ref();
+            id.map(|id| section_named(sections, id)).transpose()
+        };
+        let mut records = Vec::with_capacity(ties.len());
+        for (Object(tie), worst) in asked.ties.iter().zip(ties) {
+            let own = named(&tie.section)?;
+            let mut record = json!({"tie": tie.id});
+            let loads = [Load::Tension, Load::Compression, Load::Shear];
+            for ((load, key), worst) in loads
+                .into_iter()
+                .zip(["tension", "compression", "shear"])
+                .zip(worst)
+            {
+                worst.write(&mut record, key);
+                if let Some(found) = record.get_mut(key) {
+                    resist(found, own, load)?;
+                }
+            }
+            records.push(record);
+        }
+        record["ties"] = json!(records);
+        let beam = named(&asked.beam)?;
+        let mut records = Vec::with_capacity(panels.len());
+        for (pair, worst) in asked.ties.windows(2).zip(panels) {
+            let Some((_, mut panel)) = worst.0 else {
+                continue;
+            };
+            panel["ties"] = json!([pair[0].0.id, pair[1].0.id]);
+            resist(&mut panel["beam_tension"], beam, Load::Tension)?;
+            resist(&mut panel["beam_shear"], beam, Load::Shear)?;
+            records.push(panel);
+        }
+        record["panels"] = json!(records);
         Ok(record)
     }
 
@@ -304,6 +446,48 @@ impl Part<'_> {
         }
         Ok(worst)
     }
+}
+
+/// What a tie resists alone.
+#[derive(Clone, Copy)]
+enum Load {
+    Tension,
+    Compression,
+    /// Along local y of its section.
+    Shear,
+}
+
+/// Adds the strength of a tie to the record of its force, if its section has one for it.
+fn resist(
+    record: &mut Value,
+    section: Option<&(SectionStrength, Option<ShearParts>)>,
+    load: Load,
+) -> Result<(), EngineError> {
+    let Some((axial, shear)) = section else {
+        return Ok(());
+    };
+    let strength = match load {
+        Load::Tension => axial.strength_along([1.0, 0.0, 0.0])?,
+        Load::Compression => axial.strength_along([-1.0, 0.0, 0.0])?,
+        Load::Shear => {
+            let Some(strength) = shear.as_ref().map(|s| s.strength(0)).transpose()?.flatten()
+            else {
+                return Ok(());
+            };
+            write_strength(record, strength);
+            return Ok(());
+        }
+    };
+    if let Some(point) = strength {
+        write_strength(record, point.force[0].abs());
+    }
+    Ok(())
+}
+
+fn write_strength(record: &mut Value, strength: f64) {
+    let force = record["force"].as_f64().unwrap_or(0.0);
+    record["strength"] = json!(strength);
+    write_share(record, share(force, strength));
 }
 
 /// Strip of wall per unit length.

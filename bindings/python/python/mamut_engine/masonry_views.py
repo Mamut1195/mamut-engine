@@ -5,10 +5,12 @@ from dataclasses import dataclass
 from typing import Literal, Sequence
 
 from .types import (
-    ResultMasonry_building_pier, ResultMasonry_building_wall, ResultMasonry_design_results,
+    ResultMasonry_beam_force, ResultMasonry_building_pier, ResultMasonry_building_wall,
+    ResultMasonry_confinement, ResultMasonry_design_results,
     ResultMasonry_end_forces, ResultMasonry_governing, ResultMasonry_mechanism, ResultMasonry_modes,
     ResultMasonry_results, ResultMasonry_section_check, ResultMasonry_slender_demand,
-    ResultMasonry_story, ResultMasonry_strut_check, ResultMasonry_wall_check, ResultMasonry_worst,
+    ResultMasonry_story, ResultMasonry_strut_check, ResultMasonry_tie_force, ResultMasonry_wall_check,
+    ResultMasonry_worst,
 )
 from .units import Quantity
 from .views import _View
@@ -503,8 +505,92 @@ class MasonryLeftOut:
 
 
 @dataclass(frozen=True)
+class MasonryCracking:
+    """Cortante de un muro y el que agrieta su mampostería con esa compresión, strength, sin factor.
+
+    position: x/L, o 0 y 1 en los niveles de un piso. utilization: None si la tracción no deja
+    nada que resista."""
+
+    source: str
+    position: float
+    compression: float
+    shear: float
+    strength: float
+    utilization: float | None = None
+    side: Side | None = None
+
+
+@dataclass(frozen=True)
+class MasonryTieForce:
+    """Fuerza de un castillo, en magnitud, y la sección del muro de donde sale.
+
+    strength y utilization: de su sección, None si no la tiene para esa fuerza."""
+
+    source: str
+    position: float
+    force: float
+    strength: float | None = None
+    utilization: float | None = None
+    side: Side | None = None
+
+
+@dataclass(frozen=True)
+class MasonryTie:
+    """Castillo de un muro agrietado, con la mayor de cada fuerza.
+
+    compression: en el extremo donde llega un puntal, con toda su parte vertical, así que es una
+    cota superior. shear: empuje de un puntal en uno de sus extremos. tension y compression: None si no ocurren."""
+
+    tie: str
+    shear: MasonryTieForce
+    tension: MasonryTieForce | None = None
+    compression: MasonryTieForce | None = None
+
+
+@dataclass(frozen=True)
+class MasonryBeamForce:
+    """Fuerza de una dala; strength y utilization: None si no tiene sección para ella."""
+
+    force: float
+    strength: float | None = None
+    utilization: float | None = None
+
+
+@dataclass(frozen=True)
+class MasonryTiedPanel:
+    """Panel entre dos castillos, en el caso de su mayor cortante.
+
+    strut: compresión de su diagonal. beam_tension y beam_shear: tracción de las dalas de arriba y
+    de abajo, y empuje vertical del puntal sobre ellas."""
+
+    ties: tuple[str, str]
+    source: str
+    position: float
+    shear: float
+    strut: float
+    beam_tension: MasonryBeamForce
+    beam_shear: MasonryBeamForce
+    side: Side | None = None
+
+
+@dataclass(frozen=True)
+class MasonryConfinement:
+    """Castillos y dalas de un muro cuando su mampostería se agrieta.
+
+    state: uncracked, sin fuerzas; diagonal, si algún caso llega al cortante que lo agrieta; lifted,
+    si ninguno llega pero alguno tira del muro entero. Las fuerzas sustituyen a las que el análisis
+    da a las mismas barras: no se suman."""
+
+    state: Literal["uncracked", "diagonal", "lifted"]
+    cracking: MasonryCracking
+    ties: list[MasonryTie]
+    panels: list[MasonryTiedPanel]
+
+
+@dataclass(frozen=True)
 class MasonryWallCheck:
-    """Muro, machón o dintel; un grupo tiene uno por piso. governing: la peor de checks."""
+    """Muro, machón o dintel; un grupo tiene uno por piso. governing: la peor de checks, sin contar
+    confinement."""
 
     wall: str
     checks: list[MasonrySectionCheck]
@@ -512,6 +598,7 @@ class MasonryWallCheck:
     governing: MasonrySectionCheck | None = None
     out_of_plane: MasonryLeaning | None = None
     left_out: MasonryLeftOut | None = None
+    confinement: MasonryConfinement | None = None
 
 
 @dataclass(frozen=True)
@@ -550,6 +637,33 @@ class MasonryDesign(_View[ResultMasonry_design_results]):
             self._value(c["shear"], "force"), self._value(c["moment"], "moment"),
             c.get("utilization"), c.get("side"))
 
+    def _tie(self, f: ResultMasonry_tie_force) -> MasonryTieForce:
+        return MasonryTieForce(
+            f["from"], f["position"], self._value(f["force"], "force"),
+            self._maybe(f.get("strength"), "force"), f.get("utilization"), f.get("side"))
+
+    def _beam(self, f: ResultMasonry_beam_force) -> MasonryBeamForce:
+        return MasonryBeamForce(self._value(f["force"], "force"),
+                                self._maybe(f.get("strength"), "force"), f.get("utilization"))
+
+    def _confinement(self, c: ResultMasonry_confinement) -> MasonryConfinement:
+        crack = c["cracking"]
+        return MasonryConfinement(
+            c["state"],
+            MasonryCracking(
+                crack["from"], crack["position"], self._value(crack["compression"], "force"),
+                self._value(crack["shear"], "force"), self._value(crack["strength"], "force"),
+                crack.get("utilization"), crack.get("side")),
+            [MasonryTie(t["tie"], self._tie(t["shear"]),
+                        self._tie(t["tension"]) if "tension" in t else None,
+                        self._tie(t["compression"]) if "compression" in t else None)
+             for t in c.get("ties", [])],
+            [MasonryTiedPanel(
+                (p["ties"][0], p["ties"][1]), p["from"], p["position"],
+                self._value(p["shear"], "force"), self._value(p["strut"], "force"),
+                self._beam(p["beam_tension"]), self._beam(p["beam_shear"]), p.get("side"))
+             for p in c.get("panels", [])])
+
     def _wall(self, w: ResultMasonry_wall_check) -> MasonryWallCheck:
         governing, across, left = w.get("governing"), w.get("out_of_plane"), w.get("left_out")
         leaning = None
@@ -570,7 +684,8 @@ class MasonryDesign(_View[ResultMasonry_design_results]):
             None if governing is None else self._check(governing), leaning,
             None if left is None else MasonryLeftOut(
                 self._value(left["moment"], "moment"), self._value(left["shear"], "force"),
-                self._value(left["torsion"], "moment")))
+                self._value(left["torsion"], "moment")),
+            self._confinement(w["confinement"]) if "confinement" in w else None)
 
     @property
     def walls(self) -> list[MasonryWallCheck]:

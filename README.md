@@ -220,7 +220,9 @@ walls that bend, arch, or overturn out of their plane, in `results.masonry`
 ([example](crates/engine-api/fixtures/input/valid/masonry.json)).
 `Structure.masonry_design` compares the walls, piers, spandrels, and infills of a structure, made of
 members or shells, with the forces of its analysis
-([example](crates/engine-api/fixtures/input/valid/masonry-design.json)).
+([example](crates/engine-api/fixtures/input/valid/masonry-design.json)), and gives the forces of the
+concrete ties of a confined wall once its masonry cracks
+([example](crates/engine-api/fixtures/input/valid/masonry-confinement.json)).
 
 **Steel members.** The method `steelMembers` gives the properties of steel profiles, the loads that
 buckle a member, and its strength under given forces, and takes the lightest profile that resists.

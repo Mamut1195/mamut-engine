@@ -1992,6 +1992,53 @@ class ConcreteDesign(unittest.TestCase):
         self.assertAlmostEqual(rocking.strength, 0.9 * 150 * 0.8, places=6)
         assert found.governing and found.governing.utilization
         self.assertGreaterEqual(found.governing.utilization, 84 / 108)
+        self.assertIsNone(found.confinement)
+
+    def test_masonry_confinement(self):
+        def solved(push: float) -> engine.MasonryConfinement:
+            wall = engine.Structure(units="kN-m")
+            wall.allow_experimental()
+            wall.material("brick", E=4.5e6, G=1.8e6)
+            wall.section("wall", A=0.4, Iy=1.6 * 0.25**3 / 12, Iz=0.25 * 1.6**3 / 12, J=7.5e-3)
+            wall.node(1, (0, 0, 0))
+            wall.node(2, (0, 0, 2.8))
+            wall.member(1, (1, 2), "wall", "brick", orientation=(0, 1, 0))
+            wall.fixed(1)
+            wall.node_load("push", 2, fx=push, fz=-150)
+            with self.assertWarns(engine.UnitsWarning):
+                wall.masonry_design({
+                    "masonries": [{"id": "brick", "cohesion": 2e5, "friction": 0.4,
+                                   "tension": 1.2e5, "crushing": 3.2e6, "factors": {
+                                       "sliding": 0.6, "diagonal": 0.7, "toe_crushing": 0.65,
+                                       "rocking": 0.9}}],
+                    "walls": [{"id": "west", "masonry": "brick", "member": 1, "length": 1.6,
+                               "thickness": 0.25, "strength": ["push"], "confinement": {
+                                   "ties": [{"id": "left", "at": -0.7},
+                                            {"id": "right", "at": 0.7}]}}]})
+            found, = wall.static_linear().masonry_design.walls
+            assert found.confinement
+            return found.confinement
+
+        # f A / 1.5 · √(1 + σ / f), en kN.
+        limit = 120 * 0.4 / 1.5 * math.sqrt(1 + 150 / 0.4 / 120)
+        whole = solved(0.99 * limit)
+        self.assertEqual((whole.state, whole.ties, whole.panels), ("uncracked", [], []))
+        self.assertAlmostEqual(whole.cracking.strength, limit, places=6)
+        assert whole.cracking.utilization
+        self.assertAlmostEqual(whole.cracking.utilization, 0.99, places=9)
+        cracked = solved(80)
+        left, right = cracked.ties
+        assert left.tension and right.compression
+        self.assertEqual((cracked.state, left.tie, right.tension), ("diagonal", "left", None))
+        self.assertAlmostEqual(left.tension.force, 80 * 2.8 / 1.4 - 75, places=6)
+        self.assertAlmostEqual(right.compression.force, 80 * 2.8 / 1.4 + 75, places=6)
+        self.assertAlmostEqual(left.shear.force, 80, places=6)
+        self.assertIsNone(left.shear.utilization)
+        panel, = cracked.panels
+        self.assertEqual(panel.ties, ("left", "right"))
+        self.assertAlmostEqual(panel.strut, 80 * math.hypot(1.4, 2.8) / 1.4, places=6)
+        self.assertAlmostEqual(panel.beam_tension.force, 80, places=6)
+        self.assertAlmostEqual(panel.beam_shear.force, 160, places=6)
 
     def test_load_envelope(self):
         beam = engine.Structure(units="kN-m")

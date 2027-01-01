@@ -75,14 +75,19 @@ fn horizontal(v: [f64; 3], name: &str) -> EResult<[f64; 3]> {
 }
 
 impl Wall {
-    /// One that only says where its forces are, about the centroid of the group.
-    pub fn plain(group: String, stories: Vec<String>, along: [f64; 3]) -> Self {
+    /// One that only says where its forces are, about the centroid of the group without `origin`.
+    pub fn plain(
+        group: String,
+        stories: Vec<String>,
+        along: [f64; 3],
+        origin: Option<[f64; 2]>,
+    ) -> Self {
         Self {
             group,
             stories,
             section: String::new(),
             along,
-            origin: None,
+            origin,
             strength: vec![],
             service: vec![],
             shear_tension: false,
