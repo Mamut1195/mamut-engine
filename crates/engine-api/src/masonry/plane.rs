@@ -145,6 +145,9 @@ pub(crate) struct Strut {
     pub axial: f64,
     /// With their factors.
     pub modes: StrutModes,
+    /// Least force along the diagonal without factors, N.
+    pub plain: f64,
+    pub panel: infill::Infill,
     pub frame: Option<Push>,
 }
 
@@ -322,10 +325,11 @@ impl Infill {
             masonry.factor("sliding", |f| f.sliding)?,
             masonry.factor("diagonal", |f| f.diagonal)?,
         ])?;
+        let (_, strength) = plain.governing();
         let push = |Object(frame): &Object<Frame>| {
             let over = [("overstrength", Some(frame.overstrength))];
             check(&over, positive, "must be strictly positive")?;
-            let force = plain.governing().1 * frame.overstrength;
+            let force = strength * frame.overstrength;
             let seats = panel.seats(width)?;
             let [across, up] = panel.components(force);
             let member = |length, force, seat| FixedMember { length }.forces(force, [0.0, seat]);
@@ -344,6 +348,8 @@ impl Infill {
             stiffness: panel.lateral_stiffness(width)?,
             axial: panel.modulus * panel.thickness * width,
             modes,
+            plain: strength,
+            panel,
             frame: frame.map_err(within("frame".into()))?,
         })
     }

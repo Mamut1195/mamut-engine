@@ -588,6 +588,7 @@ pub struct Structure {
     stories: Vec<Value>,
     groups: Vec<Value>,
     strips: Vec<Value>,
+    struts: Vec<Value>,
     cases: Vec<Case>,
     combinations: Vec<Value>,
     mass_source: Option<Value>,
@@ -938,6 +939,7 @@ impl Structure {
             stories: vec![],
             groups: vec![],
             strips: vec![],
+            struts: vec![],
             cases: vec![],
             combinations: vec![],
             mass_source: None,
@@ -1694,6 +1696,17 @@ impl Structure {
         self
     }
 
+    /// Makes the two bars that cross a bay work as one strut, each one with half of its area:
+    /// in each case and combination of [`Self::static_linear`], the one that the sway compresses takes
+    /// it all, and the other one nothing. [`CaseResults::struts`] has its force. Other analyses
+    /// reject it. Needs [`Self::allow_experimental`].
+    ///
+    /// [`CaseResults::struts`]: crate::CaseResults::struts
+    pub fn strut(&mut self, id: &str, members: [u32; 2]) -> &mut Self {
+        self.struts.push(json!({"id": id, "members": members}));
+        self
+    }
+
     /// Declares the story between two heights: Z in space and Y in the plane. The cases then
     /// have its drifts and the forces that cross its levels in [`CaseResults::story`], and
     /// [`Results::stories`] has its mass and centers. Loads at a level belong to the story
@@ -2162,6 +2175,7 @@ impl Structure {
             ("stories", &self.stories),
             ("groups", &self.groups),
             ("strips", &self.strips),
+            ("struts", &self.struts),
         ] {
             if !list.is_empty() {
                 model[key] = json!(list);

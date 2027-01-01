@@ -128,6 +128,36 @@ fn building_in_millimeters() -> Structure {
     s
 }
 
+/// Pinned frame of 6 × 3.5 m with 80 kN at a head: the diagonal that is compressed takes it all,
+/// and the couple goes to the column that is pulled.
+#[test]
+fn two_halves_of_a_strut_in_other_units() -> Checked {
+    let mut s = Structure::space().with_units(UnitSystem::KilonewtonMeter);
+    for (id, x, z) in [(1, 0.0, 0.0), (2, 6.0, 0.0), (3, 0.0, 3.5), (4, 6.0, 3.5)] {
+        s.node(id, [x, 0.0, z]);
+    }
+    s.material("masonry", &[("E", 3e6), ("G", 1e6)]);
+    s.section("bar", &[("A", 0.16)]);
+    for (id, nodes) in (1..).zip([[1, 3], [2, 4], [3, 4], [1, 4], [2, 3]]) {
+        s.truss(id, nodes, "bar", "masonry");
+    }
+    s.pinned(1).pinned(2);
+    s.support(3, &[Dof::Uy]).support(4, &[Dof::Uy]);
+    s.strut("bay", [4, 5]).allow_experimental();
+    s.node_load("E", 3, [80.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let results = s.static_linear()?;
+    let case = results.case("E").ok_or("E")?;
+    assert_eq!((case.struts.len(), case.struts[0].member), (1, 5));
+    close(
+        Some(case.struts[0].force),
+        80.0 * math::hypot(6.0, 3.5) / 6.0,
+        1e-9,
+    );
+    let column = case.member(1).map(|m| m.stations[0].forces[0]);
+    close(column, 80.0 * 3.5 / 6.0, 1e-9);
+    Ok(())
+}
+
 fn proportional(actual: &[f64], expected: &[f64], factors: &[f64]) {
     assert_eq!(
         (actual.len(), expected.len()),

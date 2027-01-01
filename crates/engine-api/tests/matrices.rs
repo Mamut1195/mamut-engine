@@ -101,7 +101,8 @@ fn linear() -> Vec<(String, Value)> {
         let name = entry.unwrap().path();
         let name = name.file_stem().unwrap().to_str().unwrap().to_owned();
         let input = fixture(&name);
-        if input["analyses"][0]["method"] == "linearStatic" && name != "semi-rigid" {
+        let constant = input["model"]["struts"].is_null() && name != "semi-rigid";
+        if input["analyses"][0]["method"] == "linearStatic" && constant {
             out.push((name, input));
         }
     }

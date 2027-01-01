@@ -5,8 +5,8 @@
 
 use super::fields::{check_table, plain, write_table, Field};
 use super::schema_fields::{
-    BASE_SPRINGS as BASE_SPRINGS_FIELDS, EDGE_LOAD, EDGE_PANEL, HINGE, ISOLATOR, LOAD_ENVELOPE,
-    MEMBER_BED, PRESCRIBED, RIGID_LINK, SHELL_BED, SHELL_MATERIAL, SHELL_SECTION,
+    BASE_SPRINGS as BASE_SPRINGS_FIELDS, BAY_STRUT, EDGE_LOAD, EDGE_PANEL, HINGE, ISOLATOR,
+    LOAD_ENVELOPE, MEMBER_BED, PRESCRIBED, RIGID_LINK, SHELL_BED, SHELL_MATERIAL, SHELL_SECTION,
     SHELL_TEMPERATURE, VARYING_LOAD,
 };
 use super::*;
@@ -72,6 +72,11 @@ pub(in super::super) const EDGE_MOMENTS: List = List {
     key: "edge_moments",
     path: "edge_moments",
     fields: EDGE_PANEL,
+};
+pub(in super::super) const STRUTS: List = List {
+    key: "struts",
+    path: "struts",
+    fields: BAY_STRUT,
 };
 /// Loads of a case on walls and slabs, and what its supports move.
 pub(in super::super) const CASE_LISTS: [List; 4] = [

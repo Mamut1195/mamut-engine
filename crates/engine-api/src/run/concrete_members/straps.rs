@@ -265,6 +265,7 @@ impl<'e> Run<'e> {
                     largest: [0.0, shear.abs(), 0.0],
                     tendons: vec![],
                     beside: Default::default(),
+                    infills: vec![],
                 });
             }
         }

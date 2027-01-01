@@ -267,13 +267,17 @@ impl Check {
     }
 }
 
-/// Even places that the checks choose for their members, x/L, in no order.
+/// Places that the checks choose for their members, and those where an infill pushes them, x/L, in
+/// no order.
 pub(crate) fn places(e: &Execution) -> BTreeMap<u32, Vec<f64>> {
     let mut found: BTreeMap<u32, Vec<f64>> = BTreeMap::new();
     for (check, count) in counts(e) {
         for id in &check.members {
             found.entry(*id).or_default().extend(even(count));
         }
+    }
+    for (id, at) in crate::concrete_infills::places(e) {
+        found.entry(id).or_default().push(at);
     }
     found
 }
@@ -285,14 +289,17 @@ fn counts(e: &Execution) -> impl Iterator<Item = (&Check, usize)> {
 
 /// Rows that those places add to each case, and to the comparisons, for the limit on memory.
 pub(crate) fn rows(e: &Execution) -> [usize; 2] {
-    counts(e).fold([0; 2], |[case, compared], (check, count)| {
-        let own = count.saturating_mul(check.members.len()) / STATIONS;
-        let names = check.strength.len();
-        [
-            case.saturating_add(own),
-            compared.saturating_add(own.saturating_mul(names)),
-        ]
-    })
+    counts(e).fold(
+        crate::concrete_infills::rows(e),
+        |[case, compared], (check, count)| {
+            let own = count.saturating_mul(check.members.len()) / STATIONS;
+            let names = check.strength.len();
+            [
+                case.saturating_add(own),
+                compared.saturating_add(own.saturating_mul(names)),
+            ]
+        },
+    )
 }
 
 impl Asked<'_> {
@@ -522,6 +529,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
             return Err(place(invalid(BENDS_TWICE)));
         }
     }
+    crate::concrete_infills::validate(e, options)?;
     crate::concrete_walls::validate(e, options, known.as_deref())?;
     let spectrum = matches!(e.analyses.first(), Some(Analysis::Spectrum { .. }));
     crate::concrete_trusses::validate(e, options, known.as_deref(), spectrum)?;

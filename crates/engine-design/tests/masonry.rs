@@ -1053,6 +1053,21 @@ fn column_pushed_by_the_strut_keeps_its_ends_fixed() {
         }
         let size = force * l * l;
         assert!(area.abs() < 1e-7 * size && first.abs() < 1e-7 * size * l);
+        for i in 0..=26 {
+            let x = l * i as Real / 26.0;
+            let [shear, moment] = member.inside(force, [from, to], x).unwrap();
+            // What is left at the other side of the section, seen from the second end.
+            let back = member.forces(force, [l - to, l - from]).unwrap();
+            close(back.shears[0], ends.shears[1], 1e-12);
+            let [other, same] = member.inside(force, [l - to, l - from], l - x).unwrap();
+            if from < to || (x - from).abs() > 1e-9 {
+                assert!((shear + other).abs() < 1e-9 * force);
+            }
+            assert!((moment - same).abs() < 1e-9 * force * l);
+        }
+        let start = member.inside(force, [from, to], 0.0).unwrap();
+        close(start[0], ends.shears[0], 1e-12);
+        close(start[1], -ends.moments[0], 1e-12);
     }
 }
 

@@ -354,4 +354,29 @@ impl FixedMember {
             moments: [sum[2], sum[3]],
         })
     }
+
+    /// Shear, N, and moment, N·m, that the load of [`Self::forces`] causes at a distance from
+    /// the first end, m. The shear is what the part after the section does to the one before it,
+    /// positive toward where the load pushes, and is the slope of the moment, which is positive
+    /// when it stretches that side. Beyond the ends, in the joints, the shear stays.
+    ///
+    /// # Errors
+    /// As [`Self::forces`].
+    pub fn inside(&self, force: Real, load: [Real; 2], at: Real) -> EResult<[Real; 2]> {
+        let ends = self.forces(force, load)?;
+        let [from, to] = load;
+        let passed = (finite(at, "position (m)")? - from).max(0.0);
+        let (pushed, arm) = if at < to {
+            let share = passed / (to - from);
+            (force * share, passed / 2.0)
+        } else {
+            (force, at - (from + to) / 2.0)
+        };
+        // A point load acts on what is after it.
+        let pushed = if at > from { pushed } else { 0.0 };
+        Ok([
+            ends.shears[0] - pushed,
+            ends.shears[0] * at - ends.moments[0] - pushed * arm,
+        ])
+    }
 }

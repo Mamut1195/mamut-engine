@@ -98,6 +98,7 @@ fn inside(found: Vec<Forces<'_>>, height: f64) -> Vec<Forces<'_>> {
             largest: [0.0; 3],
             tendons: vec![],
             beside: Beside::Same,
+            infills: vec![],
         });
         all.push(bottom);
         all.extend(middle);
@@ -171,6 +172,7 @@ pub(in crate::run) fn cuts<'a>(
                 largest: [0.0; 3],
                 tendons: vec![],
                 beside: Beside::Same,
+                infills: vec![],
             });
         }
     }

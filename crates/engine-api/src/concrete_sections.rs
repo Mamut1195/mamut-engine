@@ -59,6 +59,9 @@ pub(crate) struct Options {
     /// Only with a structure.
     #[serde(default)]
     pub joints: Vec<Object<crate::concrete_capacity::Joint>>,
+    /// Only with the infills of `masonry_design`.
+    #[serde(default)]
+    pub infill_pushes: Vec<Object<crate::concrete_infills::InfillPush>>,
 }
 
 /// One material for every check: `curve` for strength, `service_modulus` for service, and
@@ -1499,9 +1502,10 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     let apart = o.members.is_empty() && o.walls.is_empty() && o.deflections.is_empty();
     let based = o.footings.is_empty() && o.straps.is_empty();
     let apart = apart && o.slabs.is_empty() && based;
-    if !(apart && o.capacity_shears.is_empty() && o.joints.is_empty()) {
+    let free = o.capacity_shears.is_empty() && o.joints.is_empty() && o.infill_pushes.is_empty();
+    if !(apart && free) {
         return Err(invalid(
-            "`members`, `walls`, `slabs`, `footings`, `straps`, `deflections`, `capacity_shears`, and `joints` need a structure: use `concrete_design` with another analysis.",
+            "`members`, `walls`, `slabs`, `footings`, `straps`, `deflections`, `capacity_shears`, `joints`, and `infill_pushes` need a structure: use `concrete_design` with another analysis.",
         ));
     }
     options.0.validate()?;

@@ -204,6 +204,8 @@ struct Model {
     groups: Vec<Object<crate::stories::Group>>,
     #[serde(default)]
     strips: Vec<Object<crate::strips::Strip>>,
+    #[serde(default)]
+    struts: Vec<Object<crate::struts::Strut>>,
 }
 
 #[derive(Deserialize)]
@@ -499,6 +501,8 @@ pub(crate) struct Execution {
     pub isolators: Vec<crate::isolators::Input>,
     pub stories: crate::stories::Input,
     pub strips: Vec<crate::strips::Strip>,
+    /// Pairs of diagonals that work as one.
+    pub struts: Vec<crate::struts::Strut>,
     pub surface_loads: Vec<Vec<crate::shells::SurfaceLoad>>,
     pub pressure_loads: Vec<Vec<crate::shells::PressureLoad>>,
     pub shell_loads: Vec<crate::shell_loads::Case>,
@@ -776,6 +780,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
     let isolators = source.isolators.into_iter().map(|Object(i)| i).collect();
     let stories = crate::stories::Input::new(source.stories, source.groups);
     let strips = source.strips.into_iter().map(|Object(s)| s).collect();
+    let struts = source.struts.into_iter().map(|Object(s)| s).collect();
     let surface_loads: Vec<Vec<_>> = input
         .cases
         .iter()
@@ -962,6 +967,7 @@ pub(crate) fn decode(value: Value) -> Result<Execution, ApiError> {
         isolators,
         stories,
         strips,
+        struts,
         surface_loads,
         pressure_loads,
         shell_loads,

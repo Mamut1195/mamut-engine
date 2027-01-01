@@ -118,7 +118,9 @@ desplazamientos, en `cable_networks`, y líneas eléctricas, en `power_lines`, s
 los muros, machones, dinteles y rellenos de una estructura con las fuerzas de su análisis, y con
 `confinement` da las de los castillos y dalas de un muro agrietado, también las de un castillo de varios
 muros, con `shared`; véase
-[ENG-MPO-002](../../provenance/ENG-MPO-002.md).
+[ENG-MPO-002](../../provenance/ENG-MPO-002.md). `infill_pushes` de `concrete_design` suma a las columnas y vigas
+el empuje de sus rellenos, y `model.struts` hace de dos medias diagonales un solo puntal en
+`linearStatic`; véase [ENG-MPO-003](../../provenance/ENG-MPO-003.md).
 `steelMembers` es `Experimental`: propiedades de perfiles de acero, y pandeo y resistencia de barras
 con fuerzas dadas, sin modelo. Escribe `steel_profiles` y `steel_members`. `steel_design`, en la raíz,
 lo hace con las barras y las fuerzas de una estructura; véase

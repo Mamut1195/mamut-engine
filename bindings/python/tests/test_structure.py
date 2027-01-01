@@ -1389,6 +1389,40 @@ class ConcreteDesign(unittest.TestCase):
         fall = free[0].shear[0] - free[-1].shear[0]
         self.assertAlmostEqual(fall, 11250 * (free[-1].at - free[0].at), delta=1e-6)
 
+    def test_infill_push(self):
+        """El puntal de un vano y lo que empuja a sus columnas, en las unidades de la estructura."""
+        path = Path(__file__).parents[3] / "crates/engine-api/fixtures/input/valid"
+        data = json.loads((path / "masonry-infill-push.json").read_text())
+        found = engine.run(data)
+        strut, = found.combination("G+E").struts
+        self.assertEqual((strut.id, strut.member), ("bay", 5))
+        column = found.concrete_members[0]
+        ends = [s for s in column.stations if s.source == "G+E" and s.position in (0, 1)]
+        parts = [s.infills[0] for s in ends]
+        across = strut.force * 5.6 / math.hypot(5.6, 3.25)
+        self.assertAlmostEqual(parts[1].shear[1] - parts[0].shear[1], across, delta=1e-6 * across)
+        assert column.stirrups and column.stirrups.infills[0].id == "bay"
+
+        s = engine.Structure(units="kN-m")
+        s.allow_experimental()
+        for id, x, z in ((1, 0, 0), (2, 6, 0), (3, 0, 3.5), (4, 6, 3.5)):
+            s.node(id, (x, 0, z))
+        s.material("c", E=25e6, G=10e6)
+        s.section("bar", A=0.16)
+        for id, nodes in enumerate(((1, 3), (2, 4), (3, 4), (1, 4), (2, 3)), 1):
+            s.truss(id, nodes, "bar", "c")
+        for id in (1, 2):
+            s.support(id, ("Ux", "Uy", "Uz"))
+        for id in (3, 4):
+            s.support(id, ("Uy",))
+        s.strut("bay", (4, 5))
+        s.node_load("E", 3, fx=80)
+        case = s.static_linear().case("E")
+        strut, = case.struts
+        self.assertEqual(strut.member, 5)
+        self.assertAlmostEqual(strut.force, 80 * math.hypot(6, 3.5) / 6)
+        self.assertAlmostEqual(case.member(1).stations[0][1][0], 80 * 3.5 / 6)
+
     def test_vibration(self):
         """Un oscilador: masa en la punta de un voladizo, con k = 3EI/L³."""
         k, mass, force = 3 * 2e6 / 4**3, 500.0, 1500.0

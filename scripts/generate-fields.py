@@ -121,7 +121,7 @@ BLOCKS = ("concrete_sections_options", "concrete_design", "foundations",
           "random_vibration_options", "moving_loads_options", "footfall_options", "shell_bed", "member_bed", "shell_material", "shell_section",
           "record_spectrum_options", "soil_tests_options", "ground_improvement_options", "soil_structure_options", "base_springs",
           "consolidation_drains", "consolidation_lift", "consolidation_goal", "consolidation_secondary",
-          "shell_temperature", "varying_load", "edge_load", "prescribed", "raft_options", "solids", "load_envelope", "connection_design", "masonry_design", "fibers", "steel_shape", "hinge", "isolator", "rigid_link", "edge_panel", "pushover_options",
+          "shell_temperature", "varying_load", "edge_load", "prescribed", "raft_options", "solids", "load_envelope", "connection_design", "masonry_design", "fibers", "steel_shape", "hinge", "isolator", "rigid_link", "edge_panel", "bay_strut", "pushover_options",
           "staged_options", "footings_options")
 
 # Methods without a structure, with the Python module whose run calls each one. A new one needs its

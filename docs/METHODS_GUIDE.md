@@ -602,6 +602,28 @@ needs all those of its width.
 Example: [strips](../crates/engine-api/fixtures/input/valid/strips.json).
 Derivation: [ENG-ANL-014](../provenance/ENG-ANL-014.md).
 
+### 7.2.2.2.1. Pairs of diagonals that work as one strut
+
+An infill, or a brace without bolts, only pushes, and `linearStatic` does not know which of its two diagonals does.
+Give each diagonal of the bay half of the area of the strut, and say that they are a pair:
+
+```json
+"struts": [{"id": "bay", "members": [7, 8]}]
+```
+
+- In each case and combination, the diagonal that the sway of the bay compresses takes the difference between the
+  axial forces of both, and the other one has none. `struts` of its results has the `member` that works and
+  its `force`, N.
+- Displacements, forces, reactions, strips, stories, and envelopes are those of the frame with that strut, not a
+  correction of some of them. A combination is solved with its own senses: it is not the sum of its cases.
+- What both halves have in common, such as the shortening of the columns under the floors, does not load the strut.
+- Both members are `truss3d.linear`, or `truss2d.linear`, with the same section and law, and cross a rectangular bay.
+- Only `linearStatic` accepts it. In a spectrum the sense of each mode is arbitrary, so no corrected column force
+  could be combined: leave the two halves. The shear of the bay and the force of the strut, the difference
+  between both, are right as they are. In `nonlinearStatic`, use diagonals that only push.
+
+Derivation: [ENG-MPO-003](../provenance/ENG-MPO-003.md).
+
 ### 7.2.2.3. Envelopes of cases and combinations
 
 `load_envelopes`, beside any analysis that gives forces, looks for the greatest and the least value of
@@ -1322,6 +1344,44 @@ that amplify it instead.
   `joints`, it is not compared. A `capacity_shears` entry rejects a response spectrum; use the
   combinations of `linearStatic`. `joints` accepts it, with the worst axial force of each member.
 - Options of a section are chosen with the forces of `strength` in `members`, not with these.
+
+**Infills that push the frame.** The diagonal of an infill goes from node to node in the model and bends nothing,
+but the masonry leans on the column and on the beam beside the node. `infill_pushes` adds to them the shear and the
+moment of that push:
+
+```toml
+[[concrete_design.infill_pushes]]
+  id = "bay"
+  infill = "panel"            # one of masonry_design.infills
+  members = [4, 5]            # the diagonals: one that only pushes, or both halves
+
+  [[concrete_design.infill_pushes.frame]]
+    members = [1]             # a column, from corner to corner of the bay
+    clear = [0.0, 3.25]       # its faces, m from its first node
+
+  [[concrete_design.infill_pushes.frame]]
+    members = [3]             # the beam above
+    clear = [0.2, 5.8]
+```
+
+- `frame` has the columns and beams to push, up to four, each one with its members in a row. The engine finds on which
+  side of the bay each one is, and so which end each diagonal reaches and toward where it pushes. Without `clear`, the
+  clear part is all that bends, as when the members have `offset_i` and `offset_j` up to the faces.
+- The strut leans on the length that [7.6.8](#768-masonry-walls-and-buildings) calls `seats`, and each member takes it
+  with both ends held. The horizontal part goes to the columns and the vertical one to the beams.
+- Every check of those members has it, in `strength` and in `service`, and so do `capacity_shears`. Where a place has a
+  push, `infills` says how much of its `shear`, `[Vy, Vz]`, and `moment`, `[My, Mz]`, comes from each infill.
+- In a case whose forces act together, the strut leans to the side of its sense. With a spectrum it can lean to either
+  one, with the greatest difference between the axial forces of both halves, and come with any extreme of the
+  analysis: safe, and a little over a single sense.
+- With `overstrength`, in `strength` and in `capacity_shears`, it pushes to both sides with its strength without
+  factors times this, whatever the analysis gives.
+- `masonry_design` can have only `masonries` and `infills` then.
+- The push does not change the analysis. What the far end of each member takes, a small part, acts on the other node
+  of the model; to have it all in the analysis, divide the column where the strut leans.
+
+[Example](../crates/engine-api/fixtures/input/valid/masonry-infill-push.json). Derivation and limits:
+[ENG-MPO-003](../provenance/ENG-MPO-003.md).
 
 **Walls.** A wall is a group of `model.groups`, made of shells, members, or both, that crosses the
 levels of `model.stories`. An entry of `walls` gives it a section with its whole outline, flanges
@@ -3028,7 +3088,9 @@ thickness, and with sections of the same axial strength. Nothing but the bars of
 `struts` says which members stand for the diagonals of each of `infills`. Give them the element
 `truss3d.linear`, and the area of the strut: `stiffness_share` is 1 when E·A is that of the diagonal. A
 linear analysis also pulls the other diagonal, and `tension` says how much: with two diagonals, give
-each one half of the area and compare the sum, or use members that only push in a nonlinear analysis.
+each one half of the area and join them in `model.struts`, which leaves the whole force in one, or use members
+that only push in a nonlinear analysis. `infill_pushes` of `concrete_design` takes what the strut does to the
+columns and beams.
 
 [Example](../crates/engine-api/fixtures/input/valid/masonry-design.json): a wall with an opening, made
 of shells, two walls of members, and a frame with an infill.

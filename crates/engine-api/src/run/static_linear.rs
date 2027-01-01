@@ -4,7 +4,7 @@ use engine_analysis::combination::{combine_with_check, Settlements};
 use engine_contracts::MemberLoad;
 
 pub(crate) fn budget(execution: &input::Execution) -> usize {
-    execution.model.cases.len() + 5
+    execution.model.cases.len() + execution.struts.len() + 5
 }
 
 pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {

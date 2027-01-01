@@ -86,7 +86,7 @@ const NEST_LIMIT: usize = 64;
 
 const DOFS: [&str; 6] = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
 
-const ROOT_KEYS: [&str; 35] = [
+const ROOT_KEYS: [&str; 36] = [
     "format",
     "units",
     "defaults",
@@ -107,6 +107,7 @@ const ROOT_KEYS: [&str; 35] = [
     "rigid_links",
     "base_springs",
     "edge_moments",
+    "struts",
     "prescribed",
     "diaphragms",
     "stories",
@@ -319,6 +320,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
     let rigid_links = analysis::lists::RIGID_LINKS.parse(table, "")?;
     let base_springs = analysis::lists::BASE_SPRINGS.parse(table, "")?;
     let edge_moments = analysis::lists::EDGE_MOMENTS.parse(table, "")?;
+    let struts = analysis::lists::STRUTS.parse(table, "")?;
     let known = stories::Known {
         members: used,
         shells: shells.iter().map(|shell| shell.id).collect(),
@@ -355,6 +357,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
                 && rigid_links.is_empty()
                 && base_springs.is_empty()
                 && edge_moments.is_empty()
+                && struts.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && stories.is_empty()
@@ -391,6 +394,7 @@ fn root_from_toml(table: &toml::Table) -> Result<Json, Failure> {
         rigid_links,
         base_springs,
         edge_moments,
+        struts,
         prescribed,
         diaphragms,
         stories,
@@ -509,6 +513,7 @@ struct ModelParts {
     rigid_links: Vec<Json>,
     base_springs: Vec<Json>,
     edge_moments: Vec<Json>,
+    struts: Vec<Json>,
     prescribed: Vec<Json>,
     diaphragms: Vec<Json>,
     stories: Vec<Json>,
@@ -546,6 +551,7 @@ fn assemble(parts: ModelParts) -> Json {
         rigid_links,
         base_springs,
         edge_moments,
+        struts,
         prescribed,
         diaphragms,
         stories,
@@ -607,6 +613,9 @@ fn assemble(parts: ModelParts) -> Json {
     }
     if !edge_moments.is_empty() {
         model["edge_moments"] = Json::Array(edge_moments);
+    }
+    if !struts.is_empty() {
+        model["struts"] = Json::Array(struts);
     }
     if !prescribed.is_empty() {
         model["prescribed"] = Json::Array(prescribed);
@@ -732,6 +741,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
             "rigid_links",
             "base_springs",
             "edge_moments",
+            "struts",
             "stories",
             "groups",
             "strips",
@@ -770,6 +780,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     let rigid_links = json_items(model, "rigid_links", "/model/rigid_links")?;
     let base_springs = json_items(model, "base_springs", "/model/base_springs")?;
     let edge_moments = json_items(model, "edge_moments", "/model/edge_moments")?;
+    let struts = json_items(model, "struts", "/model/struts")?;
     let prescribed = json_items(model, "prescribed", "/model/prescribed")?;
     let diaphragms = json_items(model, "diaphragms", "/model/diaphragms")?;
     let stories = json_items(model, "stories", "/model/stories")?;
@@ -800,6 +811,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
                 && rigid_links.is_empty()
                 && base_springs.is_empty()
                 && edge_moments.is_empty()
+                && struts.is_empty()
                 && prescribed.is_empty()
                 && diaphragms.is_empty()
                 && stories.is_empty()
@@ -835,6 +847,7 @@ fn export_root(value: &Json, aliases: AliasMap) -> Result<String, Failure> {
     analysis::lists::RIGID_LINKS.write(&mut out, rigid_links, "/model")?;
     analysis::lists::BASE_SPRINGS.write(&mut out, base_springs, "/model")?;
     analysis::lists::EDGE_MOMENTS.write(&mut out, edge_moments, "/model")?;
+    analysis::lists::STRUTS.write(&mut out, struts, "/model")?;
     write_prescribed(&mut out, prescribed, nodes)?;
     write_diaphragms(&mut out, diaphragms, nodes)?;
     let known = stories::Known {

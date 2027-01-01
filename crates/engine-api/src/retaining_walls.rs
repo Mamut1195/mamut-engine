@@ -914,7 +914,8 @@ pub(crate) fn check_design(design: &concrete_sections::Options) -> EResult<()> {
         && design.footings.is_empty()
         && design.deflections.is_empty()
         && design.capacity_shears.is_empty()
-        && design.joints.is_empty();
+        && design.joints.is_empty()
+        && design.infill_pushes.is_empty();
     if !bare {
         return Err(invalid(
             "here it takes only `concretes`, `steels`, and `sections`.",

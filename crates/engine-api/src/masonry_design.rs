@@ -336,7 +336,11 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
 }
 
 fn check(options: &Options, e: &Execution, known: Option<&[&str]>) -> EResult<()> {
-    if options.walls.is_empty() && options.struts.is_empty() {
+    let pushes = e
+        .concrete_design
+        .iter()
+        .any(|d| !d.infill_pushes.is_empty());
+    if options.walls.is_empty() && options.struts.is_empty() && !pushes {
         return Err(invalid("it needs `walls` or `struts`."));
     }
     let sections = options.masonry.check_shared()?;

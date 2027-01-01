@@ -10,6 +10,7 @@ mod cuts;
 mod deflections;
 mod footings;
 pub(super) mod forces;
+mod infills;
 pub(super) mod slabs;
 mod slenderness;
 pub(super) mod stations;
@@ -20,6 +21,7 @@ pub(super) mod walls;
 
 use self::cuts::{Cuts, Sections};
 use self::forces::{forces, Bar, Beside, Forces};
+use self::infills::Pushes;
 use self::stations::Along;
 use super::concrete_choice::{choose, cracks_fit, every, widest_crack, within_limit, Chosen};
 use super::concrete_sections::{point, section};
@@ -83,13 +85,14 @@ pub(super) fn execute(
     let mut choices = Vec::with_capacity(options.members.len());
     let mut unchecked = Vec::new();
     let staged = tendons::Tendons::new(e)?;
+    let pushes = Pushes::new(e, options)?;
     for Object(check) in &options.members {
         let asked = check.asked(options.section(&check.section)?);
         let bars = bars(e, check)?;
         let mut all = Vec::new();
         if asked.section.has_options() {
             for &bar in &bars {
-                let read = demands(e, options, check, bar, document, &staged);
+                let read = demands((e, options), check, bar, document, &staged, &pushes);
                 all.push(read.map_err(|f| bar.blame(f))?);
             }
         }
@@ -100,7 +103,7 @@ pub(super) fn execute(
             if check.strength.is_empty() && check.service.is_empty() {
                 continue; // It only gives its curvature to a deflection.
             }
-            let demands = demands(e, options, check, bar, document, &staged);
+            let demands = demands((e, options), check, bar, document, &staged, &pushes);
             let demands = demands.map_err(|f| bar.blame(f))?;
             let (mut record, list) = match bar {
                 Bar::Member(id, _) => (json!({"member": id}), &mut found),
@@ -156,7 +159,7 @@ pub(super) fn execute(
     let based = footings::execute(e, options, cancel, document, &mut unchecked)?;
     let tied = straps::execute(e, options, cancel, document, &mut unchecked)?;
     let moved = deflections::execute(e, options, &built, cancel, document)?;
-    let [sheared, joined] = capacity::execute(e, options, &built, cancel, document)?;
+    let [sheared, joined] = capacity::execute(e, options, &built, &pushes, cancel, document)?;
     document["concrete_sections"] = json!(sections);
     document["concrete_members"] = json!(found);
     if !strips.is_empty() {
@@ -303,32 +306,43 @@ pub(super) fn length(e: &input::Execution, bar: Bar<'_>) -> Result<f64, Failure>
 
 /// Forces that load a bar in every case and combination of its check.
 fn demands<'a>(
-    e: &input::Execution,
-    options: &Options,
+    (e, options): (&'a input::Execution, &'a Options),
     check: &'a Check,
     bar: Bar<'_>,
     document: &Value,
     staged: &tendons::Tendons<'_>,
+    pushes: &Pushes<'a>,
 ) -> Result<Demands<'a>, Failure> {
-    let read = |names: &'a [String], slender: bool| -> Result<Vec<Forces<'a>>, Failure> {
+    let read = |names: &'a [String], strength: bool| -> Result<Vec<Forces<'a>>, Failure> {
         let mut all = Vec::new();
         for name in names {
             let found = forces(document, name, bar)?;
-            let mut found = Cuts::new(&check.bars, length(e, bar)?).places(found);
-            staged.count(e, options, check, bar, document, &mut found)?;
-            if let (Some(Object(input)), true) = (&check.slenderness, slender) {
-                slenderness::bend(input, length(e, bar)?, &mut found).map_err(|e| {
-                    within(format!("In {bar}, {name}"))(e.with("case", name.as_str()))
-                })?;
+            let found = Cuts::new(&check.bars, length(e, bar)?).places(found);
+            let member = match bar {
+                Bar::Member(id, _) => Some(id),
+                Bar::Strip(_) => None,
+            };
+            for state in pushes.states(member.as_slice(), document, name, strength)? {
+                let mut found = found.clone();
+                if let Some(id) = member {
+                    state.add(id, &mut found)?;
+                }
+                staged.count(e, options, check, bar, document, &mut found)?;
+                if let (Some(Object(input)), true) = (&check.slenderness, strength) {
+                    slenderness::bend(input, length(e, bar)?, &mut found).map_err(|e| {
+                        within(format!("In {bar}, {name}"))(e.with("case", name.as_str()))
+                    })?;
+                }
+                if let Some([from, to]) = check.range {
+                    found.retain(|f| from <= f.position && f.position <= to);
+                }
+                if found.is_empty() {
+                    let message =
+                        format!("concrete_design: {name} has no station of {bar} in range.");
+                    return Err(EngineError::new("ENG-E-0010", message).into());
+                }
+                all.extend(found);
             }
-            if let Some([from, to]) = check.range {
-                found.retain(|f| from <= f.position && f.position <= to);
-            }
-            if found.is_empty() {
-                let message = format!("concrete_design: {name} has no station of {bar} in range.");
-                return Err(EngineError::new("ENG-E-0010", message).into());
-            }
-            all.extend(found);
         }
         Ok(all)
     };
@@ -567,5 +581,6 @@ fn place(f: &Forces<'_>) -> Value {
     if let Some(side) = f.side {
         place["side"] = json!(side);
     }
+    infills::write(&mut place, &f.infills);
     place
 }

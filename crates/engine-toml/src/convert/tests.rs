@@ -1340,6 +1340,7 @@ fn published_analysis_fixtures_keep_their_branch() {
         "masonry-design.json",
         "masonry-confinement.json",
         "masonry-shared-ties.json",
+        "masonry-infill-push.json",
         "slopes.json",
         "reinforced-slopes.json",
         "earth-dam.json",
@@ -1411,7 +1412,12 @@ fn published_analysis_fixtures_keep_their_branch() {
             "{name}"
         );
         assert_eq!(back["foundations"], source["foundations"], "{name}");
-        assert_eq!(back["concrete_design"], source["concrete_design"], "{name}");
+        assert_eq!(back["model"]["struts"], source["model"]["struts"], "{name}");
+        assert_eq!(
+            with_floats(&back["concrete_design"]),
+            with_floats(&source["concrete_design"]),
+            "{name}"
+        );
         assert_eq!(back["steel_design"], source["steel_design"], "{name}");
         assert_eq!(
             with_floats(&back["connection_design"]),

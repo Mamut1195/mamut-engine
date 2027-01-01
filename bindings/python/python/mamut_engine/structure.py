@@ -148,6 +148,7 @@ class Structure:
         self._stories: list[dict[str, Any]] = []
         self._groups: list[dict[str, Any]] = []
         self._strips: list[dict[str, Any]] = []
+        self._struts: list[dict[str, Any]] = []
         self._shell_beds: list[dict[str, Any]] = []
         self._member_beds: list[dict[str, Any]] = []
         self._shell_materials: list[dict[str, Any]] = []
@@ -783,6 +784,15 @@ class Structure:
             strip["positions"] = [float(p) for p in positions]
         self._strips.append(strip)
 
+    def strut(self, id: str, members: Sequence[int]) -> None:
+        """Hace que las dos barras que cruzan un vano trabajen como un solo puntal.
+
+        members: dos barras articuladas, cada una con la mitad del área del puntal. En cada caso
+        y combinación de static_linear, la que se comprime al ladearse el vano lleva toda la fuerza y la
+        otra, ninguna; case(...).struts da cuál y cuánta. Los demás análisis lo rechazan.
+        Requiere allow_experimental."""
+        self._struts.append({"id": id, "members": _ids(members)})
+
     def mass(self, node: int, *, ux: Value = 0.0, uy: Value = 0.0, uz: Value = 0.0,
              rx: Value = 0.0, ry: Value = 0.0, rz: Value = 0.0) -> None:
         """Añade masa al nudo en cada GDL; en los giros, masa por longitud al cuadrado."""
@@ -1026,7 +1036,8 @@ class Structure:
                            ("base_springs", self._base_springs),
                            ("isolators", self._isolators), ("shells", self._shells),
                            ("stories", self._stories), ("groups", self._groups),
-                           ("strips", self._strips), ("shell_beds", self._shell_beds),
+                           ("strips", self._strips), ("struts", self._struts),
+                           ("shell_beds", self._shell_beds),
                            ("member_beds", self._member_beds),
                            ("shell_materials", self._shell_materials),
                            ("shell_sections", self._shell_sections), ("hinges", self._hinges)):
@@ -1064,6 +1075,7 @@ class Structure:
         concrete_walls, concrete_strips, concrete_trusses, concrete_slabs, concrete_footings y
         concrete_straps, el de muros, bandas, celosías, losas, zapatas y vigas de enlace. modal,
         buckling, random_vibration y footfall no dan fuerzas que actúen juntas y lo omiten.
+        infill_pushes suma a las barras lo que empujan los rellenos de masonry_design.
         Requiere allow_experimental."""
         self._reads_si("concrete_design")
         self._concrete_design = deepcopy(cast("dict[str, Any]", design))

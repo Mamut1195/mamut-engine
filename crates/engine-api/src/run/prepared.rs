@@ -144,6 +144,9 @@ impl PreparedLinear {
         if !execution.load_envelopes.is_empty() {
             return Err(rejected("prepare does not accept load_envelopes; use run"));
         }
+        if !execution.struts.is_empty() {
+            return Err(rejected("prepare does not accept model.struts; use run"));
+        }
         if execution.foundations.is_some() {
             return Err(rejected("prepare does not accept foundations; use run"));
         }

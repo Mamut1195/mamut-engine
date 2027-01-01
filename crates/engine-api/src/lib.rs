@@ -11,6 +11,7 @@ mod composite_beams;
 mod concrete_capacity;
 mod concrete_deflections;
 mod concrete_footings;
+mod concrete_infills;
 mod concrete_line;
 mod concrete_members;
 mod concrete_punching;
@@ -78,6 +79,7 @@ mod steel_members;
 mod stories;
 mod strips;
 mod structure;
+mod struts;
 mod tanks;
 mod usage;
 mod vibration;
@@ -103,12 +105,12 @@ pub use results::{
     FootingFlexibility, FootingPressure, FootingPullout, FootingPunching, FootingSettlement,
     FootingShear, FootingSpring, FootingSprings, FootingStation, FootingStress, Force, GroundAlong,
     GroundStation, GroupConcrete, GroupResults, HeelPull, HingeMoment, HingeState, HistoryParts,
-    HistoryPeak, InfiniteSlope, IsolatorState, JointEccentricity, JointShear, JointStrength,
-    JointStress, LineSag, LineSection, LineSpan, LineState, LineSwing, LineTension, LineTower,
-    LiquefactionLayer, LiquefactionLowest, LiquefactionProfile, LiquefactionResult, MasonryArch,
-    MasonryBuilding, MasonryBuildingPier, MasonryBuildingWall, MasonryCurvePoint, MasonryEndForces,
-    MasonryFacade, MasonryGoverning, MasonryInfill, MasonryInfillFrame, MasonryMechanism,
-    MasonryModes, MasonryPanel, MasonryPerforatedWall, MasonryPiece, MasonryPier,
+    HistoryPeak, InfillPart, InfiniteSlope, IsolatorState, JointEccentricity, JointShear,
+    JointStrength, JointStress, LineSag, LineSection, LineSpan, LineState, LineSwing, LineTension,
+    LineTower, LiquefactionLayer, LiquefactionLowest, LiquefactionProfile, LiquefactionResult,
+    MasonryArch, MasonryBuilding, MasonryBuildingPier, MasonryBuildingWall, MasonryCurvePoint,
+    MasonryEndForces, MasonryFacade, MasonryGoverning, MasonryInfill, MasonryInfillFrame,
+    MasonryMechanism, MasonryModes, MasonryPanel, MasonryPerforatedWall, MasonryPiece, MasonryPier,
     MasonryPierDemand, MasonryPierForces, MasonryPierSize, MasonryResults, MasonrySlenderDemand,
     MasonrySlenderState, MasonrySlenderWall, MasonryStory, MasonryStoryCase, MasonryStrutModes,
     MasonryWallDemand, MasonryWallForces, MasonryWorst, MemberGround, MemberGroundPeaks,
@@ -138,9 +140,9 @@ pub use results::{
     SolidReduction, SolidResults, SolidStage, SolidState, SolidStressPeak, SolidStressPoint,
     SolidStresses, SolidTrial, Station, StationBars, StationShear, SteelCheck, SteelMember,
     SteelProfile, SteelSpan, Story, StoryForce, StoryGroup, StoryResults, StoryStiffness,
-    StoryTorsion, StrainRange, StrapDiagram, StrapStation, StripResults, SupportForce, SupportPeak,
-    TimeHistory, TrussBarForce, TrussNodeUse, TrussOutside, Unresisted, WallPoint, WallPressure,
-    WallSection, WallSway,
+    StoryTorsion, StrainRange, StrapDiagram, StrapStation, StripResults, StrutForce, SupportForce,
+    SupportPeak, TimeHistory, TrussBarForce, TrussNodeUse, TrussOutside, Unresisted, WallPoint,
+    WallPressure, WallSection, WallSway,
 };
 pub use results::{
     BeamPeak, CompositeBeamLoad, CompositeBeamPart, CompositeBeamResults, CompositeBeamStation,

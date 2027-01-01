@@ -4,6 +4,7 @@ use engine_api::{run, CancelToken, Status};
 use engine_core::math;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::f64::consts::PI;
 
 const FIXTURE: &str = include_str!("../fixtures/input/valid/masonry-design.json");
 const NAMES: [&str; 3] = ["1.35G", "G+1.5W", "G-1.5W"];
@@ -1269,4 +1270,765 @@ fn mistakes_of_a_shared_tie_say_where_they_are() {
         own.push(first);
     };
     rejected(&shell, "shared tie corner: walls A and B both have element");
+}
+
+// ---------------------------------------------------------------- infills that push their frame
+
+const PUSH: &str = include_str!("../fixtures/input/valid/masonry-infill-push.json");
+
+/// Clear panel of 5.60 × 3.25 m in a bay of 6 × 3.5.
+const PANEL: [f64; 2] = [5.6, 3.25];
+const EA: f64 = 3e9 * 0.06;
+
+fn six(value: &Value) -> [f64; 6] {
+    [0, 1, 2, 3, 4, 5].map(|i| number(&value[i]))
+}
+
+/// Axial force of a member of two nodes, positive in tension.
+fn axial(case: &Value, id: u32) -> f64 {
+    number(&named(&case["members"], "id", &json!(id))["stations"][0]["forces_local"][0])
+}
+
+fn strut<'a>(case: &'a Value, id: &str) -> (&'a Value, f64) {
+    let found = named(&case["struts"], "id", &json!(id));
+    (&found["member"], number(&found["force"]))
+}
+
+/// The pinned frame of the request: all of the couple goes to the column that is pushed, and
+/// all of the shear to one foot, in both senses.
+#[test]
+fn a_pair_of_halves_is_one_strut() {
+    let mut input = parse(PUSH);
+    let design = ["concrete_design", "masonry_design"];
+    for key in design {
+        input.as_object_mut().unwrap().remove(key);
+    }
+    for member in input["model"]["members"].as_array_mut().unwrap() {
+        member["element"] = json!("truss3d.linear");
+        member.as_object_mut().unwrap().remove("orientation");
+    }
+    for section in input["model"]["sections"].as_array_mut().unwrap() {
+        let properties = section["properties"].as_array_mut().unwrap();
+        properties.retain(|p| p["name"] == "A");
+    }
+    for support in input["model"]["supports"].as_array_mut().unwrap() {
+        support["restrained"] = json!(["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]);
+    }
+    let node = |id: u32| json!({"id": format!("held {id}"), "node": id, "restrained": ["Uy", "Rx", "Ry", "Rz"]});
+    for id in [3, 4] {
+        input["model"]["supports"]
+            .as_array_mut()
+            .unwrap()
+            .push(node(id));
+    }
+    input["cases"] = json!([{"name": "E", "loads": [{"node": 3,
+        "values": [{"dof": "Ux", "value": 80e3}]}]}]);
+    input["combinations"] = json!([{"id": "-2E", "terms": [{"case": "E", "factor": -2}]}]);
+    let document = solved(&input);
+    let couple = 80e3 * 3.5 / 6.0;
+    let diagonal = 80e3 * math::hypot(6.0, 3.5) / 6.0;
+    let check = |case: &Value, pulled: u32, idle: [u32; 2], works: u32, foot: usize, times: f64| {
+        near(axial(case, pulled), times * couple, 1e-9);
+        for id in idle {
+            assert!(axial(case, id).abs() < 1e-6 * couple);
+        }
+        let (member, force) = strut(case, "bay");
+        assert_eq!(*member, works);
+        near(force, times * diagonal, 1e-9);
+        let across = |i: usize| number(&case["nodes"][i]["reactions"][0]);
+        near(across(foot).abs(), times * 80e3, 1e-9);
+        assert!(across(1 - foot).abs() < 1e-3);
+    };
+    check(&document["cases"][0], 1, [2, 4], 5, 1, 1.0);
+    check(results(&document, "-2E"), 2, [1, 5], 4, 0, 2.0);
+    // Without the pair, each half takes about one half, and the couple is the same.
+    input["model"].as_object_mut().unwrap().remove("struts");
+    let halves = solved(&input);
+    let [pulled, pushed] = [1, 2].map(|id| axial(&halves["cases"][0], id));
+    near(pulled - pushed, couple, 1e-9);
+    near(pulled, couple / 2.0, 2e-2);
+}
+
+/// Two bays with different columns: the frame without diagonals, pushed by the struts at its
+/// nodes, has the same displacements and forces, and each strut follows the sway of its bay.
+#[test]
+fn the_frame_is_in_equilibrium_with_its_struts() {
+    let mut input = parse(PUSH);
+    for key in ["concrete_design", "masonry_design"] {
+        input.as_object_mut().unwrap().remove(key);
+    }
+    let all = json!(["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]);
+    let model = &mut input["model"];
+    let add = |model: &mut Value, key: &str, value: Value| {
+        model[key].as_array_mut().unwrap().push(value);
+    };
+    for (id, z) in [(5, 0.0), (6, 3.5)] {
+        add(
+            model,
+            "nodes",
+            json!({"id": id, "dim": "D3", "coordinates": [10.0, 0.0, z], "dofs": all}),
+        );
+    }
+    add(
+        model,
+        "supports",
+        json!({"id": "c", "node": 5, "restrained": all}),
+    );
+    for (id, nodes, section, up) in [
+        (6, [5, 6], "40x40", [1, 0, 0]),
+        (7, [4, 6], "beam", [0, 0, 1]),
+    ] {
+        add(
+            model,
+            "members",
+            json!({"id": id, "nodes": nodes, "section": section,
+            "law": "concrete", "orientation": up}),
+        );
+    }
+    for (id, nodes) in [(8, [6, 2]), (9, [5, 4])] {
+        add(
+            model,
+            "members",
+            json!({"id": id, "nodes": nodes, "section": "half",
+            "law": "masonry", "element": "truss3d.linear"}),
+        );
+    }
+    add(model, "struts", json!({"id": "next", "members": [8, 9]}));
+    // A diagonal that gets warm has its own change of length besides that of the pair.
+    input["cases"][0]["temperature_loads"] =
+        json!([{"member": 4, "alpha_per_kelvin": 1e-5, "delta_t_kelvin": 10}]);
+    input["load_envelopes"] = json!([{"id": "all", "of": ["G", "E", "G+E", "G-E"], "stations": 5}]);
+    let document = solved(&input);
+    let coordinates = |id: u32| {
+        let node = named(&input["model"]["nodes"], "id", &json!(id));
+        [0, 2].map(|i| number(&node["coordinates"][i]))
+    };
+    let (g, e) = (&input["cases"][0], &input["cases"][1]);
+    for (name, factors) in [("G", [1.0, 0.0]), ("E", [0.0, 1.0]), ("G-E", [1.0, -1.0])] {
+        let own = list(&document["cases"]).iter().find(|c| c["case"] == name);
+        let case = own.unwrap_or_else(|| results(&document, name));
+        let mut alone = input.clone();
+        let removed = alone.as_object_mut().unwrap();
+        removed.remove("load_envelopes");
+        alone["model"].as_object_mut().unwrap().remove("struts");
+        let members = alone["model"]["members"].as_array_mut().unwrap();
+        members.retain(|m| m["section"] != "half");
+        let mut loads = Vec::new();
+        for (id, pair) in [("bay", [4, 5]), ("next", [8, 9])] {
+            let (member, force) = strut(case, id);
+            let idle = pair.into_iter().find(|i| *member != *i).unwrap();
+            assert!(axial(case, idle).abs() < 1e-9 * force.max(1e3));
+            near(-axial(case, member.as_u64().unwrap() as u32), force, 1e-9);
+            // E·A of a half over its length, times how much more one shortens than the other.
+            let mut change = [0.0; 2];
+            for (change, id) in change.iter_mut().zip(pair) {
+                let nodes = &named(&input["model"]["members"], "id", &json!(id))["nodes"];
+                let [a, b] = [0, 1].map(|i| nodes[i].as_u64().unwrap() as u32);
+                let (p, q) = (coordinates(a), coordinates(b));
+                let length = math::hypot(q[0] - p[0], q[1] - p[1]);
+                let along = [0, 1].map(|i| (q[i] - p[i]) / length);
+                let moved = |id: u32| {
+                    let node = named(&case["nodes"], "id", &json!(id));
+                    along[0] * number(&node["displacements"][0])
+                        + along[1] * number(&node["displacements"][2])
+                };
+                *change = EA * (moved(b) - moved(a)) / length;
+                if id == 4 {
+                    *change -= factors[0] * EA * 1e-4;
+                }
+                if *member == id {
+                    for (node, sign) in [(a, -1.0), (b, 1.0)] {
+                        loads.push(json!({"node": node, "values": [
+                            {"dof": "Ux", "value": sign * force * along[0]},
+                            {"dof": "Uz", "value": sign * force * along[1]}]}));
+                    }
+                }
+            }
+            near((change[0] - change[1]).abs(), force, 1e-8);
+        }
+        let mut own = g.clone();
+        own.as_object_mut().unwrap().remove("temperature_loads");
+        alone["cases"] = json!([own, e, {"name": "S", "loads": loads}]);
+        alone["combinations"] = json!([{"id": "all", "terms": [
+            {"case": "G", "factor": factors[0]}, {"case": "E", "factor": factors[1]},
+            {"case": "S", "factor": 1}]}]);
+        let alone = solved(&alone);
+        let alone = results(&alone, "all");
+        let size = 2e5;
+        for member in list(&alone["members"]) {
+            let same = named(&case["members"], "id", &member["id"]);
+            for (a, b) in list(&member["end_forces_local"])
+                .iter()
+                .zip(list(&same["end_forces_local"]))
+            {
+                assert!(
+                    (number(a) - number(b)).abs() < 1e-8 * size,
+                    "{name} {a} {b}"
+                );
+            }
+        }
+        for node in list(&alone["nodes"]) {
+            let same = named(&case["nodes"], "id", &node["id"]);
+            for (a, b) in six(&node["displacements"])
+                .into_iter()
+                .zip(six(&same["displacements"]))
+            {
+                assert!((a - b).abs() < 1e-11, "{name} {a} {b}");
+            }
+        }
+    }
+    // The cases of the pairs are nowhere, and the envelope takes the corrected forces.
+    assert_eq!(list(&document["cases"]).len(), 2);
+    let envelope = &document["load_envelopes"][0]["members"][1]["stations"];
+    for (at, station) in list(envelope).iter().enumerate() {
+        let all = ["G", "E", "G+E", "G-E"].map(|name| {
+            let own = list(&document["cases"]).iter().find(|c| c["case"] == name);
+            let case = own.unwrap_or_else(|| results(&document, name));
+            let rows = list(&case["members"][1]["stations"]);
+            let row = rows
+                .iter()
+                .find(|s| number(&s["position"]) == at as f64 / 4.0);
+            number(&row.unwrap()["forces_local"][0])
+        });
+        let most = all.into_iter().fold(f64::NEG_INFINITY, f64::max);
+        let text = station.to_string();
+        let found = number(&station["maximum"]["rows"][0][0]);
+        assert!((found - most).abs() < 1e-3, "{text} {most}");
+    }
+}
+
+/// Clear part of a member with both ends fixed and the strut as a load of the analysis, N in
+/// global axes: `[Vy, Vz, My, Mz]` at even places from end to end.
+fn loaded(
+    input: &Value,
+    id: u32,
+    clear: [f64; 2],
+    load: [f64; 2],
+    force: [f64; 3],
+    count: usize,
+) -> Vec<[f64; 4]> {
+    let member = named(&input["model"]["members"], "id", &json!(id));
+    let ends = [0, 1].map(|i| {
+        let node = named(&input["model"]["nodes"], "id", &member["nodes"][i]);
+        [0, 1, 2].map(|k| number(&node["coordinates"][k]))
+    });
+    let sides = [0, 1, 2].map(|k| ends[1][k] - ends[0][k]);
+    let length = math::sqrt(sides.iter().map(|s| s * s).sum::<f64>());
+    let all = json!(["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]);
+    let size = clear[1] - clear[0];
+    let node = |id: u32, x: f64| {
+        let at = [0, 1, 2].map(|k| ends[0][k] + x / length * sides[k]);
+        json!({"id": id, "dim": "D3", "coordinates": at, "dofs": all})
+    };
+    let mut alone = input.clone();
+    for key in ["concrete_design", "masonry_design"] {
+        alone.as_object_mut().unwrap().remove(key);
+    }
+    // The second member, without loads, gives the analysis something to solve.
+    let bar = |id: u32, nodes: [u32; 2]| {
+        json!({"id": id, "nodes": nodes, "section": member["section"],
+            "law": member["law"], "orientation": member["orientation"]})
+    };
+    alone["model"] = json!({"axes": "Z-up",
+        "nodes": [node(1, clear[0]), node(2, clear[1]), node(3, clear[1] + 1.0)],
+        "members": [bar(1, [1, 2]), bar(2, [2, 3])],
+        "sections": input["model"]["sections"], "laws": input["model"]["laws"], "masses": [],
+        "supports": [{"id": "a", "node": 1, "restrained": all},
+            {"id": "b", "node": 2, "restrained": all}]});
+    let each = force.map(|f| f / (load[1] - load[0]));
+    alone["cases"] = json!([{"name": "S", "loads": [], "member_trapezoidal_loads": [{"member": 1,
+        "start": (load[0] - clear[0]) / size, "end": (load[1] - clear[0]) / size,
+        "force_per_length_start": each, "force_per_length_end": each}]}]);
+    alone["combinations"] = json!([]);
+    alone["load_envelopes"] = json!([{"id": "e", "of": ["S"], "stations": count}]);
+    let found = solved(&alone);
+    let stations = list(&found["load_envelopes"][0]["members"][0]["stations"]).iter();
+    let row = |s: &Value| [1, 2, 4, 5].map(|i| number(&s["maximum"]["rows"][i][i]));
+    stations.map(row).collect()
+}
+
+/// Bay at 30° from X, with a column and the beam drawn from the other end and other local axes.
+fn turned(input: &mut Value) {
+    let (c, s) = (math::cos(PI / 6.0), 0.5);
+    for node in input["model"]["nodes"].as_array_mut().unwrap() {
+        let x = number(&node["coordinates"][0]);
+        node["coordinates"][0] = json!(x * c);
+        node["coordinates"][1] = json!(x * s);
+    }
+    for case in input["cases"].as_array_mut().unwrap() {
+        for load in case["loads"].as_array_mut().unwrap() {
+            if load["values"][0]["dof"] == "Ux" {
+                let value = number(&load["values"][0]["value"]);
+                load["values"] = json!([{"dof": "Ux", "value": value * c},
+                    {"dof": "Uy", "value": value * s}]);
+            }
+        }
+    }
+    let members = input["model"]["members"].as_array_mut().unwrap();
+    members[0]["orientation"] = json!([c, s, 0.0]);
+    members[1]["orientation"] = json!([-c, -s, 0.0]);
+    members[1]["nodes"] = json!([4, 2]);
+    members[2]["nodes"] = json!([4, 3]);
+    let frame = input["concrete_design"]["infill_pushes"][0]["frame"]
+        .as_array_mut()
+        .unwrap();
+    frame[1]["clear"] = json!([0.25, 3.5]);
+}
+
+/// The push on each member is that of the strut, as a load of the analysis, in both senses. The
+/// one that leans on the head of a column leans on the foot of the other, and both push outward.
+#[test]
+fn an_infill_pushes_as_a_load_beside_the_corners() {
+    for turn in [false, true] {
+        let mut input = parse(PUSH);
+        let [mut foot, mut head] = [[0.0, 0.0, 0.0], [6.0, 0.0, 0.0]];
+        if turn {
+            turned(&mut input);
+            (foot, head) = ([0.0; 3], [6.0 * math::cos(PI / 6.0), 3.0, 0.0]);
+        }
+        let out = [0, 1, 2].map(|k| (head[k] - foot[k]) / 6.0);
+        // Steps of 25 mm in the columns and 50 mm in the beam.
+        let counts = [141, 141, 121];
+        for (check, count) in input["concrete_design"]["members"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(counts)
+        {
+            check["stations"] = json!({"count": count});
+        }
+        let document = solved(&input);
+        let d = math::hypot(PANEL[0], PANEL[1]);
+        let strut_width = 0.8;
+        let (tilt, turned_by) = (math::atan2(PANEL[1], PANEL[0]), math::asin(strut_width / d));
+        let seats = [
+            strut_width / math::cos(tilt - turned_by),
+            strut_width / math::sin(tilt + turned_by),
+        ];
+        // The diagonal that works, and the ends where it leans: the head of column 1 or its foot.
+        for (name, works) in [("G+E", 5), ("G-E", 4)] {
+            let case = results(&document, name);
+            let (member, force) = strut(case, "bay");
+            assert_eq!(*member, works);
+            let (across, up) = (force * PANEL[0] / d, force * PANEL[1] / d);
+            let first = works == 5;
+            // Distance from the foot of the columns and from the first column along the beam.
+            let column = |top: bool| {
+                if top {
+                    [3.25 - seats[0], 3.25]
+                } else {
+                    [0.0, seats[0]]
+                }
+            };
+            let beam = if first {
+                [0.2, 0.2 + seats[1]]
+            } else {
+                [5.8 - seats[1], 5.8]
+            };
+            let pushes = [
+                (
+                    1,
+                    [0.0, 3.25],
+                    column(first),
+                    out.map(|c| -c * across),
+                    false,
+                ),
+                (
+                    2,
+                    [0.0, 3.25],
+                    column(!first),
+                    out.map(|c| c * across),
+                    turn,
+                ),
+                (3, [0.2, 5.8], beam, [0.0, 0.0, up], turn),
+            ];
+            for (k, (id, clear, load, force, backward)) in pushes.into_iter().enumerate() {
+                let whole = if id == 3 { 6.0 } else { 3.5 };
+                let step = whole / (counts[k] - 1) as f64;
+                let flip = |[a, b]: [f64; 2]| {
+                    if backward {
+                        [whole - b, whole - a]
+                    } else {
+                        [a, b]
+                    }
+                };
+                let (clear, load) = (flip(clear), flip(load));
+                let places = ((clear[1] - clear[0]) / step + 1.5) as usize;
+                let hand = loaded(&input, id, clear, load, force, places);
+                let checks = &document["concrete_members"];
+                let record = named(checks, "member", &json!(id));
+                let analysis = named(&case["members"], "id", &json!(id));
+                let size = math::hypot(force[2], math::hypot(force[0], force[1]));
+                for (i, hand) in hand.iter().enumerate() {
+                    let at = (clear[0] + i as f64 * step) / whole;
+                    let mut own = list(&record["stations"]).iter();
+                    let station = own
+                        .find(|s| s["from"] == name && (number(&s["position"]) - at).abs() < 1e-9);
+                    let station = station.unwrap();
+                    let part = &station["infills"][0];
+                    assert_eq!(part["id"], "bay");
+                    let found = [&part["shear"], &part["moment"]]
+                        .map(|v| [number(&v[0]), number(&v[1])])
+                        .concat();
+                    for (a, b) in found.iter().zip(hand) {
+                        assert!((a - b).abs() < 1e-9 * size, "{name} {id} {at}: {a} {b}");
+                    }
+                    // What the check compares has both, and the shear goes on to the nodes.
+                    let mut rows = list(&analysis["stations"]).iter();
+                    let same = rows.find(|s| (number(&s["position"]) - at).abs() < 1e-9);
+                    let row = six(&same.unwrap()["forces_local"]);
+                    let total = [
+                        number(&station["shear"]["shear"][0]),
+                        number(&station["shear"]["shear"][1]),
+                        number(&station["force"][1]),
+                        number(&station["force"][2]),
+                    ];
+                    for (i, k) in [1, 2, 4, 5].into_iter().enumerate() {
+                        assert!((total[i] - row[k] - hand[i]).abs() < 1e-9 * size);
+                    }
+                }
+                // Both shears that a member takes add up to its part of the strut.
+                let ends = [&hand[0], &hand[hand.len() - 1]];
+                let jump = [0, 1].map(|i| ends[0][i] - ends[1][i]);
+                near(math::hypot(jump[0], jump[1]), size, 1e-9);
+            }
+        }
+    }
+}
+
+/// The numbers of the request: 57.885 kN along the diagonal push 50.06 kN on each column and
+/// 29.05 kN on the beam, and capacity design takes the strength of the strut to both sides.
+#[test]
+fn the_push_has_the_parts_of_the_strut() {
+    let mut input = parse(PUSH);
+    let masonry_strength = {
+        let mut infill = input["masonry_design"]["infills"][0].clone();
+        infill["frame"] = json!({"column_length": 3.25, "beam_length": 5.6, "overstrength": 1.0});
+        let found = masonry(&input, json!({"infills": [infill]}));
+        number(&found["infills"][0]["frame"]["force"])
+    };
+    input["concrete_design"]["infill_pushes"][0]["overstrength"] =
+        json!(57.885e3 / masonry_strength);
+    let document = solved(&input);
+    for (i, sum) in [
+        (0, 50.06e3),
+        (1, 50.06e3),
+        (2, 57.885e3 * 3.25 / math::hypot(5.6, 3.25)),
+    ] {
+        let stations = list(&document["concrete_members"][i]["stations"]);
+        // None, one sense, and the other one.
+        let mut senses = [0; 3];
+        let mut ends: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        for station in stations.iter().filter(|s| s["from"] == "G+E") {
+            let Some(part) = station["infills"].get(0) else {
+                senses[0] += 1;
+                continue;
+            };
+            let shear = number(&part["shear"][1]);
+            let side = if number(&station["position"]) == 0.0 {
+                senses[1] += 1;
+                format!("start {}", senses[1])
+            } else if number(&station["position"]) == 1.0 {
+                senses[2] += 1;
+                format!("start {}", senses[2])
+            } else {
+                continue;
+            };
+            ends.entry(side).or_default().push(shear);
+        }
+        assert!(senses[0] > 0 && senses[1] == 2 && senses[2] == 2);
+        for shears in ends.values() {
+            near((shears[0] - shears[1]).abs(), sum, 1e-4);
+        }
+        // The heavier end changes with the sense.
+        let first = |key: &str| ends[key][0].abs() > ends[key][1].abs();
+        assert_ne!(first("start 1"), first("start 2"));
+    }
+}
+
+/// Hinges at both ends of a column leave the push of a simply supported member.
+#[test]
+fn capacity_shear_adds_the_push_between_the_hinges() {
+    let mut input = parse(PUSH);
+    for section in input["concrete_design"]["sections"].as_array_mut().unwrap() {
+        section["hinge"] = json!({"crushing": 0.003});
+    }
+    let sway = json!([{"id": "C1", "members": [1], "axis": "y", "strength": ["G-E"]}]);
+    input["concrete_design"]["capacity_shears"] = sway;
+    let with = solved(&input);
+    let force = strut(results(&with, "G-E"), "bay").1;
+    let d = math::hypot(PANEL[0], PANEL[1]);
+    let tilt = math::atan2(PANEL[1], PANEL[0]) - math::asin(0.8 / d);
+    let seat = 0.8 / math::cos(tilt);
+    // It leans on the foot, over the hinge of x = 0.
+    let hand = force * PANEL[0] / d * (1.0 - seat / 2.0 / 3.5);
+    let found = &with["concrete_capacity_shears"][0];
+    assert_eq!(number(&found["position"]), 0.0);
+    near(number(&found["loads"]).abs(), hand, 1e-9);
+    assert_eq!(found["infills"][0]["id"], "bay");
+    let design = input["concrete_design"].as_object_mut();
+    design.unwrap().remove("infill_pushes");
+    input.as_object_mut().unwrap().remove("masonry_design");
+    let without = &solved(&input)["concrete_capacity_shears"][0];
+    near(
+        number(&found["shear"]).abs() - number(&without["shear"]).abs(),
+        hand,
+        1e-9,
+    );
+}
+
+/// With a spectrum the halves stay, the strut is the difference between their extremes, and it
+/// leans to both sides. With one mode it is the same frame with its loads and a true strut, but
+/// for the columns, which the halves shorten and stretch by the same.
+#[test]
+fn a_spectrum_pushes_to_both_sides() {
+    let mut plane = parse(PUSH);
+    for id in [3, 4] {
+        let held = json!({"id": format!("held {id}"), "node": id, "restrained": ["Uy"]});
+        let supports = plane["model"]["supports"].as_array_mut();
+        supports.unwrap().push(held);
+    }
+    let mut input = plane.clone();
+    input["model"].as_object_mut().unwrap().remove("struts");
+    let mass = |id: u32, value: f64| {
+        let values = ["Ux", "Uy", "Uz"].map(|dof| json!({"dof": dof, "value": value}));
+        json!({"id": format!("m{id}"), "node": id, "values": values})
+    };
+    input["model"]["masses"] = json!([mass(3, 20e3), mass(4, 9e3)]);
+    input["combinations"] = json!([]);
+    let spectrum = json!([{"pairs": [[0.0, 3.0], [4.0, 3.0]], "damping": 0.05,
+        "units": "periodSecondsAccelerationMetersPerSecondSquared",
+        "interpolation": "linear", "extrapolation": "error"}]);
+    let options = |modes: u32| {
+        json!([{"method": "responseSpectrum", "options": {"mode_count": modes,
+        "mass_kind": "lumped", "modal_combination": "cqc", "directional_combination": "srss",
+        "directional_factors": [1.0], "directions": [{"direction": [1.0, 0.0, 0.0],
+            "residual_acceleration": 0.0, "spectra": spectrum}],
+        "combinations": [{"id": "S", "static_loads": [{"case": "G", "factor": 1.0}],
+            "spectrum_factor": 1.0}]}}])
+    };
+    input["analyses"] = options(4);
+    for check in input["concrete_design"]["members"].as_array_mut().unwrap() {
+        check["strength"] = json!(["S"]);
+    }
+    let document = solved(&input);
+    let case = &document["seismic_combinations"][0];
+    let range = |id: u32| ["minimum", "maximum"].map(|side| axial(&case[side], id));
+    let (a, b) = (range(4), range(5));
+    let forces = [b[1] - a[0], a[1] - b[0]];
+    let d = math::hypot(PANEL[0], PANEL[1]);
+    let record = &document["concrete_members"][0];
+    let analysis = |side: &str, x: f64| {
+        let member = named(&case[side]["members"], "id", &json!(1));
+        let mut rows = list(&member["stations"]).iter();
+        let row = rows.find(|s| number(&s["position"]) == x).unwrap();
+        number(&row["forces_local"][2])
+    };
+    // All the pairs of an extreme of the analysis with a sense of the strut are there.
+    for side in ["maximum", "minimum"] {
+        for (x, toward) in [(0.0, -1.0), (1.0, 1.0)] {
+            let own = list(&record["stations"]).iter();
+            let own = own.filter(|s| s["side"] == side && number(&s["position"]) == x);
+            let own: Vec<_> = own.collect();
+            assert_eq!(own.len(), 3);
+            let ends = own.iter().filter(|s| !s["infills"].is_null());
+            let mut sum: f64 = 0.0;
+            for station in ends {
+                let part = number(&station["infills"][0]["shear"][1]);
+                near(
+                    number(&station["shear"]["shear"][1]),
+                    analysis(side, x) + part,
+                    1e-9,
+                );
+                // Outward at either end.
+                sum = sum.max(part * toward);
+            }
+            // The near end takes most of the strut that leans there.
+            let force = if x == 0.0 { forces[0] } else { forces[1] };
+            let whole = force * PANEL[0] / d;
+            assert!(sum > 0.9 * whole && sum < whole, "{sum} {whole}");
+        }
+    }
+    let worst = number(&record["stirrups"]["utilization"]);
+    let most = list(&record["stations"])
+        .iter()
+        .map(|s| number(&s["shear"]["stirrups"]));
+    near(worst, most.fold(0.0, f64::max), 1e-12);
+    // Each mode as a static load, with its sense, in the frame with a true strut.
+    input["analyses"] = options(1);
+    input["cases"][0] = json!({"name": "G", "loads": []});
+    let single = solved(&input);
+    let case = &single["seismic_combinations"][0]["maximum"];
+    let node = |id: u32| number(&named(&case["nodes"], "id", &json!(id))["displacements"][0]);
+    let omega = single["modes"][0]["frequency_hz"].as_f64().unwrap() * 2.0 * PI;
+    let force = |id: u32, mass: f64| {
+        json!({"node": id, "values":
+        [{"dof": "Ux", "value": mass * omega * omega * node(id)}]})
+    };
+    let mut still = plane;
+    still["cases"] = json!([{"name": "G", "loads": [force(3, 20e3), force(4, 9e3)]}]);
+    still["combinations"] = json!([{"id": "-G", "terms": [{"case": "G", "factor": -1}]}]);
+    for check in still["concrete_design"]["members"].as_array_mut().unwrap() {
+        check["strength"] = json!(["G", "-G"]);
+    }
+    let still = solved(&still);
+    for i in 0..3 {
+        let most = |d: &Value| {
+            let all = list(&d["concrete_members"][i]["stations"]).iter();
+            let shears = all.map(|s| number(&s["shear"]["shear"][1]).abs());
+            shears.fold(0.0, f64::max)
+        };
+        let (spectrum, static_one) = (most(&single), most(&still));
+        assert!(
+            spectrum > 0.98 * static_one && spectrum < 1.1 * static_one,
+            "{i}: {spectrum} {static_one}"
+        );
+    }
+}
+
+/// An interior column has an infill at each side, and both push it in the same sense of sway.
+#[test]
+fn a_column_between_two_infills_takes_both() {
+    let mut input = parse(PUSH);
+    let all = json!(["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"]);
+    let model = &mut input["model"];
+    let add = |value: &mut Value, more: Value| value.as_array_mut().unwrap().push(more);
+    for (id, z) in [(5, 0.0), (6, 3.5)] {
+        add(
+            &mut model["nodes"],
+            json!({"id": id, "dim": "D3", "coordinates": [12.0, 0.0, z], "dofs": all}),
+        );
+    }
+    add(
+        &mut model["supports"],
+        json!({"id": "c", "node": 5, "restrained": all}),
+    );
+    add(
+        &mut model["members"],
+        json!({"id": 6, "nodes": [5, 6], "section": "40x40", "law": "concrete",
+            "orientation": [1, 0, 0]}),
+    );
+    add(
+        &mut model["members"],
+        json!({"id": 7, "nodes": [4, 6], "section": "beam", "law": "concrete",
+            "orientation": [0, 0, 1]}),
+    );
+    for (id, nodes) in [(8, [2, 6]), (9, [5, 4])] {
+        add(
+            &mut model["members"],
+            json!({"id": id, "nodes": nodes, "section": "half", "law": "masonry",
+                "element": "truss3d.linear"}),
+        );
+    }
+    add(
+        &mut model["struts"],
+        json!({"id": "next", "members": [8, 9]}),
+    );
+    add(
+        &mut input["concrete_design"]["infill_pushes"],
+        json!({"id": "next", "infill": "panel", "members": [8, 9], "frame": [
+            {"members": [2], "clear": [0, 3.25]}, {"members": [6], "clear": [0, 3.25]}]}),
+    );
+    let document = solved(&input);
+    let case = results(&document, "G+E");
+    let d = math::hypot(PANEL[0], PANEL[1]);
+    let stations = list(&document["concrete_members"][1]["stations"]);
+    let parts = |x: f64| {
+        let mut own = stations.iter();
+        let own = own.find(|s| s["from"] == "G+E" && number(&s["position"]) == x);
+        let infills = &own.unwrap()["infills"];
+        ["bay", "next"].map(|id| number(&named(infills, "id", &json!(id))["shear"][1]))
+    };
+    let (foot, head) = (parts(0.0), parts(1.0));
+    for (i, id) in ["bay", "next"].into_iter().enumerate() {
+        let whole = strut(case, id).1 * PANEL[0] / d;
+        near((foot[i] - head[i]).abs(), whole, 1e-9);
+        // The first one leans on the foot, and the next one on the head, with the same sense.
+        let (near_end, far) = if i == 0 { (foot, head) } else { (head, foot) };
+        assert!(near_end[i] > 0.9 * whole && far[i] < 0.0);
+    }
+}
+
+#[test]
+fn mistakes_of_a_push_or_a_pair_say_where_they_are() {
+    let rejected = |change: &dyn Fn(&mut Value), text: &str| {
+        let mut input = parse(PUSH);
+        change(&mut input);
+        let report = format!("{:?}", engine_api::validate(&input.to_string()));
+        assert!(report.contains(text), "{report}");
+    };
+    let push = |change: &'static dyn Fn(&mut Value)| {
+        move |d: &mut Value| change(&mut d["concrete_design"]["infill_pushes"][0])
+    };
+    let place = "concrete_design.infill_pushes bay: ";
+    let at = |text: &str| format!("{place}{text}");
+    rejected(
+        &push(&|p| p["infill"] = json!("other")),
+        &at("infill other is missing"),
+    );
+    rejected(
+        &|d| drop(d.as_object_mut().unwrap().remove("masonry_design")),
+        &at("it needs `masonry_design`"),
+    );
+    rejected(
+        &push(&|p| p["members"] = json!([4, 1])),
+        &at("members 4 and 1 are not the two diagonals"),
+    );
+    rejected(
+        &push(&|p| p["members"] = json!([3])),
+        &at("member 3 is not a diagonal"),
+    );
+    rejected(
+        &push(&|p| p["frame"][0]["members"] = json!([5])),
+        &at("member 5 does not go along a side"),
+    );
+    rejected(
+        &push(&|p| p["frame"][1]["members"] = json!([1])),
+        &at("member 1 goes along the same side"),
+    );
+    rejected(
+        &push(&|p| p["frame"][0]["clear"] = json!([0, 3.6])),
+        &at("`clear` of member 1"),
+    );
+    rejected(
+        &push(&|p| p["frame"][0]["clear"] = json!([0.5, 3.25])),
+        &at("the infill has 3.250 m along member 1, and only 2.750 m"),
+    );
+    rejected(
+        &|d| d["model"]["members"][0]["release_j"] = json!([false, true, false]),
+        &at("member 1 has a hinge at an end"),
+    );
+    let pair = |change: &'static dyn Fn(&mut Value)| {
+        move |d: &mut Value| {
+            d.as_object_mut().unwrap().remove("concrete_design");
+            d.as_object_mut().unwrap().remove("masonry_design");
+            change(d);
+        }
+    };
+    rejected(
+        &pair(&|d| d["model"]["struts"][0]["members"] = json!([4, 3])),
+        "model.struts bay: members 4 and 3 are not the two diagonals",
+    );
+    rejected(
+        &pair(&|d| d["model"]["members"][3]["section"] = json!("beam")),
+        "model.struts bay: its members need the same section",
+    );
+    rejected(
+        &pair(&|d| {
+            d["model"]["members"][3]["element"] = json!("frame3d.euler_elastic");
+            d["model"]["members"][3]["orientation"] = json!([0, 0, 1]);
+        }),
+        "model.struts bay: member 4 needs the element truss3d.linear",
+    );
+    rejected(
+        &pair(&|d| d["options"] = json!({})),
+        "`model.struts` is experimental",
+    );
+    rejected(
+        &pair(&|d| {
+            d["analyses"] = json!([{"method": "pDeltaCombinations",
+                "options": {"tolerance": 1e-8, "max_iterations": 20}}])
+        }),
+        "`model.struts` needs linearStatic",
+    );
 }

@@ -1,4 +1,5 @@
 //! Forces of a member or strip in the finished results, in SI, and their diagrams.
+use super::infills::Part;
 use super::*;
 use crate::concrete_sections::Strand;
 use engine_design::member::Piece;
@@ -19,6 +20,8 @@ pub(in crate::run) struct Forces<'a> {
     /// Tendons that work here as steel of the section; `bending` is then without them.
     pub tendons: Vec<Crossing<'a>>,
     pub beside: Beside,
+    /// What the infills push, already in `bending` and `shear`.
+    pub infills: Vec<Part<'a>>,
 }
 
 /// Side of a place where the bars of the section change.
@@ -255,6 +258,7 @@ pub(in crate::run) fn forces<'a>(
                     largest: [0.0; 3],
                     tendons: vec![],
                     beside: Beside::Same,
+                    infills: vec![],
                 });
             }
         }

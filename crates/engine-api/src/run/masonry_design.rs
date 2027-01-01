@@ -64,7 +64,10 @@ pub(super) fn execute(
             found[key] = json!(records);
         }
     }
-    document["masonry_design"] = found;
+    // Alone, its infills only push the members of `concrete_design`.
+    if found != json!({}) {
+        document["masonry_design"] = found;
+    }
     Ok(())
 }
 

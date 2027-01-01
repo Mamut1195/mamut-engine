@@ -819,6 +819,16 @@ def _by_id(items: Sequence[_I], id: str, what: str) -> _I:
 _R = TypeVar("_R", ResultCase, ResultEnvelope)
 
 
+@dataclass(frozen=True)
+class StrutForce:
+    """Puntal de dos diagonales cruzadas: member es la que trabaja y force, su compresión; la otra
+    no tiene fuerza."""
+
+    id: str
+    member: int
+    force: float
+
+
 class _Responses(Generic[_R]):
     """Nudos, barras, láminas y pisos, buscados por id."""
 
@@ -878,6 +888,12 @@ class _Responses(Generic[_R]):
     def strip(self, id: str) -> StripResults:
         """Fuerzas de una banda; KeyError si no existe."""
         return _by_id(self.strips, id, "banda")
+
+    @property
+    def struts(self) -> list[StrutForce]:
+        """Los puntales de Structure.strut, en el orden en que se declararon."""
+        return [StrutForce(s["id"], s["member"], *_values(self._scale, (s["force"],), ("force",)))
+                for s in cast("dict[str, Any]", self.data).get("struts", [])]
 
     @property
     def grounds(self) -> list[GroundResults]:
@@ -1932,6 +1948,17 @@ class PushoverCurve(_View[ResultPushover_result]):
 
 
 @dataclass(frozen=True)
+class InfillPart:
+    """Parte de las fuerzas de un punto que añade un relleno de infill_pushes, ya sumada en ellas.
+
+    shear: (Vy, Vz). moment: (My, Mz)."""
+
+    id: str
+    shear: tuple[float, float]
+    moment: tuple[float, float]
+
+
+@dataclass(frozen=True)
 class ConcretePlace:
     """Punto de una barra donde un valor es mayor.
 
@@ -1939,8 +1966,8 @@ class ConcretePlace:
     desde el primer nudo. value: parte de la resistencia que se usa, hasta 1 resiste; o la
     tensión o el ancho de fisura en servicio. force: (N, My, Mz) comparado. shear y torsion:
     (Vy, Vz) y T. longitudinal: tracción que suman a las barras. resisted: cortante según y y
-    según z que la sección resiste, cada uno solo, con shear_resisted. Lo que no se aplica es
-    None."""
+    según z que la sección resiste, cada uno solo, con shear_resisted. infills: lo que empujan
+    los rellenos, ya en las fuerzas. Lo que no se aplica es None."""
 
     source: str
     position: float
@@ -1951,6 +1978,7 @@ class ConcretePlace:
     torsion: float | None = None
     longitudinal: float | None = None
     resisted: tuple[float | None, float | None] | None = None
+    infills: tuple[InfillPart, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1983,7 +2011,8 @@ class ConcreteStation:
     fuerzas creciendo a la vez. moment_utilization: con el axil constante; None si no resiste el
     axil. moments: resistidos según y y según z, cada uno (negativo, positivo). shear, torsion y
     shear_resisted: cortante pedido y resistido. stirrups, struts y plain: partes usadas.
-    bar_stress: menor y mayor tensión de las barras; None si no se pidió o no resiste."""
+    bar_stress: menor y mayor tensión de las barras; None si no se pidió o no resiste. infills:
+    lo que empujan los rellenos, ya en las fuerzas."""
 
     source: str
     position: float
@@ -2001,6 +2030,7 @@ class ConcreteStation:
     plain: float | None
     bar_stress: tuple[float, float] | None
     required_steel: list[RequiredSteel]
+    infills: tuple[InfillPart, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -2127,6 +2157,11 @@ class ConcreteCapacityShear(_View[ResultConcrete_capacity_shear]):
                 for h in self.data.get("hinge_moments", [])]
 
     @property
+    def infills(self) -> tuple[InfillPart, ...]:
+        """Lo que empujan los rellenos en ese punto, ya en las fuerzas."""
+        return _infill_parts(self._scale, cast("dict[str, Any]", self.data))
+
+    @property
     def torsion(self) -> float | None:
         """Torsión del análisis en ese punto; None si la fila no la cuenta."""
         found = self.data.get("torsion")
@@ -2224,6 +2259,15 @@ class ConcreteJoint(_View[ResultConcrete_joint]):
                           self._value(found["shear"], "force"), found["utilization"])
 
 
+def _infill_parts(scale: Scale | None, found: dict[str, Any]) -> tuple[InfillPart, ...]:
+    parts = []
+    for p in found.get("infills", []):
+        vy, vz = _values(scale, p["shear"], ("force", "force"))
+        my, mz = _values(scale, p["moment"], ("moment", "moment"))
+        parts.append(InfillPart(p["id"], (vy, vz), (my, mz)))
+    return tuple(parts)
+
+
 class _Checks(_View[_C]):
     """Lo que una sección comparada da igual en una barra, una banda o un muro."""
 
@@ -2249,7 +2293,8 @@ class _Checks(_View[_C]):
             None if cut is None else (cut[0], cut[1]),
             self._value(found["torsion"], "moment") if shear is not None else None,
             self._value(found["longitudinal"], "force") if shear is not None else None,
-            self._pair(found.get("resisted"), "force") if shear is not None else None)
+            self._pair(found.get("resisted"), "force") if shear is not None else None,
+            _infill_parts(self._scale, found))
 
     def _pair(self, found: Sequence[float | None] | None,
               quantity: Quantity) -> tuple[float | None, float | None] | None:
@@ -2284,7 +2329,7 @@ class _Checks(_View[_C]):
             None if shear is None else shear.get("plain"),
             None if bars is None else (self._value(bars["stress"][0], "stress"),
                                        self._value(bars["stress"][1], "stress")),
-            steel)
+            steel, _infill_parts(self._scale, s))
 
     @property
     def strength(self) -> ConcretePlace | None:

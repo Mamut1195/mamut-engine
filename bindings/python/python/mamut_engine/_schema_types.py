@@ -832,6 +832,7 @@ class InputModel(InputModelRequired, total=False):
     stories: list[InputStory]
     groups: list[InputGroup]
     strips: list[InputStrip]
+    struts: list[InputBay_strut]
 
 class InputMassSourceRequired(TypedDict):
     method: Literal['masses_from_case', 'system_case', 'masses_from_system_case']
@@ -1613,13 +1614,40 @@ class InputStation_options(TypedDict, total=False):
     required_steel: bool
     bar_stress: bool
 
+class InputInfill_push_frameRequired(TypedDict):
+    members: list[InputId]
+
+class InputInfill_push_frame(InputInfill_push_frameRequired, total=False):
+    clear: list[float]  # m
+
+class InputInfill_pushRequired(TypedDict):
+    id: str
+    infill: str
+    members: list[InputId]
+    frame: list[InputInfill_push_frame]
+
+class InputInfill_push(InputInfill_pushRequired, total=False):
+    """Shear and moment that the strut of an infill adds to the columns and beams of its bay, because
+    it leans beside their nodes and not on them. infill is one of masonry_design. members has the
+    diagonals of the model, from corner to corner: one that only pushes, or the two halves of a
+    pair, whose strut has the difference between their axial forces. frame has the columns and
+    beams that it pushes, each one with its members in a row from corner to corner; clear goes
+    from one face to the other of what crosses them, m from its first node, and is all that bends
+    without it. Each one works there with both ends held. The checks of members, for strength and
+    for service, and capacity_shears add it to the forces of the analysis. With a spectrum, which
+    has no sense, the strut can lean to either side with its largest force. With overstrength, in
+    strength and in capacity_shears, it pushes to both sides with its strength without factors
+    times this."""
+    overstrength: float
+
 class InputConcrete_design(TypedDict, total=False):
     """Experimental. Reinforced concrete sections compared with the forces of the analysis in the
     members and walls that have them; concrete_members, concrete_strips, and concrete_walls of the
     results have the worst place of each one. trusses compares struts and ties with the loads of
     strips and gives concrete_trusses. slabs gives the moments that the bars of shells need and
     compares them, in concrete_slabs. footings takes those of foundations and gives
-    concrete_footings. It needs members, walls, trusses, slabs, or footings; concretes and
+    concrete_footings. infill_pushes adds to members and capacity_shears what the infills of
+    masonry_design push. It needs members, walls, trusses, slabs, or footings; concretes and
     sections are optional without members and walls. The input gives every curve, limit, and
     factor: the engine knows no code."""
     concretes: list[InputDesign_concrete]
@@ -1633,6 +1661,7 @@ class InputConcrete_design(TypedDict, total=False):
     straps: list[InputStrap_design]
     deflections: list[InputBeam_deflection]
     capacity_shears: list[InputCapacity_shear]
+    infill_pushes: list[InputInfill_push]
     joints: list[InputConcrete_joint]
 
 class InputHoops_circle(TypedDict):
@@ -1801,6 +1830,15 @@ class InputWall_design(InputWall_designRequired, total=False):
     shear_factor: float
     slenderness: InputSlenderness_options
     sway: list[list[float]]
+
+class InputBay_strut(TypedDict):
+    """Experimental, only with linearStatic. Two truss members that cross a rectangular bay, each one
+    with half of the area of an infill or a brace that only pushes, and that work as one: in each
+    case and combination the diagonal that the sway compresses takes the difference between both
+    axial forces, and the other one has none. The displacements, the forces, and the reactions are
+    those of the structure with that strut."""
+    id: str
+    members: list[InputId]
 
 InputStripRequired = TypedDict("InputStripRequired", {
     "id": "str",
@@ -8850,6 +8888,7 @@ class ResultCaseRequired(TypedDict):
 class ResultCase(ResultCaseRequired, total=False):
     shells: list[ResultShell]
     stories: list[ResultStory]
+    struts: list[ResultStrut_force]
     strips: list[ResultStrip]
     # Only with model.shell_beds, in its order.
     ground: list[ResultGround]
@@ -10034,6 +10073,20 @@ class ResultCrack_spacing(TypedDict):
 class ResultSection_shear(TypedDict):
     demands: list[ResultWeb_usage]
 
+class ResultInfill_part(TypedDict):
+    """Part of the forces of a place that an entry of infill_pushes adds, already in them: shear,
+    [Vy, Vz], N, and moment, [My, Mz], N·m."""
+    id: str
+    shear: list[float]
+    moment: list[float]
+
+class ResultStrut_force(TypedDict):
+    """Strut of model.struts: the diagonal that works and its compression, N. The other one has no
+    force."""
+    id: str
+    member: int
+    force: float
+
 ResultMember_strengthRequired = TypedDict("ResultMember_strengthRequired", {
     "from": "str",
     "position": "float",
@@ -10047,6 +10100,7 @@ class ResultMember_strength(ResultMember_strengthRequired, total=False):
     side: Literal['maximum', 'minimum']
     tendons: list[ResultMember_tendon]
     resisted: ResultStrength_point
+    infills: list[ResultInfill_part]
 
 ResultMember_shearRequired = TypedDict("ResultMember_shearRequired", {
     "from": "str",
@@ -10063,6 +10117,7 @@ class ResultMember_shear(ResultMember_shearRequired, total=False):
     along y and z that the section resists, each one alone, N; null where nothing does."""
     side: Literal['maximum', 'minimum']
     resisted: list[float | None]
+    infills: list[ResultInfill_part]
 
 ResultMember_wallRequired = TypedDict("ResultMember_wallRequired", {
     "from": "str",
@@ -10075,6 +10130,7 @@ class ResultMember_wall(ResultMember_wallRequired, total=False):
     """Service force that takes a wall of a profile nearest to its local buckling."""
     side: Literal['maximum', 'minimum']
     tendons: list[ResultMember_tendon]
+    infills: list[ResultInfill_part]
 
 ResultMember_stressRequired = TypedDict("ResultMember_stressRequired", {
     "from": "str",
@@ -10087,6 +10143,7 @@ class ResultMember_stress(ResultMember_stressRequired, total=False):
     """Largest service stress, Pa."""
     side: Literal['maximum', 'minimum']
     tendons: list[ResultMember_tendon]
+    infills: list[ResultInfill_part]
 
 ResultMember_crackRequired = TypedDict("ResultMember_crackRequired", {
     "from": "str",
@@ -10099,6 +10156,7 @@ class ResultMember_crack(ResultMember_crackRequired, total=False):
     """Widest crack, m."""
     side: Literal['maximum', 'minimum']
     tendons: list[ResultMember_tendon]
+    infills: list[ResultInfill_part]
 
 class ResultMember_unresisted(TypedDict):
     """Largest [Vy, Vz], N, and torsion, N·m, that nothing in the section resists. They are not
@@ -10148,6 +10206,7 @@ class ResultConcrete_station(ResultConcrete_stationRequired, total=False):
     shear: ResultStation_shear
     bar_stress: ResultStation_bars | None
     required_steel: list[ResultRequired_steel]
+    infills: list[ResultInfill_part]
 
 class ResultStation_shearRequired(TypedDict):
     shear: list[float]
@@ -10236,6 +10295,7 @@ class ResultConcrete_capacity_shear(ResultConcrete_capacity_shearRequired, total
     the analysis, if the row counts it. utilization is the largest."""
     torsion: float
     hinge_moments: list[ResultHinge_moment]
+    infills: list[ResultInfill_part]
 
 ResultHinge_moment = TypedDict("ResultHinge_moment", {
     "from": "str",

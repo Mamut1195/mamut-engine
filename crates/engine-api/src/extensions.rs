@@ -436,7 +436,7 @@ fn method_rows(e: &Execution) -> usize {
     };
     match e.analyses.first() {
         Some(Analysis::LinearStatic {}) => {
-            case.saturating_mul(e.model.cases.len() + e.model.combinations.len())
+            case.saturating_mul(e.model.cases.len() + e.struts.len() + e.model.combinations.len())
         }
         Some(Analysis::ConcreteSections { options }) => options.0.rows(),
         Some(Analysis::RetainingWalls { options }) => options.0.rows(),
@@ -731,6 +731,7 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
     crate::hinges::validate(e, nonlinear)?;
     crate::stories::validate(e)?;
     crate::strips::build(e)?;
+    crate::struts::validate(e)?;
     crate::run::seismic::validate(e)?;
     for (member, load) in e.loads.iter().flatten() {
         load.check_positions().map_err(|mut error| {

@@ -221,6 +221,11 @@ fn structure(
     cancel: &CancelToken,
     document: &mut Value,
 ) -> Result<Found, Failure> {
+    if !execution.struts.is_empty() {
+        return Err(unsupported(
+            "matrices: the diagonals of `model.struts` change with the sense of each case.",
+        ));
+    }
     let seismic = seismic::resolve(execution, Some(cancel))?;
     seismic::apply(&mut execution.model, &seismic);
     divide::check(execution.member_parts())?;

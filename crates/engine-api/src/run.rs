@@ -46,6 +46,7 @@ mod static_state;
 mod steel;
 mod steel_design;
 pub(crate) mod steel_members;
+mod struts;
 pub(crate) mod tanks;
 mod temperature;
 pub(crate) mod vibration;
@@ -507,9 +508,16 @@ fn solve_model(
         document["seismic_loads"] = seismic::results(execution, &seismic);
         seismic::apply(&mut execution.model, &seismic);
     }
-    let model = &execution.model;
     divide::check(execution.member_parts())?;
-    let members = build_members(execution, execution.member_parts())?;
+    let paired = !execution.struts.is_empty();
+    if paired {
+        struts::add_cases(execution);
+    }
+    let mut members = build_members(execution, execution.member_parts())?;
+    if paired {
+        struts::settle(execution, &mut members, cancel)?;
+    }
+    let model = &execution.model;
     let divided = divide::with_joints(model, &members);
     let model_for_system =
         temperature::model_for_system(&divided, &members, &execution.temperature)?;
@@ -559,6 +567,9 @@ fn solve_model(
         });
         cancel.check()?;
         document["stories"] = found?;
+    }
+    if paired {
+        struts::write(execution, document);
     }
     Ok(())
 }

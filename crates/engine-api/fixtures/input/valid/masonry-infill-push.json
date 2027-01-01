@@ -1,0 +1,795 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          3.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          3.5
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "nodes": [
+          1,
+          3
+        ],
+        "section": "40x40",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 2,
+        "nodes": [
+          2,
+          4
+        ],
+        "section": "40x60",
+        "law": "concrete",
+        "orientation": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 3,
+        "nodes": [
+          3,
+          4
+        ],
+        "section": "beam",
+        "law": "concrete",
+        "orientation": [
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "id": 4,
+        "nodes": [
+          1,
+          4
+        ],
+        "section": "half",
+        "law": "masonry",
+        "element": "truss3d.linear"
+      },
+      {
+        "id": 5,
+        "nodes": [
+          2,
+          3
+        ],
+        "section": "half",
+        "law": "masonry",
+        "element": "truss3d.linear"
+      }
+    ],
+    "sections": [
+      {
+        "id": "40x40",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.16
+          },
+          {
+            "name": "Iy",
+            "value": 0.002133333333
+          },
+          {
+            "name": "Iz",
+            "value": 0.002133333333
+          },
+          {
+            "name": "J",
+            "value": 0.003157333333
+          }
+        ]
+      },
+      {
+        "id": "40x60",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.24
+          },
+          {
+            "name": "Iy",
+            "value": 0.0072
+          },
+          {
+            "name": "Iz",
+            "value": 0.0032
+          },
+          {
+            "name": "J",
+            "value": 0.007424
+          }
+        ]
+      },
+      {
+        "id": "beam",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.15
+          },
+          {
+            "name": "Iy",
+            "value": 0.003125
+          },
+          {
+            "name": "Iz",
+            "value": 0.001125
+          },
+          {
+            "name": "J",
+            "value": 0.002799
+          }
+        ]
+      },
+      {
+        "id": "half",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.06
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "concrete",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 25000000000
+          },
+          {
+            "name": "G",
+            "value": 10400000000
+          },
+          {
+            "name": "rho",
+            "value": 2400
+          }
+        ]
+      },
+      {
+        "name": "masonry",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 3000000000
+          },
+          {
+            "name": "G",
+            "value": 1200000000
+          },
+          {
+            "name": "rho",
+            "value": 0
+          }
+        ]
+      }
+    ],
+    "supports": [
+      {
+        "id": "a",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "b",
+        "node": 2,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": [],
+    "struts": [
+      {
+        "id": "bay",
+        "members": [
+          4,
+          5
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "G",
+      "member_loads": [
+        {
+          "member": 3,
+          "force_per_length": [
+            0,
+            0,
+            -20000
+          ],
+          "moment_per_length": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -150000
+            }
+          ]
+        },
+        {
+          "node": 4,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -60000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "E",
+      "loads": [
+        {
+          "node": 3,
+          "values": [
+            {
+              "dof": "Ux",
+              "value": 100000
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "combinations": [
+    {
+      "id": "G+E",
+      "terms": [
+        {
+          "case": "G",
+          "factor": 1
+        },
+        {
+          "case": "E",
+          "factor": 1
+        }
+      ]
+    },
+    {
+      "id": "G-E",
+      "terms": [
+        {
+          "case": "G",
+          "factor": 1
+        },
+        {
+          "case": "E",
+          "factor": -1
+        }
+      ]
+    }
+  ],
+  "analyses": [
+    {
+      "method": "linearStatic"
+    }
+  ],
+  "masonry_design": {
+    "masonries": [
+      {
+        "id": "block",
+        "cohesion": 300000,
+        "friction": 0.4,
+        "tension": 200000,
+        "shape_factor": 1.5,
+        "factors": {
+          "sliding": 0.6,
+          "diagonal": 0.6,
+          "compression": 0.6,
+          "corner": 0.6
+        }
+      }
+    ],
+    "infills": [
+      {
+        "id": "panel",
+        "masonry": "block",
+        "length": 5.6,
+        "height": 3.25,
+        "thickness": 0.15,
+        "modulus": 3000000000,
+        "compression": 1500000,
+        "corner": 2000000,
+        "width": 0.8,
+        "column_stiffness": 53333333,
+        "beam_stiffness": 78125000
+      }
+    ]
+  },
+  "concrete_design": {
+    "concretes": [
+      {
+        "id": "c",
+        "curve": {
+          "kind": "block",
+          "stress": 21000000,
+          "depth_ratio": 0.85
+        }
+      }
+    ],
+    "steels": [
+      {
+        "id": "s",
+        "curve": {
+          "kind": "elastic_plastic",
+          "modulus": 200000000000,
+          "yield_stress": 420000000
+        }
+      }
+    ],
+    "sections": [
+      {
+        "id": "C1",
+        "concrete": "c",
+        "shape": {
+          "kind": "rectangle",
+          "width": 0.4,
+          "height": 0.4
+        },
+        "bars": [
+          {
+            "steel": "s",
+            "area": 0.0005,
+            "layout": {
+              "kind": "points",
+              "points": [
+                [
+                  -0.14,
+                  -0.14
+                ],
+                [
+                  -0.14,
+                  0.0
+                ],
+                [
+                  -0.14,
+                  0.14
+                ],
+                [
+                  0.14,
+                  -0.14
+                ],
+                [
+                  0.14,
+                  0.0
+                ],
+                [
+                  0.14,
+                  0.14
+                ],
+                [
+                  0,
+                  -0.14
+                ],
+                [
+                  0,
+                  0.14
+                ]
+              ]
+            }
+          }
+        ],
+        "strength": {
+          "crushing": 0.003
+        },
+        "webs": [
+          {
+            "id": "y",
+            "width": 0.4,
+            "lever_arm": 0.32,
+            "concrete": 60000,
+            "strut_stress": 12000000,
+            "strut_cot_range": [
+              1,
+              2.5
+            ],
+            "stirrups": {
+              "area": 0.000157,
+              "legs": 2,
+              "spacing": 0.1,
+              "strength": 420000000
+            }
+          },
+          {
+            "id": "z",
+            "width": 0.4,
+            "lever_arm": 0.32,
+            "concrete": 60000,
+            "strut_stress": 12000000,
+            "strut_cot_range": [
+              1,
+              2.5
+            ],
+            "stirrups": {
+              "area": 0.000157,
+              "legs": 2,
+              "spacing": 0.1,
+              "strength": 420000000
+            }
+          }
+        ],
+        "shear": {
+          "y": "y",
+          "z": "z",
+          "exponent": 1
+        }
+      },
+      {
+        "id": "C2",
+        "concrete": "c",
+        "shape": {
+          "kind": "rectangle",
+          "width": 0.6,
+          "height": 0.4
+        },
+        "bars": [
+          {
+            "steel": "s",
+            "area": 0.0005,
+            "layout": {
+              "kind": "points",
+              "points": [
+                [
+                  -0.14,
+                  -0.24
+                ],
+                [
+                  -0.14,
+                  0.0
+                ],
+                [
+                  -0.14,
+                  0.24
+                ],
+                [
+                  0.14,
+                  -0.24
+                ],
+                [
+                  0.14,
+                  0.0
+                ],
+                [
+                  0.14,
+                  0.24
+                ],
+                [
+                  0,
+                  -0.24
+                ],
+                [
+                  0,
+                  0.24
+                ]
+              ]
+            }
+          }
+        ],
+        "strength": {
+          "crushing": 0.003
+        },
+        "webs": [
+          {
+            "id": "y",
+            "width": 0.6,
+            "lever_arm": 0.32,
+            "concrete": 60000,
+            "strut_stress": 12000000,
+            "strut_cot_range": [
+              1,
+              2.5
+            ],
+            "stirrups": {
+              "area": 0.000157,
+              "legs": 2,
+              "spacing": 0.1,
+              "strength": 420000000
+            }
+          },
+          {
+            "id": "z",
+            "width": 0.4,
+            "lever_arm": 0.48,
+            "concrete": 60000,
+            "strut_stress": 12000000,
+            "strut_cot_range": [
+              1,
+              2.5
+            ],
+            "stirrups": {
+              "area": 0.000157,
+              "legs": 2,
+              "spacing": 0.1,
+              "strength": 420000000
+            }
+          }
+        ],
+        "shear": {
+          "y": "y",
+          "z": "z",
+          "exponent": 1
+        }
+      },
+      {
+        "id": "V1",
+        "concrete": "c",
+        "shape": {
+          "kind": "rectangle",
+          "width": 0.5,
+          "height": 0.3
+        },
+        "bars": [
+          {
+            "steel": "s",
+            "area": 0.0005,
+            "layout": {
+              "kind": "points",
+              "points": [
+                [
+                  -0.1,
+                  -0.2
+                ],
+                [
+                  -0.1,
+                  0.0
+                ],
+                [
+                  -0.1,
+                  0.2
+                ],
+                [
+                  0.1,
+                  -0.2
+                ],
+                [
+                  0.1,
+                  0.0
+                ],
+                [
+                  0.1,
+                  0.2
+                ],
+                [
+                  0,
+                  -0.2
+                ],
+                [
+                  0,
+                  0.2
+                ]
+              ]
+            }
+          }
+        ],
+        "strength": {
+          "crushing": 0.003
+        },
+        "webs": [
+          {
+            "id": "y",
+            "width": 0.5,
+            "lever_arm": 0.24,
+            "concrete": 60000,
+            "strut_stress": 12000000,
+            "strut_cot_range": [
+              1,
+              2.5
+            ],
+            "stirrups": {
+              "area": 0.000157,
+              "legs": 2,
+              "spacing": 0.15,
+              "strength": 420000000
+            }
+          },
+          {
+            "id": "z",
+            "width": 0.3,
+            "lever_arm": 0.4,
+            "concrete": 60000,
+            "strut_stress": 12000000,
+            "strut_cot_range": [
+              1,
+              2.5
+            ],
+            "stirrups": {
+              "area": 0.000157,
+              "legs": 2,
+              "spacing": 0.15,
+              "strength": 420000000
+            }
+          }
+        ],
+        "shear": {
+          "y": "y",
+          "z": "z",
+          "exponent": 1
+        }
+      }
+    ],
+    "members": [
+      {
+        "members": [
+          1
+        ],
+        "section": "C1",
+        "strength": [
+          "G+E",
+          "G-E"
+        ],
+        "stations": {}
+      },
+      {
+        "members": [
+          2
+        ],
+        "section": "C2",
+        "strength": [
+          "G+E",
+          "G-E"
+        ],
+        "stations": {}
+      },
+      {
+        "members": [
+          3
+        ],
+        "section": "V1",
+        "strength": [
+          "G+E",
+          "G-E"
+        ],
+        "stations": {}
+      }
+    ],
+    "infill_pushes": [
+      {
+        "id": "bay",
+        "infill": "panel",
+        "members": [
+          4,
+          5
+        ],
+        "frame": [
+          {
+            "members": [
+              1
+            ],
+            "clear": [
+              0,
+              3.25
+            ]
+          },
+          {
+            "members": [
+              2
+            ],
+            "clear": [
+              0,
+              3.25
+            ]
+          },
+          {
+            "members": [
+              3
+            ],
+            "clear": [
+              0.2,
+              5.8
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "allow_experimental": true
+  }
+}

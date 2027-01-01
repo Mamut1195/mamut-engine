@@ -313,6 +313,9 @@ pub struct CaseResults {
     /// Drifts and forces by story.
     #[serde(default)]
     pub stories: Vec<StoryResults>,
+    /// Struts of [`Structure::strut`](crate::Structure::strut).
+    #[serde(default)]
+    pub struts: Vec<StrutForce>,
     /// Forces of the strips.
     #[serde(default)]
     pub strips: Vec<StripResults>,
@@ -325,6 +328,17 @@ pub struct CaseResults {
     /// Layered ground of [`Structure::raft`](crate::Structure::raft).
     #[serde(default)]
     pub raft: Option<RaftResults>,
+}
+
+/// Strut of two crossed diagonals.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StrutForce {
+    /// Strut ID.
+    pub id: String,
+    /// The diagonal that works. The other one has no force.
+    pub member: u32,
+    /// Its compression.
+    pub force: f64,
 }
 
 /// Story of the model. The centers do not depend on the case.
@@ -4714,6 +4728,17 @@ pub struct ConcreteDeflection {
     pub cracked: f64,
 }
 
+/// Part of the forces of a place that an entry of `infill_pushes` adds.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct InfillPart {
+    /// ID of the entry.
+    pub id: String,
+    /// `[Vy, Vz]`.
+    pub shear: [f64; 2],
+    /// `[My, Mz]`.
+    pub moment: [f64; 2],
+}
+
 /// Where bending with axial force uses most of a section.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct ConcreteBending {
@@ -4734,6 +4759,9 @@ pub struct ConcreteBending {
     /// What the section resists when the three forces grow together.
     #[serde(default)]
     pub resisted: Option<ResistedForces>,
+    /// What infills push, already in the forces.
+    #[serde(default)]
+    pub infills: Vec<InfillPart>,
 }
 
 /// Point of the strength of a section.
@@ -4792,6 +4820,9 @@ pub struct ServiceWall {
     /// Tendons that the section has there.
     #[serde(default)]
     pub tendons: Vec<SectionTendon>,
+    /// What infills push, already in the forces.
+    #[serde(default)]
+    pub infills: Vec<InfillPart>,
 }
 
 /// Where shear and torsion use most of the stirrups or of the struts.
@@ -4816,6 +4847,9 @@ pub struct ConcreteShear {
     /// `shear_resisted`; `None` where nothing in it does.
     #[serde(default)]
     pub resisted: [Option<f64>; 2],
+    /// What infills push, already in the forces.
+    #[serde(default)]
+    pub infills: Vec<InfillPart>,
 }
 
 /// Place of a member in one case: what the section has to resist there and what it does.
@@ -4853,6 +4887,9 @@ pub struct ConcreteStation {
     /// Least area of each group of bars, if asked for.
     #[serde(default)]
     pub required_steel: Vec<RequiredSteel>,
+    /// What infills push, already in the forces.
+    #[serde(default)]
+    pub infills: Vec<InfillPart>,
 }
 
 /// Use of a section with its axial force fixed.
@@ -4957,6 +4994,9 @@ pub struct ConcreteCapacityShear {
     /// Every hinge of the row in every case, if it asks for `hinge_moments`.
     #[serde(default)]
     pub hinge_moments: Vec<HingeMoment>,
+    /// What infills push, already in the forces.
+    #[serde(default)]
+    pub infills: Vec<InfillPart>,
 }
 
 /// Joint of columns and beams in one direction and back.
@@ -5028,6 +5068,9 @@ pub struct ServiceStress {
     /// Tendons that the section has there.
     #[serde(default)]
     pub tendons: Vec<SectionTendon>,
+    /// What infills push, already in the forces.
+    #[serde(default)]
+    pub infills: Vec<InfillPart>,
 }
 
 /// Widest crack under service loads.
@@ -5047,6 +5090,9 @@ pub struct ServiceCrack {
     /// Tendons that the section has there.
     #[serde(default)]
     pub tendons: Vec<SectionTendon>,
+    /// What infills push, already in the forces.
+    #[serde(default)]
+    pub infills: Vec<InfillPart>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -6607,10 +6653,18 @@ impl Scale {
         }
     }
 
+    fn pushed(&self, infills: &mut [InfillPart]) {
+        for part in infills {
+            part.shear = part.shear.map(|v| self.force.from_si(v));
+            part.moment = part.moment.map(|v| self.moment.from_si(v));
+        }
+    }
+
     fn bending(&self, found: &mut Option<ConcreteBending>) {
         if let Some(bending) = found {
             self.concurrent([&mut bending.force].into_iter());
             self.crossed(&mut bending.tendons);
+            self.pushed(&mut bending.infills);
             if let Some(resisted) = &mut bending.resisted {
                 self.concurrent([&mut resisted.force].into_iter());
                 if let Some(wall) = &mut resisted.wall {
@@ -6629,6 +6683,7 @@ impl Scale {
         if let Some(state) = found {
             self.concurrent([&mut state.force].into_iter());
             self.crossed(&mut state.tendons);
+            self.pushed(&mut state.infills);
             self.wall(&mut state.wall);
         }
     }
@@ -6639,6 +6694,7 @@ impl Scale {
                 *value = self.force.from_si(*value);
             }
             shear.torsion = self.moment.from_si(shear.torsion);
+            self.pushed(&mut shear.infills);
             for value in shear.resisted.iter_mut().flatten() {
                 *value = self.force.from_si(*value);
             }
@@ -6653,6 +6709,7 @@ impl Scale {
         if let Some(state) = found {
             self.concurrent([&mut state.force].into_iter());
             self.crossed(&mut state.tendons);
+            self.pushed(&mut state.infills);
             state.stress = self.stress.from_si(state.stress);
         }
     }
@@ -6661,6 +6718,7 @@ impl Scale {
         if let Some(crack) = found {
             self.concurrent([&mut crack.force].into_iter());
             self.crossed(&mut crack.tendons);
+            self.pushed(&mut crack.infills);
             crack.width = self.length.from_si(crack.width);
         }
     }
@@ -6681,6 +6739,7 @@ impl Scale {
     fn along(&self, stations: &mut [ConcreteStation]) {
         for place in stations {
             self.concurrent(place.force.iter_mut());
+            self.pushed(&mut place.infills);
             if let Some(resisted) = place
                 .constant_axial
                 .as_mut()
@@ -6938,6 +6997,9 @@ impl Results {
             scale.member_ground(&mut case.member_ground);
             case.raft.iter_mut().for_each(|raft| scale.raft(raft));
             scale.stories(&mut case.stories);
+            for strut in &mut case.struts {
+                strut.force = scale.force.from_si(strut.force);
+            }
             case.strips
                 .iter_mut()
                 .for_each(|s| scale.stations(&mut s.stations));
@@ -7187,6 +7249,7 @@ impl Results {
             }
         }
         for row in &mut self.concrete_capacity_shears {
+            scale.pushed(&mut row.infills);
             row.length = scale.length.from_si(row.length);
             for moment in &mut row.hinges {
                 *moment = scale.moment.from_si(*moment);

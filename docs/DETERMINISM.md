@@ -499,6 +499,8 @@ MAM-1055, 2027-01-01: new case `strap-corner`. The other hashes remain identical
 MAM-1055, 2027-01-01: new case `nonlinear-history-damping`. `nonlinear-history-states` changes because it
 now has `first_turn`. The other hashes remain identical.
 
+MAM-1055, 2027-01-01: new case `masonry-infill-push`. The other hashes remain identical.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -623,6 +625,7 @@ native/wasm and debug/release:
 | nonlinear-history-states | `8b0ae6e869e844089b0a69700dd6a462c1d82226e9ca85ab5a21ff7a50f27eeb` |
 | strap-corner | `a16154d6e1adc2ad521b4ae1f8fd8928d420119846f6d9604de6d8485dd5f750` |
 | nonlinear-history-damping | `1984c5e43cfab5d01d80c49dcdf9a828e1164481b147339b749f0876aa6e52ec` |
+| masonry-infill-push | `83c25b1740e5f96a4d82760a0f8c1ca4c9466a65917ce8346c24f8da37d73fe1` |
 
 The hashes record this version of the contract, engine and cases; legitimate changes
 may alter them. The table is the reproducible reference; tests compare

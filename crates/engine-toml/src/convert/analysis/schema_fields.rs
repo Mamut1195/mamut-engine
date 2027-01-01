@@ -594,6 +594,19 @@ const CAPACITY_SHEAR: &[Field] = &[
     may("hinge_moments", Flag),
 ];
 
+const INFILL_PUSH_FRAME: &[Field] = &[
+    need("members", Integers),
+    may("clear", Numbers),
+];
+
+const INFILL_PUSH: &[Field] = &[
+    need("id", Text),
+    need("infill", Text),
+    need("members", Integers),
+    need("frame", Tables(INFILL_PUSH_FRAME)),
+    may("overstrength", Number),
+];
+
 const JOINT_DIRECTION: &[Field] = &[
     need("toward", Numbers),
     may("shear_strength", Number),
@@ -617,6 +630,7 @@ pub(super) const CONCRETE_DESIGN: &[Field] = &[
     may("straps", Tables(STRAP_DESIGN)),
     may("deflections", Tables(BEAM_DEFLECTION)),
     may("capacity_shears", Tables(CAPACITY_SHEAR)),
+    may("infill_pushes", Tables(INFILL_PUSH)),
     may("joints", Tables(CONCRETE_JOINT)),
 ];
 
@@ -4852,6 +4866,11 @@ pub(super) const RIGID_LINK: &[Field] = &[
 
 pub(super) const EDGE_PANEL: &[Field] = &[
     need("shells", Integers),
+];
+
+pub(super) const BAY_STRUT: &[Field] = &[
+    need("id", Text),
+    need("members", Integers),
 ];
 
 const PUSHOVER_PATTERN: &[Field] = &[
