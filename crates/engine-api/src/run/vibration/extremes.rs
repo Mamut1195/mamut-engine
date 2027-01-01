@@ -92,11 +92,11 @@ fn widen(kept: &mut Value, new: &Value, sense: f64) {
         (Value::Object(a), Value::Object(b)) => {
             // A value and where it is.
             for key in ["value", "pressure"] {
-                // Beside other values of the same place, each has its own extreme.
-                if a.contains_key("load") {
-                    break;
-                }
-                if let (Some(x), Some(y)) = (a.get(key), b.get(key)) {
+                if let (Some(x), Some(y)) = (field(a, key), field(b, key)) {
+                    // Beside other values of the same place, each has its own extreme.
+                    if a.contains_key("load") {
+                        break;
+                    }
                     let [x, y] = [x, y].map(|v| v.as_f64().unwrap_or(0.0));
                     if sense * y > sense * x {
                         *kept = new.clone();
@@ -104,8 +104,16 @@ fn widen(kept: &mut Value, new: &Value, sense: f64) {
                     return;
                 }
             }
+            // Every instant has the same fields, in the same order.
+            let mut fields = b.iter();
             for (key, a) in a.iter_mut() {
-                let Some(b) = b.get(key) else { continue };
+                let b = match fields.next() {
+                    Some((same, b)) if same == key => b,
+                    _ => match b.get(key) {
+                        Some(b) => b,
+                        None => continue,
+                    },
+                };
                 match key.as_str() {
                     "case"
                     | "factor"
@@ -139,4 +147,10 @@ fn widen(kept: &mut Value, new: &Value, sense: f64) {
         }
         _ => {}
     }
+}
+
+/// A field of an object with few of them: most names already differ in their length, which a
+/// search in order does not use.
+fn field<'a>(object: &'a serde_json::Map<String, Value>, name: &str) -> Option<&'a Value> {
+    object.iter().find(|(key, _)| *key == name).map(|(_, v)| v)
 }

@@ -73,19 +73,6 @@ impl Geometry {
             axes: [x, y, z],
         })
     }
-    /// Of the nodes; what follows them has no direction.
-    fn transform<const N: usize>(&self) -> [[Real; N]; N] {
-        let mut t = [[0.0; N]; N];
-        for (i, row) in t.iter_mut().enumerate().skip(12) {
-            row[i] = 1.0;
-        }
-        for start in [0, 3, 6, 9] {
-            for (i, axis) in self.axes.iter().enumerate() {
-                t[start + i][start..start + 3].copy_from_slice(axis);
-            }
-        }
-        t
-    }
     pub fn local_triplet(&self, v: [Real; 3]) -> EResult<[Real; 3]> {
         vector(&v, 3, "Global intensity")?;
         let mut out = [0.0; 3];
@@ -108,16 +95,55 @@ impl Geometry {
         }
         Ok(out)
     }
+    // Each triplet of the two nodes turns apart; what follows them has no direction.
     pub fn local_vector<const N: usize>(&self, u: &[Real]) -> EResult<[Real; N]> {
         vector(u, N, "u_e (m/rad)")?;
-        multiply(&self.transform(), u)
+        let mut out: [Real; N] = std::array::from_fn(|i| u[i]);
+        for start in [0, 3, 6, 9] {
+            for (i, axis) in self.axes.iter().enumerate() {
+                let sum = axis.iter().zip(&u[start..]).map(|(a, u)| a * u).sum();
+                out[start + i] = finite(sum, "Matrix/vector product")?;
+            }
+        }
+        Ok(out)
     }
     pub fn global_vector<const N: usize>(&self, f: &[Real; N]) -> EResult<[Real; N]> {
-        crate::release::force(f, &self.transform())
+        let mut out = *f;
+        for start in [0, 3, 6, 9] {
+            for i in 0..3 {
+                out[start + i] = self.turned(i, |a| f[start + a]);
+            }
+        }
+        vector(&out, N, "Transformed load")?;
+        Ok(out)
     }
     pub fn global_matrix<const N: usize>(&self, m: &[[Real; N]; N]) -> EResult<DMat> {
-        let global = crate::release::project(m, &self.transform())?;
-        DMat::new(N, N, global.into_iter().flatten().collect())
+        let mut half = *m;
+        for (half, row) in half.iter_mut().zip(m) {
+            for start in [0, 3, 6, 9] {
+                for j in 0..3 {
+                    half[start + j] = self.turned(j, |a| row[start + a]);
+                }
+            }
+        }
+        let mut out = vec![0.0; N * N];
+        for i in 0..N {
+            for j in 0..=i {
+                let value = if i < 12 {
+                    self.turned(i % 3, |a| half[i - i % 3 + a][j])
+                } else {
+                    half[i][j]
+                };
+                out[i * N + j] = value;
+                out[j * N + i] = value;
+            }
+        }
+        vector(&out, N * N, "Hᵀ M H")?;
+        DMat::new(N, N, out)
+    }
+    /// Component along global axis `i` of three local ones.
+    fn turned(&self, i: usize, local: impl Fn(usize) -> Real) -> Real {
+        0.0 + self.axes[0][i] * local(0) + self.axes[1][i] * local(1) + self.axes[2][i] * local(2)
     }
 }
 pub(crate) fn multiply<const N: usize>(m: &[[Real; N]; N], u: &[Real]) -> EResult<[Real; N]> {

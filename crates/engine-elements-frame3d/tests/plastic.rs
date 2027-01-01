@@ -458,6 +458,30 @@ fn hinge_stays_on_its_surface_and_follows_its_curve() {
     }
 }
 
+/// On a circle the moment follows the rotation, M = c·θ/|θ|, so a turn across it finds the
+/// stiffness c/|θ|, and one along it finds none.
+#[test]
+fn hinge_keeps_the_stiffness_across_its_moment() {
+    let hinge = InteractionHinge::new(HingeParams {
+        capacity: vec![HingeCapacity {
+            axial: 0.0,
+            about_y: [2e5; 2],
+            about_z: [2e5; 2],
+        }],
+        exponent: 2.0,
+        curve_y: vec![[0.0, 1.0]],
+        curve_z: vec![[0.0, 1.0]],
+        repeated: 0.0,
+    })
+    .unwrap();
+    let r = hinge
+        .respond([8e7; 2], [0.02, 0.0], 0.0, &[0.0; 4])
+        .unwrap();
+    assert!((r.moment[0] - 2e5).abs() < 1e-9 && r.moment[1] == 0.0);
+    assert!((r.stiffness[1][1] / (2e5 / 0.02) - 1.0).abs() < 1e-12);
+    assert!(r.stiffness[0][0].abs() < 1e-6, "{r:?}");
+}
+
 #[test]
 fn hinged_bar_reaches_its_mechanism_without_flexibility_of_its_own() {
     let hinge = Arc::new(

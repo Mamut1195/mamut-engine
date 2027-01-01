@@ -53,7 +53,10 @@
 use crate::finite;
 use crate::secants::Secants;
 use crate::softening::Softening;
-use engine_assembly::{assemble::assemble_vector, LinearSystem, TangentPlan};
+use engine_assembly::{
+    assemble::{accumulate, assemble_vector},
+    LinearSystem, TangentPlan,
+};
 use engine_contracts::{
     CaseRef, Element, ElementCtx, ElementParams, ElementResponse, MemberLoad, Status, SystemView,
 };
@@ -275,9 +278,12 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
         for (e, state) in self.elements.iter().zip(&self.accepted_states) {
             check()?;
             let u: Vec<_> = e.location.iter().map(|i| global[i.0 as usize]).collect();
-            let (response, rate) = e.respond(&u, state, cases, rate)?;
-            assemble_vector(&mut internal, &e.location, &response.internal_force)?;
-            assemble_vector(&mut change, &e.location, &rate)?;
+            let (response, moved) = e.respond(&u, state, cases, rate)?;
+            // Validated in `new`.
+            accumulate(&mut internal, &e.location, &response.internal_force)?;
+            if !rate.is_empty() {
+                accumulate(&mut change, &e.location, &moved)?;
+            }
             tangents.push(response.tangent);
             states.push(response.trial_state);
             acts.push(Act {

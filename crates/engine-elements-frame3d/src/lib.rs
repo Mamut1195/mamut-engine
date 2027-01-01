@@ -405,8 +405,9 @@ fn vector(values: &[Real], size: usize, name: &str) -> EResult<()> {
             values.len()
         )));
     }
-    for &v in values {
-        finite(v, name)?;
+    if values.iter().all(|v| v.is_finite()) {
+        Ok(())
+    } else {
+        finite(Real::NAN, name).map(|_| ())
     }
-    Ok(())
 }

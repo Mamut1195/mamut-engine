@@ -92,10 +92,15 @@ struct Plan {
     columns: Vec<usize>,
     permutation: Vec<usize>,
     blocks: Vec<Block>,
+    entries: Vec<Entries>,
 }
 
+/// Place in the front of a block, and among the values of the matrix, of each entry whose first
+/// unknown that block eliminates.
+type Entries = Vec<(usize, usize)>;
+
 impl FactorPlan {
-    fn blocks(&mut self, lower: &SparseMatrix) -> (Vec<usize>, Vec<Block>) {
+    fn blocks(&mut self, lower: &SparseMatrix) -> (Vec<usize>, Vec<Block>, &[Entries]) {
         let known = self.0.take().filter(|plan| {
             plan.offsets == lower.row_offsets() && plan.columns == lower.column_indices()
         });
@@ -104,14 +109,52 @@ impl FactorPlan {
             Plan {
                 offsets: lower.row_offsets().to_vec(),
                 columns: lower.column_indices().to_vec(),
+                entries: place_entries(lower, &permutation, &blocks),
                 permutation,
                 blocks,
             }
         });
-        let found = (plan.permutation.clone(), plan.blocks.clone());
-        self.0 = Some(plan);
-        found
+        let plan = self.0.insert(plan);
+        (
+            plan.permutation.clone(),
+            plan.blocks.clone(),
+            plan.entries.as_slice(),
+        )
     }
+}
+
+/// Block that eliminates each unknown, in the new order.
+fn owners(n: usize, blocks: &[Block]) -> Vec<usize> {
+    let mut owner = vec![0; n];
+    for (b, block) in blocks.iter().enumerate() {
+        owner[block.first..block.first + block.width].fill(b);
+    }
+    owner
+}
+
+fn place_entries(lower: &SparseMatrix, permutation: &[usize], blocks: &[Block]) -> Vec<Entries> {
+    let n = lower.rows();
+    let mut position = vec![0; n];
+    for (new, &old) in permutation.iter().enumerate() {
+        position[old] = new;
+    }
+    let owner = owners(n, blocks);
+    let mut entries = vec![Entries::new(); blocks.len()];
+    for i in 0..n {
+        for stored in lower.row_offsets()[i]..lower.row_offsets()[i + 1] {
+            let (a, b) = (position[i], position[lower.column_indices()[stored]]);
+            let (row, column) = (a.max(b), a.min(b));
+            let block = &blocks[owner[column]];
+            // `below` is in increasing order.
+            let local = |unknown: usize| match unknown.checked_sub(block.first) {
+                Some(k) if k < block.width => k,
+                _ => block.width + block.below.partition_point(|&other| other < unknown),
+            };
+            let place = local(row) * (block.width + block.below.len()) + local(column);
+            entries[owner[column]].push((place, stored));
+        }
+    }
+    entries
 }
 
 /// Fill-reducing order and block structure, from the pattern alone.
@@ -365,23 +408,8 @@ pub(crate) fn factorize(
     matrix.values.iter_mut().for_each(|v| *v /= scale);
     finite(matrix.values())?;
 
-    let (permutation, mut blocks) = plan.blocks(lower);
-    let mut position = vec![0; n];
-    for (new, &old) in permutation.iter().enumerate() {
-        position[old] = new;
-    }
-    let mut owner = vec![0; n];
-    for (b, block) in blocks.iter().enumerate() {
-        owner[block.first..block.first + block.width].fill(b);
-    }
-    // Original entries by the block that eliminates their first unknown.
-    let mut entries: Vec<Vec<(usize, usize, Real)>> = vec![Vec::new(); blocks.len()];
-    for i in 0..n {
-        for (j, value) in row(&matrix, i) {
-            let (a, b) = (position[i], position[j]);
-            entries[owner[a.min(b)]].push((a.max(b), a.min(b), value));
-        }
-    }
+    let (permutation, mut blocks, entries) = plan.blocks(lower);
+    let owner = owners(n, &blocks);
     let mut d = vec![0.0; n];
     let mut growth: Vec<Real> = vec![0.0; n];
     let mut pending: Vec<Vec<(usize, Vec<Real>)>> = vec![Vec::new(); blocks.len()];
@@ -398,8 +426,8 @@ pub(crate) fn factorize(
             local[unknown] = w + k;
         }
         let mut front = vec![0.0; m * m];
-        for &(i, j, value) in &entries[b] {
-            front[local[i] * m + local[j]] += value;
+        for &(place, stored) in &entries[b] {
+            front[place] += matrix.values()[stored];
         }
         for (child, schur) in std::mem::take(&mut pending[b]) {
             let child = &blocks[child];

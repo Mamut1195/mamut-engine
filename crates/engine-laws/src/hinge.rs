@@ -170,40 +170,49 @@ impl InteractionHinge {
         })
     }
 
-    /// Part of the capacity left for the direction of the relative moments `m`.
-    fn ratio(&self, m: [Real; 2], traveled: Real) -> Real {
-        let n = self.params.exponent;
-        let weight = m.map(|m| math::powf(m, n));
-        let total = weight[0] + weight[1];
-        let curves = [&self.params.curve_y, &self.params.curve_z];
-        let mut ratio = 0.0;
-        for (weight, curve) in weight.iter().zip(curves) {
-            if *weight > 0.0 {
-                ratio += weight / total * along(curve, traveled);
-            }
-        }
-        ratio.max(LEAST)
+    /// Part of the capacity left about each axis, and its slope along the rotation.
+    fn left(&self, traveled: Real) -> [[Real; 2]; 2] {
+        [
+            along(&self.params.curve_y, traveled),
+            along(&self.params.curve_z, traveled),
+        ]
     }
 
-    /// Relative length of the moments: 1 on the initial surface.
-    fn length(&self, m: [Real; 2]) -> Real {
+    /// Relative length of the moments, 1 on the initial surface, and the part of the capacity
+    /// left in their direction.
+    fn measure(&self, m: [Real; 2], left: [[Real; 2]; 2]) -> [Real; 2] {
         let n = self.params.exponent;
         let most = m[0].max(m[1]);
         if most == 0.0 {
-            return 0.0;
+            return [0.0, 1.0];
         }
-        let sum: Real = m.iter().map(|m| math::powf(m / most, n)).sum();
-        most * math::powf(sum, 1.0 / n)
+        let weight = m.map(|m| power(m / most, n));
+        let total = weight[0] + weight[1];
+        let ratio = (weight[0] * left[0][0] + weight[1] * left[1][0]) / total;
+        [most * power(total, 1.0 / n), ratio.max(LEAST)]
     }
 
     /// Part of the current capacity that the moments take, for results: 1 while it turns.
     pub fn usage(&self, axial: Real, moment: [Real; 2], state: &[Real; HINGE_STATE]) -> Real {
         let capacity = self.capacity(axial, moment);
         let m = [0, 1].map(|a| moment[a].abs() / capacity[a][0]);
-        if m == [0.0; 2] {
-            return 0.0;
+        let [length, ratio] = self.measure(m, self.left(state[2] + state[3]));
+        length / ratio
+    }
+
+    /// Whether the moments stay on or inside the surface. The sum of both bounds their length
+    /// from above and the greatest one from below, so most hinges need no power.
+    fn holds(&self, m: [Real; 2], traveled: Real) -> bool {
+        let left = self.left(traveled);
+        let [y, z] = left.map(|[value, _]| value.max(LEAST));
+        if m[0] + m[1] <= y.min(z) {
+            return true;
         }
-        self.length(m) / self.ratio(m, state[2] + state[3])
+        if m[0].max(m[1]) > y.max(z) {
+            return false;
+        }
+        let [length, ratio] = self.measure(m, left);
+        length <= ratio
     }
 
     /// Moments for a total rotation in series with the elastic `stiffness` about each axis.
@@ -220,14 +229,12 @@ impl InteractionHinge {
         for value in committed.iter().chain(&rotation).chain([&axial]) {
             finite(*value, "Hinge")?;
         }
-        let n = self.params.exponent;
         let elastic = [0, 1].map(|a| stiffness[a] * (rotation[a] - committed[a]));
         let sign = elastic.map(|m| if m < 0.0 { -1.0 } else { 1.0 });
         let capacity = self.capacity(axial, elastic);
-        let trial: [Real; 2] = [0, 1].map(|a| elastic[a].abs() / capacity[a][0]);
-        let gain = [0, 1].map(|a| stiffness[a] / capacity[a][0] / capacity[a][0]);
-        let old = committed[2] + committed[3];
-        if self.length(trial) <= self.ratio(trial, old) || trial == [0.0; 2] {
+        let now = capacity.map(|[value, _]| value);
+        let trial: [Real; 2] = [0, 1].map(|a| elastic[a].abs() / now[a]);
+        if self.holds(trial, committed[2] + committed[3]) {
             return Ok(HingeResponse {
                 moment: elastic,
                 stiffness: [[stiffness[0], 0.0], [0.0, stiffness[1]]],
@@ -235,104 +242,28 @@ impl InteractionHinge {
                 trial_state: *committed,
             });
         }
-        // Moments, plastic rotation, and history for one amount of flow.
-        let relative = |flow: Real| [0, 1].map(|a| shrink(trial[a], flow * gain[a], n));
-        let after = |m: [Real; 2], flow: Real, capacity: [Real; 2]| -> [Real; HINGE_STATE] {
-            let step = [0, 1].map(|a| sign[a] * flow * power(m[a], n - 1.0) / capacity[a]);
-            let turned = [0, 1].map(|a| committed[a] + step[a]);
-            let reached = math::hypot(turned[0], turned[1]).max(committed[2]);
-            let repeated = math::hypot(step[0], step[1]) - (reached - committed[2]);
-            let repeated = committed[3] + self.params.repeated * repeated.max(0.0);
-            [turned[0], turned[1], reached, repeated]
+        let gain = [0, 1].map(|a| stiffness[a] / now[a] / now[a]);
+        let turning = Turning {
+            hinge: self,
+            committed,
+            sign,
+            capacity: now,
+            trial,
+            gain,
         };
-        let left = |m: [Real; 2], flow: Real, capacity: [Real; 2]| {
-            let state = after(m, flow, capacity);
-            self.ratio(m, state[2] + state[3])
+        let point = turning.solve()?;
+        let (m, flow) = (point.m, point.flow);
+        let flat = point.flat;
+        let inverse = point.inverse;
+        let along_flow = turning.along_flow(&point);
+        let excess = |dm: [Real; 2], dflow: Real, dcapacity: [Real; 2]| {
+            let [length, ratio] = turning.change(&point, dm, dflow, dcapacity);
+            length - ratio
         };
-        let now = [capacity[0][0], capacity[1][0]];
-        let excess = |flow: Real| {
-            let m = relative(flow);
-            self.length(m) - left(m, flow, now)
-        };
-        // The flow that returns both moments to nothing bounds the answer.
-        let mut high = [0, 1]
-            .map(|a| trial[a] / gain[a])
-            .iter()
-            .fold(0.0, |m: Real, v| m.max(*v));
-        let (mut low, mut above) = (0.0, excess(0.0));
-        let mut below = excess(high);
-        while below > 0.0 {
-            (low, above) = (high, below);
-            high *= 4.0;
-            below = excess(high);
-            finite(high, "Flow of the hinge")?;
-        }
-        // Regula falsi that halves the weight of an end that stays (Illinois).
-        let mut flow = high;
-        let mut side = 0;
-        for _ in 0..200 {
-            flow = high - below * (high - low) / (below - above);
-            if !(low..=high).contains(&flow) {
-                flow = 0.5 * (low + high);
-            }
-            let value = excess(flow);
-            if value.abs() <= 1e-15 || high - low <= 1e-15 * high {
-                break;
-            }
-            if value > 0.0 {
-                (low, above) = (flow, value);
-                if side == 1 {
-                    below *= 0.5;
-                }
-                side = 1;
-            } else {
-                (high, below) = (flow, value);
-                if side == -1 {
-                    above *= 0.5;
-                }
-                side = -1;
-            }
-        }
-        let m = relative(flow);
-        let length = self.length(m);
-        let state = after(m, flow, now);
-
-        // Derivatives of `length(m) = ratio(m, flow)` with the moments that the flow leaves.
-        let flat = m.map(|m| power(m, n - 1.0));
-        let inverse = [0, 1].map(|a| {
-            if m[a] > 0.0 {
-                1.0 / (1.0 + flow * gain[a] * (n - 1.0) * power(m[a], n - 2.0))
-            } else if n >= 2.0 {
-                1.0
-            } else {
-                0.0
-            }
-        });
-        let along_flow = [0, 1].map(|a| -inverse[a] * gain[a] * flat[a]);
-        let change = |dm: [Real; 2], dflow: Real, dcapacity: [Real; 2]| {
-            // The ratio is made of straight pieces, so a small difference is enough.
-            let size = [
-                dm[0].abs() / length,
-                dm[1].abs() / length,
-                dflow.abs() / flow.max(LEAST * high),
-                dcapacity[0].abs() / now[0],
-                dcapacity[1].abs() / now[1],
-            ];
-            let h = 1e-6 / size.into_iter().fold(0.0, Real::max).max(1e-300);
-            let at = |h: Real| {
-                left(
-                    [0, 1].map(|a| (m[a] + h * dm[a]).max(0.0)),
-                    (flow + h * dflow).max(0.0),
-                    [0, 1].map(|a| now[a] + h * dcapacity[a]),
-                )
-            };
-            let grown: Real = (0..2).map(|a| power(m[a] / length, n - 1.0) * dm[a]).sum();
-            grown - (at(h) - at(-h)) / (2.0 * h)
-        };
-        let per_flow = change(along_flow, 1.0, [0.0; 2]);
+        let per_flow = excess(along_flow, 1.0, [0.0; 2]);
         let derivative = |dtrial: [Real; 2], dgain: [Real; 2], dcapacity: [Real; 2]| {
             let direct = [0, 1].map(|a| inverse[a] * (dtrial[a] - flow * flat[a] * dgain[a]));
-            let dflow = -change(direct, 0.0, dcapacity) / per_flow;
+            let dflow = -excess(direct, 0.0, dcapacity) / per_flow;
             [0, 1].map(|a| {
                 let dm = direct[a] + along_flow[a] * dflow;
                 sign[a] * (now[a] * dm + m[a] * dcapacity[a])
@@ -357,7 +288,7 @@ impl InteractionHinge {
             moment: [0, 1].map(|a| sign[a] * m[a] * now[a]),
             stiffness: [0, 1].map(|i| [columns[0][i], columns[1][i]]),
             axial: by_axial,
-            trial_state: state,
+            trial_state: point.state,
         };
         let numbers = out.moment.iter().chain(out.stiffness.as_flattened());
         for value in numbers.chain(&out.axial).chain(&out.trial_state) {
@@ -367,52 +298,256 @@ impl InteractionHinge {
     }
 }
 
-/// Value of straight segments, constant beyond the last point.
-fn along(curve: &[[Real; 2]], at: Real) -> Real {
+/// A hinge beyond its surface. Flow `f` leaves the relative moments `m` that satisfy
+/// `m + f·gain·mⁿ⁻¹ = trial`, and it is the one whose moments are on the surface.
+struct Turning<'a> {
+    hinge: &'a InteractionHinge,
+    committed: &'a [Real; HINGE_STATE],
+    sign: [Real; 2],
+    capacity: [Real; 2],
+    trial: [Real; 2],
+    gain: [Real; 2],
+}
+
+/// What one amount of flow leaves.
+struct Point {
+    flow: Real,
+    m: [Real; 2],
+    /// `mⁿ⁻¹`, the normal of the surface, and its derivative.
+    flat: [Real; 2],
+    bend: [Real; 2],
+    /// `∂m/∂trial`.
+    inverse: [Real; 2],
+    step: [Real; 2],
+    state: [Real; HINGE_STATE],
+    length: Real,
+    ratio: Real,
+    left: [[Real; 2]; 2],
+}
+
+impl Turning<'_> {
+    fn at(&self, flow: Real, guess: [Real; 2]) -> Point {
+        let n = self.hinge.params.exponent;
+        let pull = self.gain.map(|gain| flow * gain);
+        let found = [0, 1].map(|a| shrink(self.trial[a], pull[a], n, guess[a]));
+        let (m, flat) = (found.map(|[m, _]| m), found.map(|[_, flat]| flat));
+        let bend = [0, 1].map(|a| {
+            if n == 2.0 {
+                1.0
+            } else if m[a] > 0.0 {
+                (n - 1.0) * flat[a] / m[a]
+            } else if n > 2.0 {
+                0.0
+            } else {
+                Real::INFINITY
+            }
+        });
+        let inverse = [0, 1].map(|a| {
+            let lost = if pull[a] > 0.0 {
+                pull[a] * bend[a]
+            } else {
+                0.0
+            };
+            1.0 / (1.0 + lost)
+        });
+        let committed = self.committed;
+        let step = [0, 1].map(|a| self.sign[a] * flow * flat[a] / self.capacity[a]);
+        let turned = [0, 1].map(|a| committed[a] + step[a]);
+        let reached = size(turned).max(committed[2]);
+        let repeated = size(step) - (reached - committed[2]);
+        let repeated = committed[3] + self.hinge.params.repeated * repeated.max(0.0);
+        let left = self.hinge.left(reached + repeated);
+        // `m·mⁿ⁻¹` is the weight of each axis, so the length takes only one power more.
+        let weight = [m[0] * flat[0], m[1] * flat[1]];
+        let most = usize::from(m[1] > m[0]);
+        let total = 1.0 + weight[1 - most] / weight[most];
+        let mixed = left[most][0] + (left[1 - most][0] - left[most][0]) * (1.0 - 1.0 / total);
+        Point {
+            flow,
+            m,
+            flat,
+            bend,
+            inverse,
+            step,
+            state: [turned[0], turned[1], reached, repeated],
+            length: m[most] * power(total, 1.0 / n),
+            ratio: mixed.max(LEAST),
+            left,
+        }
+    }
+
+    /// Change of the moments for a unit of flow.
+    fn along_flow(&self, p: &Point) -> [Real; 2] {
+        [0, 1].map(|a| -p.inverse[a] * self.gain[a] * p.flat[a])
+    }
+
+    /// Changes of the length and of the ratio with the moments, the flow, and the capacity.
+    fn change(&self, p: &Point, dm: [Real; 2], dflow: Real, dcapacity: [Real; 2]) -> [Real; 2] {
+        let n = self.hinge.params.exponent;
+        let total = p.m[0] * p.flat[0] + p.m[1] * p.flat[1];
+        // An axis without moment does not change the length, nor the weights.
+        let pushed = [0, 1].map(|a| if p.m[a] > 0.0 { p.flat[a] * dm[a] } else { 0.0 });
+        let grown = (pushed[0] + pushed[1]) * p.length / total;
+        if p.ratio <= LEAST {
+            return [grown, 0.0];
+        }
+        let dstep = [0, 1].map(|a| {
+            let dflat = if p.m[a] > 0.0 || n == 2.0 {
+                p.bend[a] * dm[a]
+            } else {
+                0.0
+            };
+            let moved = self.sign[a] * (dflow * p.flat[a] + p.flow * dflat);
+            (moved - p.step[a] * dcapacity[a]) / self.capacity[a]
+        });
+        let rate = |v: [Real; 2]| {
+            let length = size(v);
+            if length > 0.0 {
+                (v[0] * dstep[0] + v[1] * dstep[1]) / length
+            } else {
+                0.0
+            }
+        };
+        let [first, second, reached, repeated] = p.state;
+        let further = reached > self.committed[2];
+        let reach = if further { rate([first, second]) } else { 0.0 };
+        let again = if repeated > self.committed[3] {
+            self.hinge.params.repeated * (rate(p.step) - reach)
+        } else {
+            0.0
+        };
+        let left: Real = (0..2)
+            .map(|a| {
+                let [value, slope] = p.left[a];
+                n * pushed[a] * (value - p.ratio) + p.m[a] * p.flat[a] * slope * (reach + again)
+            })
+            .sum();
+        [grown, left / total]
+    }
+
+    /// Newton from the flow that returns both moments to nothing if the surface stays, kept
+    /// between a flow too short and one too long. It looks for equal
+    /// inverses of the length and the ratio: that of the length is almost straight, also far
+    /// from the surface.
+    fn solve(&self) -> EResult<Point> {
+        // Flow and `length − ratio` of both ends.
+        let (mut low, mut high) = (None, None);
+        let most = [0, 1].map(|a| self.trial[a] / self.gain[a]);
+        let mut point = self.at(most[0].max(most[1]), self.trial);
+        let mut chord = false;
+        for _ in 0..200 {
+            let excess = point.length - point.ratio;
+            if excess.abs() <= 1e-15 {
+                break;
+            }
+            let flow = point.flow;
+            if excess <= 0.0 {
+                high = Some((flow, excess));
+            } else {
+                low = Some((flow, excess));
+            }
+            let along = self.along_flow(&point);
+            let [length, ratio] = self.change(&point, along, 1.0, [0.0; 2]);
+            let [dlength, dratio] = [length / point.length, ratio / point.ratio];
+            let slope = dlength * point.ratio - dratio * point.length;
+            let mut next = flow - excess / slope;
+            let least = low.map_or(0.0, |(flow, _)| flow);
+            let inside = |v: Real| v > least && high.is_none_or(|(flow, _)| v < flow);
+            if inside(next) {
+                chord = false;
+            } else if let Some((far, below)) = high {
+                // The chord, which finds a hinge that hardly turns, and half if it repeats.
+                let (near, above) = *low.get_or_insert_with(|| {
+                    let start = self.at(0.0, self.trial);
+                    (0.0, start.length - start.ratio)
+                });
+                next = far - below * (far - near) / (below - above);
+                if chord || !(next > near && next < far) {
+                    next = 0.5 * (near + far);
+                }
+                chord = !chord;
+            } else {
+                next = finite(4.0 * flow, "Flow of the hinge")?;
+            }
+            if (next - flow).abs() <= 1e-16 * flow {
+                break;
+            }
+            let guess = [0, 1].map(|a| point.m[a] + along[a] * (next - flow));
+            point = self.at(next, guess);
+        }
+        Ok(point)
+    }
+}
+
+fn size([y, z]: [Real; 2]) -> Real {
+    math::sqrt(y * y + z * z)
+}
+
+/// Value and slope of straight segments, constant beyond the last point.
+fn along(curve: &[[Real; 2]], at: Real) -> [Real; 2] {
     let next = curve.partition_point(|p| p[0] <= at);
     match (next.checked_sub(1).map(|i| curve[i]), curve.get(next)) {
-        (Some(a), Some(b)) => a[1] + (b[1] - a[1]) * (at - a[0]) / (b[0] - a[0]),
-        (Some(a), None) => a[1],
-        (None, _) => curve.first().map_or(1.0, |p| p[1]),
+        (Some(a), Some(b)) => {
+            let (rise, run) = (b[1] - a[1], b[0] - a[0]);
+            [a[1] + rise * (at - a[0]) / run, rise / run]
+        }
+        (Some(a), None) => [a[1], 0.0],
+        (None, _) => [curve.first().map_or(1.0, |p| p[1]), 0.0],
     }
 }
 
 fn power(base: Real, exponent: Real) -> Real {
     if exponent == 1.0 {
         base
-    } else if exponent == 0.0 {
-        1.0
+    } else if exponent == 2.0 {
+        base * base
     } else {
         math::powf(base, exponent)
     }
 }
 
-/// Root m of `m + pull · m^(n−1) = trial` between 0 and `trial`; the left side only grows.
-fn shrink(trial: Real, pull: Real, n: Real) -> Real {
+/// Root m of `m + pull · mⁿ⁻¹ = trial` between 0 and `trial`, and its `mⁿ⁻¹`; the left side
+/// only grows.
+fn shrink(trial: Real, pull: Real, n: Real, guess: Real) -> [Real; 2] {
     if trial == 0.0 {
-        return 0.0;
+        return [0.0; 2];
     }
     if n == 2.0 {
-        return trial / (1.0 + pull);
+        let m = trial / (1.0 + pull);
+        return [m, m];
+    }
+    if pull == 0.0 {
+        return [trial, power(trial, n - 1.0)];
     }
     let (mut low, mut high) = (0.0, trial);
-    let mut m = trial / (1.0 + pull);
+    let mut m = if guess > 0.0 && guess < trial {
+        guess
+    } else {
+        trial / (1.0 + pull)
+    };
+    let mut flat = power(m, n - 1.0);
     for _ in 0..200 {
-        let error = m + pull * math::powf(m, n - 1.0) - trial;
+        let error = m + pull * flat - trial;
         if error > 0.0 {
             high = m;
         } else {
             low = m;
         }
-        let slope = 1.0 + pull * (n - 1.0) * math::powf(m, n - 2.0);
-        let mut next = m - error / slope;
+        let bend = (n - 1.0) * flat / m;
+        let step = -error / (1.0 + pull * bend);
+        // What the step leaves is of the order of its square.
+        if step.abs() <= 1e-9 * m {
+            return [m + step, flat + bend * step];
+        }
+        let mut next = m + step;
         if !(next > low && next < high) {
             next = 0.5 * (low + high);
         }
-        if (next - m).abs() <= 1e-16 * trial || next == low || next == high {
-            return next;
+        if next == low || next == high {
+            break;
         }
         m = next;
+        flat = power(m, n - 1.0);
     }
-    m
+    [m, flat]
 }

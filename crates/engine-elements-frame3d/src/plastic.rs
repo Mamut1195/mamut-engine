@@ -14,9 +14,13 @@
 //! the shortening that crushes it is always that of `crushing_length`, whatever the length
 //! the section stands for.
 //!
+//! In an elastic bar the unknown curvatures between its ends are those of the modes in which the
+//! axial force joins them, so each strain only meets the end actions.
+//!
 //! History is the unknowns of the bar, the history of each section, and that of each hinge.
 //! Derivation: `provenance/ENG-ELM-016.md` and, for the hinges, `provenance/ENG-ELM-017.md`.
 
+mod basis;
 mod dense;
 mod solve;
 
@@ -24,6 +28,7 @@ use crate::{
     finite, geometry::Geometry, invalid, loads::Loads, positive, recover, vector, EulerFrame3D,
     Matrix, MomentReleases, PLANES,
 };
+use basis::Basis;
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, HingeState, MassKind, MemberLoad,
     SectionState,
@@ -72,7 +77,11 @@ pub struct PlasticFrame3D {
     joints: Vec<(usize, usize)>,
     /// Elastic stiffness of the hinges about `[y, z]`, N·m, at each end.
     stiff: [[Real; 2]; 2],
+    /// Scaled rotation that this elastic stiffness adds for a unit scaled moment, at each end and
+    /// in each plane. It is not of the bar.
+    own: [[Real; 2]; 2],
     rule: Rule,
+    basis: Basis,
     orientation: [Real; 3],
     length: Real,
     /// Elastic EA, N, and the greatest √(EI/EA), m: scales of the internal equations.
@@ -87,6 +96,8 @@ pub struct PlasticFrame3D {
     /// Scaled end rotation for unit scaled end moments in each plane due to shear.
     shear: [Real; 2],
     second_order: bool,
+    /// Coefficients of its equations that never change.
+    constant: Vec<[Real; solve::MOST]>,
     /// An elastic bar with the same mass, if there is any.
     mass: Option<EulerFrame3D>,
 }
@@ -95,7 +106,7 @@ pub struct PlasticFrame3D {
 /// end i.
 struct Span {
     ends: [Real; 12],
-    /// `[N, M, M]` at each section, by planes.
+    /// `[N, M, M]` at each section, by planes; the moments, as the curvatures of the basis.
     sections: [[Real; 3]; SECTIONS],
     /// Mean of N along the bar.
     mean: Real,
@@ -199,6 +210,11 @@ impl PlasticFrame3D {
         second_order: bool,
         length: Real,
     ) -> EResult<Self> {
+        let rule = Rule::new();
+        let basis = match &sections {
+            Sections::Elastic(_) => Basis::modes(&rule)?,
+            Sections::Fibers(_) => Basis::sections(&rule),
+        };
         let bad = || {
             invalid("Nonlinear spatial bar: the section needs initial stiffness in both planes.")
         };
@@ -208,7 +224,9 @@ impl PlasticFrame3D {
             ends: [End::Rigid, End::Rigid],
             joints: Vec::new(),
             stiff: [[0.0; 2]; 2],
-            rule: Rule::new(),
+            own: [[0.0; 2]; 2],
+            rule,
+            basis,
             orientation,
             length,
             axial: 1.0,
@@ -218,6 +236,7 @@ impl PlasticFrame3D {
             untwisted: [false; 2],
             shear: [0.0; 2],
             second_order,
+            constant: Vec::new(),
             mass: None,
         };
         let start = bar.section_start();
@@ -254,6 +273,7 @@ impl PlasticFrame3D {
             }
         }
         bar.flexibility = std::array::from_fn(|i| std::array::from_fn(|j| a[i][3 + j]));
+        bar.constant = bar.constants();
         Ok(bar)
     }
 
@@ -319,10 +339,14 @@ impl PlasticFrame3D {
                         let bending = 6.0 * k[1 + plane][1 + plane] / self.length;
                         self.stiff[at][*axis] =
                             finite(STIFF * bending.max(loss[*axis]), "Hinge stiffness")?;
+                        self.own[at][plane] = self.axial * self.radius / self.stiff[at][*axis]
+                            * self.radius
+                            / self.length;
                     }
                 }
             }
         }
+        self.constant = self.constants();
         Ok(())
     }
 
@@ -424,13 +448,12 @@ impl PlasticFrame3D {
                 [0.0; 2]
             }
         };
-        let far = recover::stations(l, &ends, &loads, &[1.0])?[0].forces_local;
+        let far = recover::station(l, &ends, &loads, 1.0)?;
         ends[0] = far[0];
         ends[1] = -far[5] / l;
         ends[2] = far[4] / l;
         ends[7] = far[1] - ends[1];
         ends[8] = far[2] - ends[2];
-        let along = recover::stations(l, &ends, &loads, &self.rule.position)?;
         let planes = |f: [Real; 6]| [f[0], f[5], -f[4]];
         let moment = self.axial * self.radius;
         let mut missed = [0.0; 5];
@@ -448,10 +471,11 @@ impl PlasticFrame3D {
             }
         };
         let mut sections = [[0.0; 3]; SECTIONS];
-        for ((section, station), weight) in sections.iter_mut().zip(along).zip(self.rule.weight) {
-            *section = planes(station.forces_local);
+        let places = self.rule.position.into_iter().zip(self.rule.weight);
+        for (section, (at, weight)) in sections.iter_mut().zip(places) {
+            *section = planes(recover::station(l, &ends, &loads, at)?);
             if !loads.others.is_empty() {
-                add(station.position, -weight, *section);
+                add(at, -weight, *section);
             }
         }
         // Exact between loads: a cubic moment by a linear shape, three Gauss points.
@@ -459,25 +483,24 @@ impl PlasticFrame3D {
         let mut cuts = vec![0.0, 1.0];
         cuts.extend(loads.others.iter().flat_map(|load| load.sections()));
         cuts.sort_by(Real::total_cmp);
-        let mut points = Vec::new();
+        let (mut mean, mut sheared) = (0.0, [0.0; 2]);
         for piece in cuts.windows(2) {
             let (middle, half) = (0.5 * (piece[0] + piece[1]), 0.5 * (piece[1] - piece[0]));
-            if half > 0.0 {
-                points.push((middle - d * half, half * 5.0 / 9.0));
-                points.push((middle, half * 8.0 / 9.0));
-                points.push((middle + d * half, half * 5.0 / 9.0));
+            if half <= 0.0 {
+                continue;
             }
-        }
-        let at: Vec<Real> = points.iter().map(|p| p.0).collect();
-        let (mut mean, mut sheared) = (0.0, [0.0; 2]);
-        for (station, (at, weight)) in recover::stations(l, &ends, &loads, &at)?.iter().zip(points)
-        {
-            let forces = station.forces_local;
-            mean += weight * forces[0];
-            sheared[0] -= weight * forces[1];
-            sheared[1] -= weight * forces[2];
-            if !loads.others.is_empty() {
-                add(at, weight, planes(forces));
+            for (at, weight) in [
+                (middle - d * half, half * 5.0 / 9.0),
+                (middle, half * 8.0 / 9.0),
+                (middle + d * half, half * 5.0 / 9.0),
+            ] {
+                let forces = recover::station(l, &ends, &loads, at)?;
+                mean += weight * forces[0];
+                sheared[0] -= weight * forces[1];
+                sheared[1] -= weight * forces[2];
+                if !loads.others.is_empty() {
+                    add(at, weight, planes(forces));
+                }
             }
         }
         for plane in 0..2 {
@@ -486,6 +509,7 @@ impl PlasticFrame3D {
             missed[1 + 2 * plane] += turned;
             missed[2 + 2 * plane] += turned;
         }
+        self.basis.project(&self.rule, sections.as_flattened_mut());
         Ok(Span {
             ends,
             sections,
@@ -549,7 +573,7 @@ impl PlasticFrame3D {
         let force = self.actions(x)[0] + span.mean;
         [0, 1].map(|plane| {
             let mut deflection = basic.chord[plane] * at * self.length;
-            for (j, shape) in self.rule.deflection.iter().enumerate() {
+            for (j, shape) in self.basis.deflection.iter().enumerate() {
                 let unit = shape.iter().rev().fold(0.0, |sum, c| sum * at + c);
                 let curvature = x[3 * (j + 1) + 1 + plane] / self.radius;
                 deflection += unit * curvature * self.length * self.length;
@@ -562,13 +586,10 @@ impl PlasticFrame3D {
     fn tangent(&self, basic: &Basic, solved: &solve::Solved, span: &Span) -> EResult<Matrix> {
         let l = self.length;
         // Columns of ∂(N, M…)/∂(elongation, rotations).
-        let columns: Vec<[Real; 5]> = (0..5)
-            .map(|j| {
-                let mut unit = vec![0.0; self.unknowns()];
-                unit[solve::ACTIONS + j] = if j == 0 { 1.0 / l } else { self.radius / l };
-                self.actions(&solved.system.solve(&unit))
-            })
-            .collect();
+        let columns: [[Real; 5]; 5] = std::array::from_fn(|j| {
+            let unit = if j == 0 { 1.0 / l } else { self.radius / l };
+            self.actions(&solved.system.actions_for(j, unit))
+        });
         let force = self.actions(&solved.unknowns)[0] + span.mean;
         let chord = if self.second_order { force * l } else { 0.0 };
         let hinged = self.hinged();
@@ -669,6 +690,7 @@ impl Element for PlasticFrame3D {
         let basic = self.basic(&g.local_vector(u_e)?);
         let span = self.span(&g, loads)?;
         let mut solved = self.solve(&basic, committed, &span)?;
+        self.factorize(&mut solved)?;
         let mut force = self.end_actions(&basic, &solved.unknowns, &span);
         for (value, equivalent) in force.iter_mut().zip(span.equivalent) {
             *value = finite(*value + equivalent, "Internal force")?;
@@ -680,12 +702,10 @@ impl Element for PlasticFrame3D {
             g.global_vector(&self.rate(&basic, &solved, &self.span(&g, rate)?))?
                 .to_vec()
         };
-        let mut trial_state = std::mem::take(&mut solved.unknowns);
-        trial_state.append(&mut solved.history);
         let response = ElementResponse {
             internal_force: g.global_vector(&force)?.to_vec(),
             tangent: g.global_matrix(&tangent)?,
-            trial_state,
+            trial_state: self.history(&solved),
         };
         Ok((response, rate))
     }

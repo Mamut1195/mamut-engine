@@ -164,17 +164,14 @@ pub fn assemble_vector(out: &mut [Real], indices: &[DofIndex], values: &[Real]) 
 
 /// [`assemble_vector`] at a location already validated, on a finite `out`: its cost
 /// does not depend on the size of the model.
-fn accumulate(out: &mut [Real], indices: &[DofIndex], values: &[Real]) -> EResult<()> {
+pub fn accumulate(out: &mut [Real], indices: &[DofIndex], values: &[Real]) -> EResult<()> {
     size(values.len(), indices.len())?;
     finite(values)?;
-    let sums: Vec<_> = indices
-        .iter()
-        .zip(values)
-        .map(|(i, v)| out[i.0 as usize] + v)
-        .collect();
-    finite(&sums)?;
-    for (i, v) in indices.iter().zip(sums) {
-        out[i.0 as usize] = v;
+    for (i, v) in indices.iter().zip(values) {
+        finite(&[out[i.0 as usize] + v])?;
+    }
+    for (i, v) in indices.iter().zip(values) {
+        out[i.0 as usize] += v;
     }
     Ok(())
 }

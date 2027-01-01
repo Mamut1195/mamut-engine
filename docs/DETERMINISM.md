@@ -489,6 +489,11 @@ MAM-1055, 2026-12-31: the rounds of a slab that cracks go back when they move aw
 MAM-1055, 2027-01-01: new cases `masonry-confinement` and, later, `masonry-shared-ties` and
 `nonlinear-history-states`. The other hashes remain identical.
 
+MAM-1055, 2027-01-01: faster bars with hinges solve the same equations in another order, which changes the rounding
+and, within the tolerance of the iteration, the results of `nonlinear-history`, `nonlinear-history-states`,
+`pushover-angle`, `pushover-building`, `pushover-hinges`, and `pushover-space`: up to 8.0e-10 of the greatest value.
+The other hashes remain identical.
+
 SHA-256 for comparison across targets (analyses without `target`; complete scalar bits), identical in
 native/wasm and debug/release:
 
@@ -562,11 +567,11 @@ native/wasm and debug/release:
 | solids | `a1d66c5e285108589f7d8d3ab7b9d09fb34ae07251a85ec617e45b06f9e1c5aa` |
 | raft | `8281bacf4859f09ea6e1aeb8217b1617b2a2c98f53d6caaa66f6d83edc03b0cb` |
 | slab-uplift | `c4e17c0158252e984e9eb7c5ec8bbf5f656fec4bae7a067dc3981e1f9e16da1a` |
-| pushover-space | `f621eb32305619c38a2acccd9e23faecb02b9668845ceb8328271b99161fbcfe` |
-| pushover-hinges | `87687ecca8a497f7552c8147561fe996487184c3f92c5214bb0eb922ddec812c` |
-| pushover-building | `7f4391a638d06c7051202d382a01344f0c9ec20239dec5dacabd6d439ee3a521` |
+| pushover-space | `b905ec849d0387372ac86f066515287c47aac92a0f685960a22ee07622e1cffe` |
+| pushover-hinges | `bf39e85dca8bdadee26a6d7c8dff9d5cb6cce18c8aee8f60679a40fe947faba0` |
+| pushover-building | `d9edbf8e416a31c2be779fd76f30f55395572c8abdf712c2de170e618a774f48` |
 | pushover-wall | `a546cd62abab1427c7fb0c3efccf12de0336fe3d0ab6f88df474b34a27315383` |
-| nonlinear-history | `32093f8388f8e4ba3c3b0325aa483ab1472e4104e27fdc585a202d1dd068a531` |
+| nonlinear-history | `337c0e25b301370266ef7217cbbf43de06273ff00ded76f3989842f51bb809bb` |
 | isolated-building | `d5127ed796cde4bb67b0296dbcdde72435689f4c8ad2a96fe34887bc4b185ec2` |
 | load-envelopes | `c1245150cdcbd24f24032ff0b72fdc5287d836d51dba23ecea2f73de3045f26d` |
 | connection-design | `01c592f499804224d61522890edf22ed22e2ca79ed96b0512d9c671e7f0a2f00` |
@@ -591,7 +596,7 @@ native/wasm and debug/release:
 | profile-properties | `4a9e456c8241f3ca0cdd2ebcebb0f3d410326995a0b2125d455e1ba5e995d293` |
 | rigid-links | `c84a8552cf29b1674ce032abcc625455c498c48a22021d177c972608144edd93` |
 | record-spectrum | `43db2a35331382deba3d2a1af0cb78ac19f5f6883c8c636c90eadd08403836e6` |
-| pushover-angle | `8531cd289870078d4f4b9cae787358516909cbef650308232118a6bbcbf8c070` |
+| pushover-angle | `cae0cf738799c096d48236ebf5ec37fb7490d767ef50492383d2297a34335b82` |
 | pushover-law-strains | `c13a921868a5d293d8321754c9d7e81921cda0398b4d60dd91c07de57ec565ca` |
 | soil-tests | `81c23af42b692ab46ce6af2b8714dd62cc5d241de118c83701b39776831055c0` |
 | pile-buckling | `c691ad0fc21125a633e5f9f63b32c237911275dd9365d9838746897af8a63db7` |
@@ -610,7 +615,7 @@ native/wasm and debug/release:
 | chosen-cuts | `56e0b9d8efe062ffb4cc40d3f11f0e6c64608e0d4bb34fcd5f31ae1fa44c9848` |
 | masonry-confinement | `c25af7ad7e72bc472f1b98aa3a286156810ef8cdaa9a6977faff0264adafc540` |
 | masonry-shared-ties | `a7477d65896af23db0c0ece16ce0fb4b2d97ac3fdff85ff743d6a13aab4c49d4` |
-| nonlinear-history-states | `d7ef785afee5dec6eedf6e1f978a3db519e755c55996ea0a614350ce93c8c459` |
+| nonlinear-history-states | `c03374510374191e935a21a39a73a3f001311374d51c0e7df3e8973cdcb10b09` |
 
 The hashes record this version of the contract, engine and cases; legitimate changes
 may alter them. The table is the reproducible reference; tests compare
