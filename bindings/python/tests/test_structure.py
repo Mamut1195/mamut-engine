@@ -1465,6 +1465,34 @@ class ConcreteDesign(unittest.TestCase):
             self.close(top, 9e4 * newton / 4, 1e-6)
             for force, row in zip(history.dampers["d"], history.node(2).velocities):
                 self.close(abs(force), 2e3 * newton * math.sqrt(abs(row[0])), 2.0 * newton)
+            self.assertIsNone(history.histories)
+            self.assertEqual((history.energy_groups, history.hinge_energy), ({}, []))
+            s.story("1", 0, 4)
+            own = {"histories": {"every": 7, "hinges": [{"member": 1, "end": "i"}],
+                                 "stories": True},
+                   "energy_groups": [{"id": "columna", "members": [1], "dampers": ["d"]}],
+                   "rotation_limit": 0.1}
+            same = s.time_history(1, time_step=0.02, motions=[((1, 0, 0), shake)], damping=0.02,
+                                  nodes=[2], direct={}, nonlinear=own,
+                                  dampers=[("d", (2,), (1, 0, 0), 2e3 * newton, 0.5)]).time_history
+            assert same and same.histories and same.stopped is None
+            self.assertEqual(same.energy, history.energy)
+            states = same.histories
+            self.assertEqual(states.index, [0, 7, 14, 21, 28, 35, 42, 49, 56, 59])
+            hinge = states.hinge(1, "i")
+            self.close(max(abs(m) for row in hinge.moment for m in row), 9e4 * newton, 1e-6)
+            self.close(max(hinge.usage), 1.0, 1e-9)
+            for index, drift in zip(states.index, states.stories["1"].drift_x):
+                self.close(drift, same.node(2).displacements[index][0] / 4, 1e-9)
+            with self.assertRaises(KeyError):
+                states.hinge(1, "j")
+            group = same.energy_groups["columna"]
+            self.assertEqual(len(group.work), 60)
+            # Solo hay una barra, que gasta en su rótula casi todo lo que no guarda.
+            for work, row in zip(group.work, same.energy):
+                self.close(work, row[1], 1e-6 * newton)
+            self.assertGreater(same.hinge_energy[-1], 0.5 * group.work[-1])
+            self.assertLess(group.damped[-1], same.energy[-1][2])
 
     def test_isolators(self):
         """Un bloque sobre un aislador, a tierra, y un disipador que fluye a su lado."""

@@ -1,5 +1,6 @@
 //! What `timeHistory` adds to ground motions from rest by modes: forces in time, an initial
 //! motion, other damping, and the direct integration.
+use super::instants::{EnergyGroup, Histories};
 use super::{
     check_case, check_dampers, check_ids, check_members, check_nodes, check_parts, check_places,
     invalid, modal_damping, mode_count, Damper, PartDamping,
@@ -117,6 +118,12 @@ pub(crate) struct Nonlinear {
     pub ritz_vectors: Option<usize>,
     #[serde(default, deserialize_with = "optional")]
     pub ritz_tolerance: Option<f64>,
+    #[serde(default, deserialize_with = "optional")]
+    pub histories: Option<Object<Histories>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub energy_groups: Option<Vec<Object<EnergyGroup>>>,
+    #[serde(default, deserialize_with = "optional")]
+    pub rotation_limit: Option<f64>,
 }
 
 impl Nonlinear {
@@ -179,7 +186,7 @@ impl Nonlinear {
                 "timeHistory: the `exponent` of a damper must be positive.",
             ));
         }
-        Ok(())
+        super::instants::validate(e, o)
     }
 }
 

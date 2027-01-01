@@ -86,6 +86,94 @@ pub struct DamperHistory {
     pub forces: Vec<f64>,
 }
 
+/// States in time of a nonlinear response. Every list has one value per instant of `index`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StateHistories {
+    /// Instants: the time is this number by [`TimeHistory::time_step`].
+    pub index: Vec<usize>,
+    /// The requested hinges.
+    pub hinges: Vec<HingeHistory>,
+    /// The requested isolators.
+    pub isolators: Vec<IsolatorHistory>,
+    /// Every story, if they were requested.
+    pub stories: Vec<StoryHistory>,
+}
+
+/// A plastic hinge in time, with the values of [`HingeState`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct HingeHistory {
+    /// Member.
+    pub member: u32,
+    /// Its end.
+    pub end: crate::HingeEnd,
+    /// Plastic rotation about local `[y, z]`, rad.
+    pub plastic_rotation: Vec<[f64; 2]>,
+    /// Moment about local `[y, z]`.
+    pub moment: Vec<[f64; 2]>,
+    /// Axial force, positive in tension.
+    pub axial_force: Vec<f64>,
+    /// Rotation consumed from its curves, rad.
+    pub traveled: Vec<f64>,
+    /// Moments over what it resists then with its axial force: 1 while it turns.
+    pub usage: Vec<f64>,
+}
+
+/// An isolator in time, with the values of [`IsolatorState`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct IsolatorHistory {
+    /// Identifier.
+    pub id: u32,
+    /// Horizontal displacement along X and Y.
+    pub displacement: Vec<[f64; 2]>,
+    /// Horizontal force along X and Y.
+    pub force: Vec<[f64; 2]>,
+    /// Axial force, positive in tension.
+    pub axial_force: Vec<f64>,
+    /// Vertical elongation.
+    pub elongation: Vec<f64>,
+}
+
+/// Drifts of a story in time: in each instant, that of the vertical line where its size is
+/// greatest, with its sign. Empty without lines.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StoryHistory {
+    /// Identifier.
+    pub id: String,
+    /// Along X.
+    #[serde(default)]
+    pub drift_x: Vec<f64>,
+    /// Along Y.
+    #[serde(default)]
+    pub drift_y: Vec<f64>,
+}
+
+/// Energy of a group of parts in each step since t = 0, force by length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct GroupEnergy {
+    /// Identifier.
+    pub id: String,
+    /// Work of its elements, recoverable or not.
+    pub work: Vec<f64>,
+    /// Energy spent by its dampers and by the damping of its parts.
+    pub damped: Vec<f64>,
+}
+
+impl StateHistories {
+    /// Finds a requested hinge.
+    pub fn hinge(&self, member: u32, end: crate::HingeEnd) -> Option<&HingeHistory> {
+        let mut hinges = self.hinges.iter();
+        hinges.find(|h| h.member == member && h.end == end)
+    }
+    /// Finds a requested isolator.
+    pub fn isolator(&self, id: u32) -> Option<&IsolatorHistory> {
+        self.isolators.iter().find(|i| i.id == id)
+    }
+    /// Finds a story.
+    pub fn story(&self, id: &str) -> Option<&StoryHistory> {
+        self.stories.iter().find(|s| s.id == id)
+    }
+}
+
 impl Harmonic {
     /// Finds a requested node.
     pub fn node(&self, id: u32) -> Option<&HarmonicNode> {
@@ -98,6 +186,27 @@ impl Harmonic {
 }
 
 impl Scale {
+    pub(super) fn states(&self, found: &mut StateHistories) {
+        for hinge in &mut found.hinges {
+            for value in hinge.moment.iter_mut().flatten() {
+                *value = self.moment.from_si(*value);
+            }
+            for value in &mut hinge.axial_force {
+                *value = self.force.from_si(*value);
+            }
+        }
+        for isolator in &mut found.isolators {
+            let lengths = isolator.displacement.iter_mut().flatten();
+            for value in lengths.chain(&mut isolator.elongation) {
+                *value = self.length.from_si(*value);
+            }
+            let forces = isolator.force.iter_mut().flatten();
+            for value in forces.chain(&mut isolator.axial_force) {
+                *value = self.force.from_si(*value);
+            }
+        }
+    }
+
     /// Amplitudes with their units; phases have none.
     pub(super) fn harmonic(&self, found: &mut Harmonic, identities: &[Identity]) {
         let radian = UnitSystem::Si.unit(Dimension::ANGLE);

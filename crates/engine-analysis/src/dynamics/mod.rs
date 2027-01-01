@@ -28,6 +28,7 @@ pub mod comfort;
 pub mod complex;
 pub mod damping;
 pub mod direct_history;
+pub mod energy_groups;
 pub mod excitation;
 pub mod fatigue;
 pub mod footfall;

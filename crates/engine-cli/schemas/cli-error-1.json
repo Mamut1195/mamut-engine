@@ -168,7 +168,9 @@
                 "section_equilibrium",
                 "member_buckling",
                 "free_movement",
-                "pattern_force"
+                "pattern_force",
+                "rotation_limit",
+                "MAX_RESULT_ROWS"
               ]
             },
             "requested_modes": {
@@ -236,9 +238,34 @@
             },
             "position": {
               "type": "number"
+            },
+            "rotation": {
+              "type": "number"
+            },
+            "rotation_limit": {
+              "type": "number"
+            },
+            "time": {
+              "type": "number"
+            },
+            "requested_rows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "available_rows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "node_id": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "shell_id": {
+              "type": "integer",
+              "minimum": 0
             }
           },
-          "description": "Only when a limit was passed or the place is known, in SI whatever the units of the document. limit says which one, so that no program has to read cause: mode_count, more modes than movements with mass; buckling_factors, fewer positive load factors than modes; spectrum_period, a period outside period_range of its table; section_equilibrium, no strains balance force, N, My, and Mz, in service; member_buckling, a compression that reaches buckling_load; free_movement, nothing holds dof of the node in entities; pattern_force, the pattern of a pushover has no force along its direction. The others say where: case is the case or combination and position x/L."
+          "description": "Only when a limit was passed or the place is known, in SI whatever the units of the document. limit says which one, so that no program has to read cause: mode_count, more modes than movements with mass; buckling_factors, fewer positive load factors than modes; spectrum_period, a period outside period_range of its table; section_equilibrium, no strains balance force, N, My, and Mz, in service; member_buckling, a compression that reaches buckling_load; free_movement, nothing holds dof of the node in entities; pattern_force, the pattern of a pushover has no force along its direction; rotation_limit, in a nonlinear timeHistory something turns rotation, rad, at time, s; MAX_RESULT_ROWS, the results would have requested_rows. The others say where: case is the case or combination and position x/L."
         }
       }
     }

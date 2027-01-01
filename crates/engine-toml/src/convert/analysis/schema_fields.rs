@@ -3866,6 +3866,25 @@ const POWER_DAMPER: &[Field] = &[
     may("exponent", Number),
 ];
 
+const HINGE_PLACE: &[Field] = &[
+    need("member", Integer),
+    need("end", Text),
+];
+
+const HISTORY_STATES: &[Field] = &[
+    may("every", Integer),
+    may("hinges", Tables(HINGE_PLACE)),
+    may("isolators", Integers),
+    may("stories", Flag),
+];
+
+const ENERGY_GROUP: &[Field] = &[
+    need("id", Text),
+    may("members", Integers),
+    may("shells", Integers),
+    may("dampers", Texts),
+];
+
 const TIME_HISTORY_NONLINEAR: &[Field] = &[
     need("tolerance", Number),
     need("max_iterations", Integer),
@@ -3873,6 +3892,9 @@ const TIME_HISTORY_NONLINEAR: &[Field] = &[
     may("dampers", Tables(POWER_DAMPER)),
     may("ritz_vectors", Integer),
     may("ritz_tolerance", Number),
+    may("histories", Table(HISTORY_STATES)),
+    may("energy_groups", Tables(ENERGY_GROUP)),
+    may("rotation_limit", Number),
 ];
 
 const MASSSOURCE: &[Field] = &[

@@ -7669,11 +7669,44 @@ class InputTime_history_nonlinear(InputTime_history_nonlinearRequired, total=Fal
     modes. Only those can be nonlinear then. An error says the least number, which is not enough
     for good results. The engine integrates again with more vectors, ritz_error of time_history
     has the change, and a warning says when it is above 0.05. ritz_tolerance, between 0 and 1 and
-    instead of ritz_vectors, is that error, and the engine chooses the number."""
+    instead of ritz_vectors, is that error, and the engine chooses the number. histories and
+    energy_groups write histories and energy_groups of time_history; energy_groups, also empty,
+    writes hinge_energy. rotation_limit, rad, ends the response before the first instant where a
+    node, the line between the ends of a member, or a side of a shell turns more, because the
+    analysis supposes small rotations; it is an error if static_loads alone pass it. Springs and
+    isolators do not count, and a plastic hinge can turn more than the parts that it joins."""
     second_order: bool
     dampers: list[InputPower_damper]
     ritz_vectors: int
     ritz_tolerance: float
+    histories: InputHistory_states
+    energy_groups: list[InputEnergy_group]
+    rotation_limit: float
+
+class InputHistory_states(TypedDict, total=False):
+    """States written in time: of plastic hinges, of isolators, and, with stories, the drifts of
+    every story; it needs one of the three. One of each every instants is written, 1 unless given,
+    and always the last one."""
+    every: int
+    hinges: list[InputHinge_place]
+    isolators: list[InputId]
+    stories: bool
+
+class InputHinge_place(TypedDict):
+    """End of a member, as in hinge_i and hinge_j."""
+    member: InputId
+    end: Literal['i', 'j']
+
+class InputEnergy_groupRequired(TypedDict):
+    id: str
+
+class InputEnergy_group(InputEnergy_groupRequired, total=False):
+    """Parts whose energy is counted together: members, springs, and isolators in members, shells,
+    and dampers of direct and nonlinear. It needs one part, and each part goes in one group at
+    most."""
+    members: list[InputId]
+    shells: list[InputId]
+    dampers: list[str]
 
 class InputPower_damperRequired(TypedDict):
     id: str
@@ -8809,9 +8842,10 @@ class ResultDiagnostic_data(TypedDict, total=False):
     spectrum_period, a period outside period_range of its table; section_equilibrium, no strains
     balance force, N, My, and Mz, in service; member_buckling, a compression that reaches
     buckling_load; free_movement, nothing holds dof of the node in entities; pattern_force, the
-    pattern of a pushover has no force along its direction. The others say where: case is the case
-    or combination and position x/L."""
-    limit: Literal['mode_count', 'buckling_factors', 'spectrum_period', 'section_equilibrium', 'member_buckling', 'free_movement', 'pattern_force']
+    pattern of a pushover has no force along its direction; rotation_limit, in a nonlinear
+    timeHistory something turns rotation, rad, at time, s; MAX_RESULT_ROWS, the results would have
+    requested_rows. The others say where: case is the case or combination and position x/L."""
+    limit: Literal['mode_count', 'buckling_factors', 'spectrum_period', 'section_equilibrium', 'member_buckling', 'free_movement', 'pattern_force', 'rotation_limit', 'MAX_RESULT_ROWS']
     requested_modes: int
     available_modes: int
     positive_factors: int
@@ -8827,6 +8861,13 @@ class ResultDiagnostic_data(TypedDict, total=False):
     strip_id: str
     case: str
     position: float
+    rotation: float
+    rotation_limit: float
+    time: float
+    requested_rows: int
+    available_rows: int
+    node_id: int
+    shell_id: int
 
 class ResultDiagnosticRequired(TypedDict):
     code: str
@@ -8842,8 +8883,9 @@ class ResultDiagnostic(ResultDiagnosticRequired, total=False):
     # spectrum_period, a period outside period_range of its table; section_equilibrium, no strains
     # balance force, N, My, and Mz, in service; member_buckling, a compression that reaches
     # buckling_load; free_movement, nothing holds dof of the node in entities; pattern_force, the
-    # pattern of a pushover has no force along its direction. The others say where: case is the case
-    # or combination and position x/L.
+    # pattern of a pushover has no force along its direction; rotation_limit, in a nonlinear
+    # timeHistory something turns rotation, rad, at time, s; MAX_RESULT_ROWS, the results would have
+    # requested_rows. The others say where: case is the case or combination and position x/L.
     data: ResultDiagnostic_data
 
 class ResultParticipation(TypedDict):
@@ -9775,7 +9817,9 @@ class ResultTime_history_result(ResultTime_history_resultRequired, total=False):
     work of those loads. ritz_vectors, ritz_error, and ritz_residual are only of the fast
     nonlinear analysis: the number of vectors, their error, and the motion that they leave out
     over that of the structure, as square roots of strain energy, which is not the error and can
-    be much less."""
+    be much less. histories, energy_groups, and hinge_energy are those that nonlinear asks for.
+    hinge_energy is the plastic work of every hinge in each step, J: it is part of strain, and of
+    the work of the group of its member."""
     damping_ratios: list[float]
     initial_energy: list[float | None]
     energy: list[list[float]]
@@ -9785,6 +9829,9 @@ class ResultTime_history_result(ResultTime_history_resultRequired, total=False):
     ritz_residual: float
     ritz_vectors: int
     ritz_error: ResultRitz_error
+    histories: ResultState_histories
+    energy_groups: list[ResultGroup_energy]
+    hinge_energy: list[float]
 
 class ResultStrength_pointRequired(TypedDict):
     force: list[float]
@@ -13829,6 +13876,50 @@ class ResultRitz_error(TypedDict):
     base_shear: float
     reference: int
     settled: bool
+
+class ResultState_histories(TypedDict):
+    """States in time, by columns with one value per instant of index, whose time is index times
+    time_step."""
+    index: list[int]
+    hinges: list[ResultHinge_history]
+    isolators: list[ResultIsolator_history]
+    stories: list[ResultStory_history]
+
+class ResultHinge_history(TypedDict):
+    """Hinge at an end of a member, with the values, units, and signs of hinge_state."""
+    member: ResultId
+    end: Literal['i', 'j']
+    plastic_rotation: list[list[float]]
+    moment: list[list[float]]
+    axial_force: list[float]
+    traveled: list[float]
+    usage: list[float]
+
+class ResultIsolator_history(TypedDict):
+    """Isolator, with the values, units, and signs of isolator_state."""
+    id: ResultId
+    displacement: list[list[float]]
+    force: list[list[float]]
+    axial_force: list[float]
+    elongation: list[float]
+
+class ResultStory_historyRequired(TypedDict):
+    id: str
+
+class ResultStory_history(ResultStory_historyRequired, total=False):
+    """Drift along X and Y of the vertical line where its size is greatest in each instant, with its
+    sign, without units; neither without lines."""
+    drift_x: list[float]
+    drift_y: list[float]
+
+class ResultGroup_energy(TypedDict):
+    """Energy of a group in each step since t = 0, J: work of its elements, recoverable or not, which
+    is part of strain, and that spent by its dampers and by part_damping in its parts, which is
+    part of damped. The rest of both is of what has no group; rayleigh and the damping of modes
+    are always there."""
+    id: str
+    work: list[float]
+    damped: list[float]
 
 class ResultDamper_history(TypedDict):
     """Force of a damper in each step, N, positive in tension."""

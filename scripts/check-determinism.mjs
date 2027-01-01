@@ -41,7 +41,7 @@ for (const required of [
   'scalar-trig', 'scalar-exp-log', 'scalar-powers-norm', 'load-rotation-bits',
   'scalar-sin-cos', 'frame3d-inclined-static', 'frame3d-inclined-modal',
   'frame3d-sparse-static', 'frame3d-sparse-modal', 'shell-wall-slab', 'time-history',
-  'pushover-column', 'pushover-space', 'pushover-hinges', 'pushover-building', 'pushover-wall', 'nonlinear-history',
+  'pushover-column', 'pushover-space', 'pushover-hinges', 'pushover-building', 'pushover-wall', 'nonlinear-history', 'nonlinear-history-states',
   'isolated-building',
   'stories-building', 'area-loads',
   'spectrum-building', 'seismic-building', 'spectrum-torsion',

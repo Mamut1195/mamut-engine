@@ -198,6 +198,8 @@ text can change.
 | `member_buckling` | `compression`, `buckling_load`, `case` | Stiffen or brace the member |
 | `free_movement` | `dof`, and the node in `entities` | Hold that movement |
 | `pattern_force` | | Give mass to the nodes, or choose another mode |
+| `rotation_limit` | `rotation`, `rotation_limit`, `time`, and `node_id`, `member_id`, or `shell_id` | The response ends before that instant: the building falls, or needs more stiffness |
+| `MAX_RESULT_ROWS` | `requested_rows`, `available_rows` | Ask for fewer states, or for a greater `every` |
 
 Errors of `concrete_design` also carry `member_id`, `strip_id`, or `slab_id`, and `section_id`,
 when they arise in one, even without `limit`.
@@ -549,7 +551,7 @@ limit is an input error (exit 2), not a crash.
 | `MAX_CASES` | 64 | `cases` |
 | `MAX_COMBINATIONS` | 128 | `combinations` |
 | `MAX_LOADS` | 200 000 | Loads of every kind, all cases |
-| `MAX_RESULT_ROWS` | 250 000 | Nodes, members, springs, shells stories with their groups and strips with their stations by cases and combinations, nodes by modes, or nodes and members with a history by steps |
+| `MAX_RESULT_ROWS` | 250 000 | Nodes, members, springs, shells stories with their groups and strips with their stations by cases and combinations, nodes by modes, or nodes, members, states, and energy groups with a history by steps |
 | `MAX_JSON_DEPTH` | 64 | Nesting of objects and arrays |
 | `MAX_JSON_ARRAY_ITEMS` | 16 384 | Any auxiliary array |
 | `MAX_TIMEOUT_SECONDS` | 31 536 000 | Largest `--timeout` |

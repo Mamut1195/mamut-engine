@@ -1,6 +1,6 @@
 //! Vibration: what the analyses in time share with the steady ones.
 use super::*;
-use crate::Force;
+use crate::{Force, HingeEnd};
 use engine_core::math;
 
 /// Damping proportional to mass and stiffness. A mode between two frequencies with the same
@@ -110,6 +110,52 @@ pub struct NonlinearHistory {
     /// The same with as many shapes as it needs for that error to be up to this one, such as
     /// 0.02. Not with [`Self::ritz_vectors`].
     pub ritz_tolerance: Option<f64>,
+    /// States written in time, in [`crate::TimeHistory::histories`].
+    pub histories: Option<HistoryStates>,
+    /// Groups whose energy is counted apart, in [`crate::TimeHistory::energy_groups`]. With an
+    /// empty list there is only [`crate::TimeHistory::hinge_energy`].
+    pub energy_groups: Option<Vec<EnergyGroup>>,
+    /// Rotation, rad, of a node, a member, or a side of a shell with which the response ends,
+    /// such as 0.1: the analysis supposes small rotations. The instant that passes it is not in
+    /// the results. A plastic hinge can turn more than the parts that it joins.
+    pub rotation_limit: Option<f64>,
+}
+
+/// States of a [`NonlinearHistory`] that are written in time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HistoryStates {
+    /// One of each this number of instants is written, and the last one.
+    pub every: usize,
+    /// Ends of members with a plastic hinge.
+    pub hinges: Vec<(u32, HingeEnd)>,
+    /// Isolators.
+    pub isolators: Vec<u32>,
+    /// The greatest drifts of every story.
+    pub stories: bool,
+}
+
+impl Default for HistoryStates {
+    fn default() -> Self {
+        Self {
+            every: 1,
+            hinges: vec![],
+            isolators: vec![],
+            stories: false,
+        }
+    }
+}
+
+/// Parts whose energy is counted together. Each one goes in one group at most.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EnergyGroup {
+    /// Identifier of its energy in the results.
+    pub id: String,
+    /// Members, springs, and isolators.
+    pub members: Vec<u32>,
+    /// Walls and slabs.
+    pub shells: Vec<u32>,
+    /// Dampers of the integration and of the nonlinear analysis.
+    pub dampers: Vec<String>,
 }
 
 impl Default for NonlinearHistory {
@@ -121,6 +167,9 @@ impl Default for NonlinearHistory {
             dampers: vec![],
             ritz_vectors: None,
             ritz_tolerance: None,
+            histories: None,
+            energy_groups: None,
+            rotation_limit: None,
         }
     }
 }
@@ -558,6 +607,23 @@ impl Structure {
             }
             if let Some(tolerance) = nonlinear.ritz_tolerance {
                 value["nonlinear"]["ritz_tolerance"] = json!(tolerance);
+            }
+            if let Some(asked) = &nonlinear.histories {
+                let hinges = asked.hinges.iter();
+                let hinges = hinges.map(|(member, end)| json!({"member": member, "end": end}));
+                value["nonlinear"]["histories"] = json!({"every": asked.every,
+                    "hinges": hinges.collect::<Vec<_>>(), "isolators": asked.isolators,
+                    "stories": asked.stories});
+            }
+            if let Some(groups) = &nonlinear.energy_groups {
+                let groups = groups.iter().map(|g| {
+                    json!({"id": g.id, "members": g.members, "shells": g.shells,
+                        "dampers": g.dampers})
+                });
+                value["nonlinear"]["energy_groups"] = groups.collect();
+            }
+            if let Some(limit) = nonlinear.rotation_limit {
+                value["nonlinear"]["rotation_limit"] = json!(limit);
             }
         }
     }

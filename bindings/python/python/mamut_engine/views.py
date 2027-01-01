@@ -19,7 +19,7 @@ from .types import (
     ResultEnvelope_drifts, ResultEnvelope_member, ResultEnvelope_peaks, ResultEnvelope_strip, ResultLoad_envelope,
     ResultGround, ResultGround_pressure, ResultMember_ground, ResultMember_pressure, ResultRaft_result,
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultHistory_parts, ResultNode_history, ResultParticipation, ResultPunching_point,
-    ResultHinge_state, ResultIsolator_state, ResultPushover_performance_result, ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
+    ResultHinge_history, ResultHinge_state, ResultIsolator_history, ResultIsolator_state, ResultState_histories, ResultPushover_performance_result, ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
     ResultHarmonic_peak, ResultHarmonic_result, ResultWave_member, ResultWave_node, ResultWave_rows,
     ResultCrossing_extreme, ResultFootfall_motion, ResultFootfall_node, ResultFootfall_result,
@@ -1147,6 +1147,138 @@ class MemberHistory(_View[ResultMember_history]):
         return [_values(self._scale, row, quantities) for row in rows]
 
 
+class HingeHistory(_View[ResultHinge_history]):
+    """Una rótula en el tiempo: cada lista tiene un valor por instante de index."""
+
+    __slots__ = ()
+
+    @property
+    def member(self) -> int:
+        return self.data["member"]
+
+    @property
+    def end(self) -> Literal["i", "j"]:
+        return self.data["end"]
+
+    @property
+    def plastic_rotation(self) -> list[tuple[float, ...]]:
+        """Rotación plástica según (y, z) locales, rad."""
+        return [tuple(row) for row in self.data["plastic_rotation"]]
+
+    @property
+    def moment(self) -> list[tuple[float, ...]]:
+        """Momento según (y, z) locales, con los signos de stations."""
+        return [_values(self._scale, row, ("moment",) * 2) for row in self.data["moment"]]
+
+    @property
+    def axial_force(self) -> list[float]:
+        """Axil, positivo en tracción."""
+        return [self._value(value, "force") for value in self.data["axial_force"]]
+
+    @property
+    def traveled(self) -> list[float]:
+        """Rotación gastada de sus curvas, rad."""
+        return self.data["traveled"]
+
+    @property
+    def usage(self) -> list[float]:
+        """Momentos entre lo que resiste entonces con su axil: 1 mientras gira."""
+        return self.data["usage"]
+
+
+class IsolatorHistory(_View[ResultIsolator_history]):
+    """Un aislador en el tiempo: cada lista tiene un valor por instante de index."""
+
+    __slots__ = ()
+
+    @property
+    def id(self) -> int:
+        return self.data["id"]
+
+    @property
+    def displacement(self) -> list[tuple[float, ...]]:
+        """Desplazamiento horizontal del extremo superior respecto a su eje, según X e Y."""
+        return [_values(self._scale, row, ("length",) * 2) for row in self.data["displacement"]]
+
+    @property
+    def force(self) -> list[tuple[float, ...]]:
+        """Fuerza horizontal según X e Y."""
+        return [_values(self._scale, row, ("force",) * 2) for row in self.data["force"]]
+
+    @property
+    def axial_force(self) -> list[float]:
+        """Axil, positivo en tracción."""
+        return [self._value(value, "force") for value in self.data["axial_force"]]
+
+    @property
+    def elongation(self) -> list[float]:
+        """Alargamiento vertical."""
+        return [self._value(value, "length") for value in self.data["elongation"]]
+
+
+@dataclass(frozen=True)
+class StoryHistory:
+    """Derivas de un piso en el tiempo, sin unidades.
+
+    drift_x y drift_y: en cada instante, la de la línea vertical donde es mayor en valor absoluto,
+    con su signo. Vacías sin líneas."""
+
+    id: str
+    drift_x: list[float]
+    drift_y: list[float]
+
+
+class StateHistories(_View[ResultState_histories]):
+    """Estados en el tiempo de las rótulas, los aisladores y los pisos pedidos en histories."""
+
+    __slots__ = ()
+
+    @property
+    def index(self) -> list[int]:
+        """Instantes guardados; el tiempo es este número por time_step."""
+        return self.data["index"]
+
+    @property
+    def hinges(self) -> list[HingeHistory]:
+        return [HingeHistory(hinge, self._scale) for hinge in self.data["hinges"]]
+
+    def hinge(self, member: int, end: Literal["i", "j"]) -> HingeHistory:
+        """Historia de una rótula; KeyError si no se pidió."""
+        for hinge in self.data["hinges"]:
+            if hinge["member"] == member and hinge["end"] == end:
+                return HingeHistory(hinge, self._scale)
+        raise KeyError(f"no hay historia de la rótula {end!r} de la barra {member!r}")
+
+    @property
+    def isolators(self) -> list[IsolatorHistory]:
+        return [IsolatorHistory(isolator, self._scale) for isolator in self.data["isolators"]]
+
+    def isolator(self, id: int) -> IsolatorHistory:
+        """Historia de un aislador; KeyError si no se pidió."""
+        for isolator in self.data["isolators"]:
+            if isolator["id"] == id:
+                return IsolatorHistory(isolator, self._scale)
+        raise KeyError(f"no hay historia del aislador {id!r}")
+
+    @property
+    def stories(self) -> dict[str, StoryHistory]:
+        """Los pisos, por su id."""
+        return {story["id"]: StoryHistory(story["id"], story.get("drift_x", []),
+                                          story.get("drift_y", []))
+                for story in self.data["stories"]}
+
+
+@dataclass(frozen=True)
+class GroupEnergy:
+    """Energía de un grupo en cada paso desde t = 0, fuerza por longitud.
+
+    work: trabajo de sus elementos, recuperable o no; es parte de la energía de deformación.
+    damped: lo que disipan sus amortiguadores y su part_damping."""
+
+    work: list[float]
+    damped: list[float]
+
+
 class TimeHistory(_View[ResultTime_history_result]):
     """Respuesta en el tiempo a acelerogramas; el primer paso es t = 0."""
 
@@ -1211,6 +1343,28 @@ class TimeHistory(_View[ResultTime_history_result]):
     def stopped(self) -> str | None:
         """Por qué una respuesta no lineal acaba antes del último paso; None si llega."""
         return self.data.get("stopped")
+
+    @property
+    def histories(self) -> StateHistories | None:
+        """Estados en el tiempo pedidos en nonlinear con histories."""
+        found = self.data.get("histories")
+        return None if found is None else StateHistories(found, self._scale)
+
+    @property
+    def energy_groups(self) -> dict[str, GroupEnergy]:
+        """Energía de cada grupo pedido en nonlinear, por su id. Lo que falta hasta energy es de
+        lo que no está en ningún grupo y del amortiguamiento de toda la estructura."""
+        def joined(values: list[float]) -> list[float]:
+            return [self._value(value, "moment") for value in values]
+        return {group["id"]: GroupEnergy(joined(group["work"]), joined(group["damped"]))
+                for group in self.data.get("energy_groups", [])}
+
+    @property
+    def hinge_energy(self) -> list[float]:
+        """Trabajo plástico de todas las rótulas en cada paso; vacía si no se pidió energy_groups.
+        Es parte de la energía de deformación y del work del grupo de su barra: no lo reste dos
+        veces."""
+        return [self._value(value, "moment") for value in self.data.get("hinge_energy", [])]
 
     @property
     def ritz_residual(self) -> float | None:

@@ -3,8 +3,9 @@
 //! Isolators and dampers that yield, through the public interface: against the equilibrium by
 //! hand of a rigid block, and against its motion integrated here.
 use engine_api::{
-    AnalysisFault, DirectIntegration, Dof, GroundMotion, Isolator, IsolatorBehavior,
-    LateralPattern, NonlinearHistory, PushoverOptions, Structure, TimeHistoryOptions, UnitSystem,
+    AnalysisFault, DirectIntegration, Dof, EnergyGroup, GroundMotion, HistoryStates, Isolator,
+    IsolatorBehavior, LateralPattern, NonlinearHistory, PushoverOptions, Structure,
+    TimeHistoryOptions, UnitSystem,
 };
 use engine_core::math;
 
@@ -177,7 +178,20 @@ fn shaken(s: &Structure, units: UnitSystem) -> Result<engine_api::Results, Analy
             substeps: 10,
             ..DirectIntegration::default()
         }),
-        nonlinear: Some(NonlinearHistory::default()),
+        nonlinear: Some(NonlinearHistory {
+            histories: Some(HistoryStates {
+                isolators: vec![5],
+                ..HistoryStates::default()
+            }),
+            energy_groups: Some(vec![EnergyGroup {
+                id: "base".into(),
+                members: vec![5],
+                ..EnergyGroup::default()
+            }]),
+            // The line between its ends turns more, and nothing has fallen.
+            rotation_limit: Some(0.1),
+            ..NonlinearHistory::default()
+        }),
         static_loads: vec![("W".into(), 1.0)],
         nodes: vec![2],
         members: vec![5],
@@ -205,8 +219,27 @@ fn in_two_directions_it_moves_as_its_own_equation() -> Checked {
         for [kinetic, strain, damped, input] in &history.energy {
             assert!((kinetic + strain + damped - input).abs() < 1e-6 * input.abs().max(1.0));
         }
+        assert!(most > 0.1 * HEIGHT);
+        assert!(history.hinge_energy.is_empty());
+        let states = history.histories.as_ref().ok_or("states")?;
+        let own = states.isolator(5).ok_or("isolator")?;
+        let strain = history.energy.iter().fold(0.0_f64, |m, e| m.max(e[1]));
+        for (i, moved) in history.nodes[0].displacements.iter().enumerate() {
+            for (a, moved) in moved[..2].iter().enumerate() {
+                assert!((own.displacement[i][a] - moved).abs() < 1e-12);
+                // The ground takes it.
+                let base = history.base_shear[i][a];
+                assert!((own.force[i][a].abs() - base.abs()).abs() < 1e-6 * WEIGHT);
+            }
+            assert!((own.axial_force[i] + WEIGHT).abs() < 1e-6 * WEIGHT);
+            let work = history.energy_groups[0].work[i];
+            assert!((work - history.energy[i][1]).abs() < 1e-9 * strain);
+        }
         let case = found.case(&history.peaks[0].case).ok_or("peak")?;
         let isolator = case.member(5).and_then(|m| m.isolator).ok_or("isolator")?;
+        let at = (history.peaks[0].time / 0.02).round() as usize;
+        assert_eq!(own.force[at], isolator.force);
+        assert_eq!(own.elongation[at], isolator.elongation);
         let base = case.node(1).ok_or("base")?.reactions;
         for (force, reaction) in isolator.force.iter().zip(base) {
             assert!((force + reaction).abs() < 1e-6 * WEIGHT);
@@ -278,6 +311,21 @@ fn the_fast_analysis_knows_its_error() -> Checked {
             nonlinear: Some(NonlinearHistory {
                 ritz_vectors,
                 ritz_tolerance,
+                energy_groups: Some(vec![
+                    EnergyGroup {
+                        id: "links".into(),
+                        members: vec![301, 302, 303, 304, 400],
+                        ..EnergyGroup::default()
+                    },
+                    EnergyGroup {
+                        id: "frame".into(),
+                        members: (1..4)
+                            .flat_map(|floor| (1..5).map(move |i| 10 * floor + i))
+                            .chain((0..4).flat_map(|floor| (101..105).map(move |i| 10 * floor + i)))
+                            .collect(),
+                        ..EnergyGroup::default()
+                    },
+                ]),
                 ..NonlinearHistory::default()
             }),
             static_loads: vec![("W".into(), 1.0)],
@@ -342,6 +390,19 @@ fn the_fast_analysis_knows_its_error() -> Checked {
         }
         let worst = real.iter().fold(0.0_f64, |m, e| m.max(*e));
         let limit = tolerance.unwrap_or(0.05);
+        // The groups have the whole work, with few shapes too, and that of the direct
+        // integration with all of them.
+        let strain = exact.energy.iter().fold(0.0_f64, |m, e| m.max(e[1]));
+        assert!(history.hinge_energy.is_empty());
+        for (i, energy) in history.energy.iter().enumerate() {
+            let [links, frame] = [0, 1].map(|g| history.energy_groups[g].work[i]);
+            let gap = (links + frame - energy[1]).abs();
+            assert!(gap < 1e-9 * strain, "{case}: {gap}");
+            if count == Some(60) {
+                let gap = (links - exact.energy_groups[0].work[i]).abs();
+                assert!(gap < 1e-5 * strain, "{case}: {gap}");
+            }
+        }
         // With 24 only the accelerations are wrong.
         let wrong = matches!(count, Some(18 | 24));
         assert_eq!(worst > limit, wrong, "{case}");
@@ -396,7 +457,14 @@ fn it_gives_the_same_in_other_units() -> Checked {
         let history = results.time_history().ok_or("history")?;
         let case = results.case(&history.peaks[0].case).ok_or("peak")?;
         let isolator = case.member(5).and_then(|m| m.isolator).ok_or("isolator")?;
+        let states = history.histories.as_ref().and_then(|s| s.isolator(5));
+        let states = states.ok_or("states")?;
+        let at = (history.peaks[0].time / 0.02).round() as usize;
         found.push([
+            states.displacement[at][1] / own(1.0, D::LENGTH),
+            states.force[at][0] / own(1.0, D::FORCE),
+            states.axial_force[at] / own(1.0, D::FORCE),
+            history.energy_groups[0].work[149] / own(1.0, D::MOMENT),
             isolator.displacement[0] / own(1.0, D::LENGTH),
             isolator.force[1] / own(1.0, D::FORCE),
             isolator.axial_force / own(1.0, D::FORCE),

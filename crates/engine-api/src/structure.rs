@@ -20,11 +20,11 @@ pub use staged::{
     TendonLine, TendonPiece, TendonShape,
 };
 pub use vibration::{
-    Control, ControlValue, Crossing, CrossingVibration, Damper, DirectIntegration, Excitation,
-    FootfallOptions, Gust, Gusts, HarmonicFactor, HarmonicLoad, HarmonicOptions, InitialMotion,
-    LocalDamping, MovingLoadsOptions, NonlinearHistory, PartDamping, PowerDamper,
-    RandomCorrelation, RandomSource, RandomVibrationOptions, Rayleigh, StepHarmonic, StepImpulse,
-    StepRule, TimeForce, Train, Walk,
+    Control, ControlValue, Crossing, CrossingVibration, Damper, DirectIntegration, EnergyGroup,
+    Excitation, FootfallOptions, Gust, Gusts, HarmonicFactor, HarmonicLoad, HarmonicOptions,
+    HistoryStates, InitialMotion, LocalDamping, MovingLoadsOptions, NonlinearHistory, PartDamping,
+    PowerDamper, RandomCorrelation, RandomSource, RandomVibrationOptions, Rayleigh, StepHarmonic,
+    StepImpulse, StepRule, TimeForce, Train, Walk,
 };
 
 const TRANSLATIONS: [Dof; 3] = [Dof::Ux, Dof::Uy, Dof::Uz];

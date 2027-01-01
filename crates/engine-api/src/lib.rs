@@ -149,12 +149,13 @@ pub use results::{
     BinStation, CaseValue, ControlExtreme, ControlExtremes, ConvectiveMass, DamAction,
     DamCombination, DamCrack, DamGoverning, DamSection, DamStress, DamperHistory, DamperWave,
     ElevatedMode, ElevatedMotion, ElevatedTank, Footfall, FootfallMotion, FootfallNode,
-    FootfallPace, FootfallWorst, GravityDam, GroundPressure, GroundResults, Harmonic,
-    HarmonicMember, HarmonicNode, HarmonicPeak, HopperState, HopperStation, ImpulsiveMass,
-    InfluenceLine, LiquidMotion, LiquidPressure, MovingLoads, RaftPressure, RaftResults,
-    RaftSettlement, RaftShell, RandomNode, RandomValues, RandomVibration, Silo, SiloHopper,
-    SiloPeak, SiloState, TankCells, TankFilling, TankFlotation, TankLiquid, TankPanel, TankPeak,
-    TankStation, TankWall, TankWallCase, TankWave, TrainCrossing, Waves,
+    FootfallPace, FootfallWorst, GravityDam, GroundPressure, GroundResults, GroupEnergy, Harmonic,
+    HarmonicMember, HarmonicNode, HarmonicPeak, HingeHistory, HopperState, HopperStation,
+    ImpulsiveMass, InfluenceLine, IsolatorHistory, LiquidMotion, LiquidPressure, MovingLoads,
+    RaftPressure, RaftResults, RaftSettlement, RaftShell, RandomNode, RandomValues,
+    RandomVibration, Silo, SiloHopper, SiloPeak, SiloState, StateHistories, StoryHistory,
+    TankCells, TankFilling, TankFlotation, TankLiquid, TankPanel, TankPeak, TankStation, TankWall,
+    TankWallCase, TankWave, TrainCrossing, Waves,
 };
 pub use results::{ColumnBulging, ImprovedLayer, InclusionStation, RigidInclusions, StoneColumns};
 pub use results::{
@@ -172,6 +173,7 @@ pub use run::{
     Outcome, PreparedLinear, Status,
 };
 pub use usage::{check_usage, UsageFinding, UsageProblem, UsageReport};
+pub use vibration::instants::HingeEnd;
 
 pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;
@@ -183,16 +185,16 @@ pub use structure::{
 };
 pub use structure::{
     Consolidation, Control, ControlValue, CrackedConcrete, Crossing, CrossingVibration, Damper,
-    DemandRule, DirectIntegration, Directions, Excitation, FiberArea, FiberBar, FiberPatch,
-    FootfallOptions, FootingBase, GroundLayer, GroundMotion, Gust, Gusts, HarmonicFactor,
-    HarmonicLoad, HarmonicOptions, Hinge, HingePoint, InitialMotion, Isolator, IsolatorBehavior,
-    LateralPattern, LocalDamping, MemberBed, MemberOptions, Modes, MovingLoadsOptions,
-    NonlinearHistory, PartDamping, PowerDamper, PushoverControl, PushoverDemand, PushoverOptions,
-    RaftOptions, RandomCorrelation, RandomSource, RandomVibrationOptions, Rayleigh,
-    ReinforcedSection, RibbedSection, SeismicLoad, SeismicShear, ShellBars, ShellBed, ShellDeck,
-    ShellLayer, ShellMaterial, ShellRibs, SpatialFiberBar, Spectrum, SpectrumCombination,
-    SpectrumOptions, StepHarmonic, StepImpulse, StepRule, StiffnessSection, Strip, Structure,
-    TimeForce, TimeHistoryOptions, Train, Walk,
+    DemandRule, DirectIntegration, Directions, EnergyGroup, Excitation, FiberArea, FiberBar,
+    FiberPatch, FootfallOptions, FootingBase, GroundLayer, GroundMotion, Gust, Gusts,
+    HarmonicFactor, HarmonicLoad, HarmonicOptions, Hinge, HingePoint, HistoryStates, InitialMotion,
+    Isolator, IsolatorBehavior, LateralPattern, LocalDamping, MemberBed, MemberOptions, Modes,
+    MovingLoadsOptions, NonlinearHistory, PartDamping, PowerDamper, PushoverControl,
+    PushoverDemand, PushoverOptions, RaftOptions, RandomCorrelation, RandomSource,
+    RandomVibrationOptions, Rayleigh, ReinforcedSection, RibbedSection, SeismicLoad, SeismicShear,
+    ShellBars, ShellBed, ShellDeck, ShellLayer, ShellMaterial, ShellRibs, SpatialFiberBar,
+    Spectrum, SpectrumCombination, SpectrumOptions, StepHarmonic, StepImpulse, StepRule,
+    StiffnessSection, Strip, Structure, TimeForce, TimeHistoryOptions, Train, Walk,
 };
 
 use engine_core::{Datum, EntityRef, Severity};
@@ -269,7 +271,8 @@ impl CancelToken {
 pub struct Progress {
     /// Public operation in progress, `validate` or `run`.
     pub operation: &'static str,
-    /// Completed stage; includes gravity/pdeltaIteration/modal/spectrumMode/spectrumDirection.
+    /// Completed stage; includes gravity/pdeltaIteration/modal/spectrumMode/spectrumDirection,
+    /// and timeHistoryStep for each instant of a nonlinear `timeHistory` after the first one.
     pub stage: &'static str,
     /// Completed stages (cases count individually).
     pub completed: usize,

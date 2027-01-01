@@ -829,6 +829,29 @@ impl Element for PlasticFrame3D {
         }
         Ok(out)
     }
+
+    /// The history has the actions of the bar, so nothing is solved again.
+    fn hinge_work(&self, from: &[Real], to: &[Real]) -> EResult<Real> {
+        self.check(from)?;
+        self.check(to)?;
+        let [before, after] = [from, to].map(|history| self.actions(history));
+        let mut at = self.unknowns() + SECTIONS * self.section_start();
+        let mut work = 0.0;
+        for (position, end) in self.ends.iter().enumerate() {
+            if !matches!(end, End::Hinge(_)) {
+                continue;
+            }
+            // The positive face, as in the states of the hinges.
+            let side = if position == 0 { -1.0 } else { 1.0 };
+            for (plane, (axis, sign)) in ABOUT.into_iter().enumerate() {
+                let action = 1 + 2 * plane + position;
+                let moment = sign * side * (before[action] + after[action]) / 2.0;
+                work += moment * (to[at + axis] - from[at + axis]);
+            }
+            at += HINGE_STATE;
+        }
+        Ok(work)
+    }
 }
 
 impl PlasticFrame3D {

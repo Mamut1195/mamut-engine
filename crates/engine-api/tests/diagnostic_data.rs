@@ -157,3 +157,49 @@ fn a_section_without_equilibrium_says_which_and_where() {
     assert_eq!(data["member_id"], 1);
     assert_eq!(data["force"].as_array().map(Vec::len), Some(3));
 }
+
+#[test]
+fn a_history_too_long_says_how_many_rows_it_has() {
+    // 400 hinges in 2000 instants; one of each four fits.
+    let run = |every: usize| {
+        let mut s = Structure::space();
+        s.material("m", &[("E", E), ("G", 8e10)]);
+        s.section("s", &[("A", 0.01), ("J", I), ("Iy", I), ("Iz", I)]);
+        let point = engine_api::HingePoint {
+            axial: 0.0,
+            about_y: [9e4; 2],
+            about_z: [9e4; 2],
+        };
+        let hinge = engine_api::Hinge {
+            capacity: vec![point],
+            exponent: 2.0,
+            curve_y: vec![[0.0, 1.0]],
+            curve_z: vec![[0.0, 1.0]],
+            repeated: 0.0,
+        };
+        s.hinge("h", &hinge);
+        let mut hinges = vec![];
+        for i in 1..=200 {
+            s.node(i, [f64::from(i), 0.0, 0.0]).fixed(i);
+            s.node(1000 + i, [f64::from(i), 0.0, 3.0]);
+            s.mass(1000 + i, [1e3, 1e3, 0.0, 0.0, 0.0, 0.0]);
+            s.member(i, [i, 1000 + i], "s", "m")
+                .hinges(Some("h"), Some("h"));
+            hinges.extend(["i", "j"].map(|end| json!({"member": i, "end": end})));
+        }
+        s.allow_experimental();
+        let options = json!({"mode_count": 1, "mass_kind": "lumped", "damping": 0.05,
+            "time_step": 0.01, "direct": {"rule": "average_acceleration"},
+            "history_nodes": [], "history_members": [],
+            "motions": [{"direction": [1.0, 0.0, 0.0], "accelerations": vec![0.0; 2000]}],
+            "nonlinear": {"tolerance": 1e-8, "max_iterations": 25, "second_order": false,
+                "histories": {"every": every, "hinges": hinges}}});
+        s.document(json!({"method": "timeHistory", "options": options}))
+    };
+    let fits = engine_api::validate(&run(4).to_string()).unwrap();
+    assert!(fits.iter().all(|d| d.severity != "error"), "{fits:?}");
+    let data = &failure(&run(1))["data"];
+    let expected = json!({"limit": "MAX_RESULT_ROWS", "requested_rows": 800_000,
+        "available_rows": 250_000});
+    assert_eq!(*data, expected);
+}

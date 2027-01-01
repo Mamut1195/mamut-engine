@@ -1354,6 +1354,14 @@ class Structure:
         time_history.ritz_error, y si es grande hay un aviso. Si un paso no encuentra equilibrio,
         la respuesta acaba ahí y time_history.stopped dice por qué.
 
+        En nonlinear, "histories": {"hinges": [{"member": 1, "end": "i"}], "isolators": [301],
+        "stories": True, "every": 5} guarda en time_history.histories esos estados en el tiempo,
+        uno de cada every instantes y el último. "energy_groups": [{"id": "suelo", "members": [310],
+        "shells": [], "dampers": ["d1"]}] separa la energía de esas partes, en
+        time_history.energy_groups, y el trabajo plástico de las rótulas, en hinge_energy.
+        "rotation_limit": 0.1, rad, acaba la respuesta antes de que un nudo, una barra o un lado
+        de lámina gire más, porque el cálculo supone giros pequeños.
+
         case("maximum") y case("minimum") tienen los extremos de cada valor, que no son
         simultáneos. case("peak1"), case("peak2")… tienen los valores que actúan juntos cuando
         el cortante basal de cada acelerograma, o la fuerza según cada eje, es máximo.

@@ -479,7 +479,8 @@ warning y salida 1, y no cambian los resultados:
 - `API-W-STAGE-STOPPED`: una etapa de `solids` solo encontró equilibrio con la parte `reached` de su
   cambio de carga. Sus resultados son los de esa parte, y las etapas que siguen desde ella no tienen.
 - `API-W-HISTORY-STOPPED`: la respuesta de `timeHistory` con `nonlinear` acaba antes del último
-  instante, porque un paso no encontró equilibrio ni dividido 1024 veces. Lo anterior es válido.
+  instante, porque un paso no encontró equilibrio ni dividido 1024 veces, o porque algo gira más que
+  `rotation_limit`; entonces `data` dice qué, cuánto y cuándo. Lo anterior es válido.
 - `API-W-PUNCHING`: el cortante alrededor de una columna supera la resistencia de `punching` en algún punto
   de un cálculo no lineal. Dice cuál es el primero; el cálculo conserva la conexión, así que lo que sigue no vale.
 - `API-W-RITZ-VECTORS`: el análisis no lineal rápido tiene pocos `ritz_vectors`. `ritz_error`, en

@@ -190,6 +190,14 @@ pub(crate) struct Evaluation {
     /// Derivative of `internal` along the loads of `rate`.
     pub rate: Vec<Real>,
     pub states: Vec<Vec<Real>>,
+    /// Of each element.
+    pub acts: Vec<Act>,
+}
+
+/// Displacements of a variable element and its forces on them, in global axes.
+pub(crate) struct Act {
+    pub u: Vec<Real>,
+    pub force: Vec<Real>,
 }
 
 impl<B: LinAlgBackend> NewtonSystem<B> {
@@ -263,6 +271,7 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
         let mut change = vec![0.0; internal.len()];
         let mut tangents = Vec::with_capacity(self.elements.len());
         let mut states = Vec::with_capacity(self.elements.len());
+        let mut acts = Vec::with_capacity(self.elements.len());
         for (e, state) in self.elements.iter().zip(&self.accepted_states) {
             check()?;
             let u: Vec<_> = e.location.iter().map(|i| global[i.0 as usize]).collect();
@@ -271,12 +280,17 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
             assemble_vector(&mut change, &e.location, &rate)?;
             tangents.push(response.tangent);
             states.push(response.trial_state);
+            acts.push(Act {
+                u,
+                force: response.internal_force,
+            });
         }
         Ok(Evaluation {
             tangents,
             internal,
             rate: change,
             states,
+            acts,
         })
     }
 
@@ -294,6 +308,14 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
     ) -> EResult<ElementResponse> {
         let state = &self.accepted_states[index];
         Ok(self.elements[index].respond(u, state, cases, &[])?.0)
+    }
+
+    /// Work of the plastic hinges from the accepted history to another one.
+    pub(crate) fn hinge_work(&self, trial: &[Vec<Real>]) -> EResult<Real> {
+        let elements = self.elements.iter().zip(&self.accepted_states).zip(trial);
+        elements
+            .map(|((e, from), to)| e.element.hinge_work(from, to))
+            .sum()
     }
 
     /// Whether the tangent of some element is not the whole derivative of its force.

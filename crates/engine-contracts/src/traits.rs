@@ -292,6 +292,11 @@ pub trait Element: Send + Sync {
     ) -> EResult<Vec<HingeState>> {
         Ok(Vec::new())
     }
+    /// Work of the plastic hinges between two accepted histories, N·m: the mean of the moments
+    /// of both by the change of the plastic rotations. Zero without hinges.
+    fn hinge_work(&self, _from: &[Real], _to: &[Real]) -> EResult<Real> {
+        Ok(0.0)
+    }
     /// Displacement and force of a seismic isolator; `None` for the other elements.
     fn isolator_state(
         &self,

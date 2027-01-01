@@ -3663,11 +3663,39 @@ nonlinear = { tolerance = 1e-8, max_iterations = 25, dampers = [
   proportional to the mass.
 - A damper of `nonlinear` pulls with `coefficient · v^exponent`, in N·(s/m)^exponent.
 - `second_order` is that of `pushover`, with shells too. `initial` and temperature are not supported.
+- `histories` writes what the hinges, the isolators, and the stories do in time, in
+  `time_history.histories`, with the values and signs that they have in a case:
+
+  ```toml
+  [analysis.nonlinear]
+  tolerance = 1e-8
+  max_iterations = 25
+  rotation_limit = 0.1
+  histories = { every = 5, hinges = [{ member = 11, end = "i" }], isolators = [301], stories = true }
+  energy_groups = [{ id = "soil", members = [310, 311], dampers = ["s1"] }]
+  ```
+
+  One of each `every` instants is written, and always the last one: the time is `index` times `time_step`.
+  A drift is that of the vertical line where its size is greatest, with its sign. What does not fit in
+  250 000 rows is rejected before the analysis, with the number of rows in `data`.
+- `energy_groups` counts apart the energy of some members, springs, isolators, shells, and dampers: `work` is
+  that of its elements, part of the second number of `energy`, and `damped` that of its dampers and
+  `part_damping`, part of the third. What is left of both is of the parts without a group; the damping of
+  `rayleigh` and of the modes is always there. `hinge_energy` is the plastic work of every hinge. It is already
+  in the `work` of the group of its member: **do not put members with hinges in a group if you also subtract
+  `hinge_energy`**, or it is subtracted twice. In the step where a hinge starts to turn, its moment is the mean
+  of both ends of the step, as in `energy`, so the sum is a little less than the strength by the rotation.
+- `rotation_limit`, in rad, ends the response at the last instant where no node, member, or side of a shell
+  turns more, and `stopped` names what does. The analysis supposes small rotations, and without this limit it
+  goes on after the building has fallen. At 0.1 rad they ignore 0.5 % of the height. Springs and isolators do
+  not count. **A plastic hinge can turn more than the limit**: between a node and a member that turn in
+  opposite senses, up to twice. Look at its `plastic_rotation` too.
 - In `energy`, the second number is the work of the elements, stored or spent. Double `substeps` until the
   drifts stop changing: equilibrium in each step does not mean that the step is short enough.
 
 Measurements are in [ENG-ANL-017](../provenance/ENG-ANL-017.md). Example:
-[floor with hinges and a damper](../crates/engine-api/fixtures/input/valid/nonlinear-history.json).
+[floor with hinges and a damper](../crates/engine-api/fixtures/input/valid/nonlinear-history.json), and
+[what happens in it in time](../crates/engine-api/fixtures/input/valid/nonlinear-history-states.json).
 
 **Isolated buildings.** `model.isolators` holds the building on rubber, rubber with lead, or friction
 pendulums, in `nonlinearStatic`, `pushover`, and `timeHistory` with `nonlinear`:

@@ -34,11 +34,15 @@ La tangente de la barra lleva entre axil y giros solo la derivada del axil respe
 
 En primer orden, las tres deformaciones de cada sección se eliminan por bloques antes de resolver los cinco esfuerzos y las rótulas: 9 ecuaciones en vez de 30.
 
+`Element::hinge_work` da el trabajo de las rótulas entre dos historias aceptadas: la media de los momentos de ambas por el cambio de sus rotaciones plásticas. Los momentos salen de los esfuerzos que la historia ya guarda, sin resolver la barra otra vez. El motivo está en `ENG-ANL-017`, sección 4.
+
 ## 3. Comprobaciones
 
 - Superficie con exponente 1,6 y axil entre puntos; curva con subida y bajada; derivadas contra diferencias finitas.
 - Barra con dos rótulas: elástica igual a `frame3d.euler_elastic`, y mecanismo con `V = (M1 + M2)/L`.
 - **Columna con 300 kN y una fuerza oblicua**, segundo orden, cuatro sentidos y dos sistemas de unidades: `H·L + P·Δ` en cada plano es el momento de la rótula a 1e-3, y los dos momentos están en la elipse de `N = −300 kN`, con capacidades distintas por signo y la curva en su bajada, a 1e-3.
+
+- Trabajo de una rótula bajo momento uniforme, en los dos ejes y sentidos, contra cuentas a mano: las de `ENG-ANL-017`, sección 5.
 
 ## 4. Límites
 

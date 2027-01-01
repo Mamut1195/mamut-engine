@@ -2431,6 +2431,19 @@ fn nonlinear_history_round_trip() {
     assert_eq!(options["nonlinear"]["max_iterations"], 25);
     assert_eq!(options["nonlinear"]["dampers"][0]["exponent"], 0.4);
     assert_eq!(options["direct"]["alpha"], -0.05);
+
+    // The states, the groups, and the limit too.
+    let source =
+        include_str!("../../../engine-api/fixtures/input/valid/nonlinear-history-states.json");
+    let first: Json = serde_json::from_str(source).unwrap();
+    let toml = json_to_toml(source).unwrap();
+    let second: Json = serde_json::from_str(toml_to_json(&toml).unwrap().trim()).unwrap();
+    let nonlinear = |document: &Json| {
+        let own = &document["analyses"][0]["options"]["nonlinear"];
+        assert!(own["histories"]["hinges"].is_array());
+        with_floats(own)
+    };
+    assert_eq!(nonlinear(&second), nonlinear(&first));
 }
 
 #[test]

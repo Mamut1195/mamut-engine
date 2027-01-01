@@ -23,7 +23,7 @@ use super::modes::{dot, solve};
 use super::nonlinear_history::{Forces, Motion, Space, State};
 use super::ritz_error::next;
 use crate::finite;
-use crate::newton::NewtonSystem;
+use crate::newton::{Act, NewtonSystem};
 use engine_contracts::{CaseRef, SystemView};
 use engine_core::math;
 use engine_core::{EResult, Real};
@@ -405,6 +405,14 @@ impl<'a, B: LinAlgBackend> Reduced<'a, B> {
             mass: congruent(&whole.mass, &self.basis.vectors)?,
             viscous: congruent(&whole.viscous, &self.basis.vectors)?,
             modes: modes.map(|(rate, m)| (*rate, self.project(m))).collect(),
+            groups: whole
+                .groups
+                .iter()
+                .map(|own| {
+                    let own = own.as_ref();
+                    own.map(|m| congruent(m, &self.basis.vectors)).transpose()
+                })
+                .collect::<EResult<_>>()?,
             dampers: dampers
                 .map(|(exponent, damper)| {
                     let along = self.basis.vectors.iter().map(|v| {
@@ -678,6 +686,7 @@ impl<B: LinAlgBackend> Space<B> for Reduced<'_, B> {
         }
         let mut tangents = Vec::with_capacity(self.parts.len());
         let mut states = Vec::with_capacity(self.parts.len());
+        let mut acts = Vec::with_capacity(self.parts.len());
         for (index, part) in self.parts.iter().enumerate() {
             let rows = part.start.iter().zip(&part.rows);
             let u: Vec<_> = rows.map(|(start, row)| start + dot(row, q)).collect();
@@ -689,11 +698,16 @@ impl<B: LinAlgBackend> Space<B> for Reduced<'_, B> {
             }
             tangents.push(response.tangent);
             states.push(response.trial_state);
+            acts.push(Act {
+                u,
+                force: response.internal_force,
+            });
         }
         Ok(Forces {
             elements,
             tangents,
             states,
+            acts,
         })
     }
 

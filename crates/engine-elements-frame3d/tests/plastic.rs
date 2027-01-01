@@ -543,3 +543,100 @@ fn hinged_bar_reaches_its_mechanism_without_flexibility_of_its_own() {
         .unwrap();
     assert!(response.trial_state.iter().any(|v| v.abs() > 0.01));
 }
+
+#[test]
+fn a_hinge_works_with_the_mean_of_its_moments() {
+    // A cantilever whose free end turns with the moment, so that it has no shear: the moment
+    // is `EI/L` by the elastic rotation, here 15 MN·m, and what is left is of the hinge.
+    let (length, stiffness, strength) = (2.0, 200e9 * 1.5e-4 / 2.0, 6e4);
+    let bar = |curve: Vec<[f64; 2]>| {
+        let hinge = InteractionHinge::new(HingeParams {
+            capacity: vec![HingeCapacity {
+                axial: 0.0,
+                about_y: [strength; 2],
+                about_z: [strength; 2],
+            }],
+            exponent: 2.0,
+            curve_y: curve.clone(),
+            curve_z: curve,
+            repeated: 0.0,
+        });
+        let up = [0.0, 0.0, 1.0];
+        let beam = EulerFrame3D::new(
+            200e9,
+            80e9,
+            0.01,
+            1e-5,
+            1.5e-4,
+            1.5e-4,
+            0.0,
+            up,
+            MomentReleases::default(),
+        );
+        let bar = PlasticFrame3D::elastic(&beam.unwrap(), false, length).unwrap();
+        bar.with_hinges([Some(Arc::new(hinge.unwrap())), None])
+            .unwrap()
+    };
+    let params = ElementParams::default();
+    let coords = [[0.0; 3], [length, 0.0, 0.0]];
+    let ctx = ElementCtx {
+        dim: Dim::D3,
+        coords: &coords,
+        params: &params,
+    };
+    // States after a uniform moment, with this much turned in the hinge.
+    let bent = |bar: &PlasticFrame3D, axis: usize, state: &[f64], moment: f64, plastic: f64| {
+        let turn = moment / stiffness;
+        let mut u = [0.0; 12];
+        u[10 + axis] = turn + plastic;
+        // The far end moves as the rotated chord of an arc.
+        let side = length * (plastic + turn / 2.0);
+        u[if axis == 0 { 8 } else { 7 }] = if axis == 0 { -side } else { side };
+        let found = bar.respond(&ctx, &u, state).unwrap();
+        assert!((found.internal_force[10 + axis] - moment).abs() < 1e-6 * strength);
+        found.trial_state
+    };
+    let flat = bar(vec![[0.0, 1.0]]);
+    let falls = bar(vec![[0.0, 1.0], [0.04, 0.5]]);
+    for axis in [0, 1] {
+        for sense in [1.0, -1.0] {
+            let work = |bar: &PlasticFrame3D, steps: &[[f64; 2]]| -> f64 {
+                let mut state = bar.initial_state();
+                let steps = steps.iter().map(|[moment, plastic]| {
+                    let next = bent(bar, axis, &state, sense * moment, sense * plastic);
+                    let work = bar.hinge_work(&state, &next).unwrap();
+                    state = next;
+                    work
+                });
+                steps.sum()
+            };
+            let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-3, "{a} {b}");
+            // Elastic; then the step that yields, (45 + 60)/2 · 0.002; and 60 · 0.02 more.
+            close(work(&flat, &[[45e3, 0.0]]), 0.0);
+            close(work(&flat, &[[45e3, 0.0], [6e4, 0.002]]), 105.0);
+            close(
+                work(&flat, &[[45e3, 0.0], [6e4, 0.002], [6e4, 0.022]]),
+                1305.0,
+            );
+            // Unloading gives nothing back.
+            close(
+                work(&flat, &[[6e4, 0.0], [6e4, 0.02], [-3e4, 0.02]]),
+                1200.0,
+            );
+            // Down to three quarters of its strength: 60 · 0.02 · (1 + 0.75)/2.
+            close(work(&falls, &[[6e4, 0.0], [45e3, 0.02]]), 1050.0);
+        }
+    }
+    let plain = EulerFrame3D::new(
+        200e9,
+        80e9,
+        0.01,
+        1e-5,
+        1.5e-4,
+        1.5e-4,
+        0.0,
+        [0.0, 0.0, 1.0],
+        MomentReleases::default(),
+    );
+    assert_eq!(plain.unwrap().hinge_work(&[], &[]).unwrap(), 0.0);
+}

@@ -1,6 +1,7 @@
 use super::support::{case, chain, close, go, System};
-use engine_analysis::dynamics::damping::{Dashpot, Rayleigh, StructuralDamping};
+use engine_analysis::dynamics::damping::{DampingBlock, Dashpot, Rayleigh, StructuralDamping};
 use engine_analysis::dynamics::direct_history::{DirectHistory, DirectHistoryOptions, StepRule};
+use engine_analysis::dynamics::energy_groups::EnergyGroup;
 use engine_analysis::dynamics::excitation::{Excitation, ExcitationHistory, TimeFunction};
 use engine_analysis::dynamics::history::InitialMotion;
 use engine_analysis::dynamics::nonlinear_history::{
@@ -9,10 +10,10 @@ use engine_analysis::dynamics::nonlinear_history::{
 use engine_analysis::newton::{NewtonElement, NewtonSystem};
 use engine_contracts::{ElementCtx, ElementParams, MassKind};
 use engine_core::math;
-use engine_core::{Dim, Dof, NodeId};
+use engine_core::{Dim, Dof, EngineError, NodeId};
 use engine_elements_spring::{NonlinearSpring, SpringAxes, SpringConnection};
 use engine_laws::uniaxial::SteelBilinearKinematic;
-use engine_linalg::ReferenceBackend;
+use engine_linalg::{DMat, ReferenceBackend};
 use std::sync::Arc;
 
 /// Adds springs `[first node, stiffness, yield force, hardening]` along X to the next node.
@@ -58,6 +59,7 @@ fn options(damping: StructuralDamping, time_step: f64, steps: usize) -> Nonlinea
         max_iterations: 30,
         ritz_vectors: None,
         ritz_tolerance: None,
+        energy_groups: None,
         observed: vec![NodeId(2)],
     }
 }
@@ -83,7 +85,7 @@ fn run(
         options,
         &mut |_, _| {
             seen += 1;
-            Ok(())
+            Ok(None)
         },
         &mut go,
     );
@@ -317,7 +319,7 @@ fn modal_damping_and_power_dampers_take_the_energy_that_they_should() {
 
 /// Seven nodes, one of them without mass, on a spring that yields, with a power damper,
 /// Rayleigh damping, and that of a shape. The ground and a sudden load move it.
-fn tall(ritz_vectors: Option<usize>) -> Result<NonlinearHistoryResults, engine_core::EngineError> {
+fn tall(ritz_vectors: Option<usize>) -> Result<NonlinearHistoryResults, EngineError> {
     let masses = [900.0, 1400.0, 0.0, 600.0, 800.0, 700.0];
     let force = [300.0, 0.0, -500.0, 0.0, 200.0, 100.0];
     let springs = [1e4, 9e5, 7e5, 8e5, 6e5, 5e5];
@@ -355,7 +357,7 @@ fn tall(ritz_vectors: Option<usize>) -> Result<NonlinearHistoryResults, engine_c
         scale: 0.6,
         delay: 0.0,
     });
-    NonlinearHistory::run_with_check(&mut system, &loads, &own, &mut |_, _| Ok(()), &mut go)
+    NonlinearHistory::run_with_check(&mut system, &loads, &own, &mut |_, _| Ok(None), &mut go)
 }
 
 #[test]
@@ -420,8 +422,177 @@ fn it_says_where_it_stops() {
         &mut system,
         &ground(&motion, 5.0),
         &own,
-        &mut |_, _| Ok(()),
+        &mut |_, _| Ok(None),
         &mut go,
     );
     assert_eq!(wrong.unwrap_err().code, "ENG-E-0010");
+}
+
+/// Matrix `k` of a spring along X from `first` to the next node.
+fn block(system: &NewtonSystem<ReferenceBackend>, first: u32, k: f64) -> DampingBlock {
+    let map = system.linear_system().dof_map();
+    let at = |n: u32| map.global_index(NodeId(n), Dof::Ux).unwrap();
+    DampingBlock {
+        location: vec![at(first), at(first + 1)],
+        matrix: DMat::new(2, 2, vec![k, -k, -k, k]).unwrap(),
+    }
+}
+
+/// Every difference between the instants, by the mean of a force.
+fn trapezoids(moved: &[f64], force: &[f64]) -> Vec<f64> {
+    let mut sum = 0.0;
+    let steps = moved.windows(2).zip(force.windows(2));
+    let steps = steps.map(|(u, f)| {
+        sum += (u[1] - u[0]) * (f[0] + f[1]) / 2.0;
+        sum
+    });
+    std::iter::once(0.0).chain(steps).collect()
+}
+
+#[test]
+fn a_spring_that_yields_spends_what_its_two_branches_say() {
+    // It is pushed from 0 to 20 mm and never comes back: 50 kN (20 − 5/2) mm = 875 J.
+    let (k, fy) = (1e7, 5e4);
+    let run = |step: f64| {
+        let mut system = with_springs(
+            chain(&[1e-3], &[1000.0], &[6e4]).system,
+            &[(1, [k, fy, 0.0])],
+        );
+        let mut own = options(
+            StructuralDamping::default(),
+            step,
+            (0.04 / step).round() as usize,
+        );
+        own.energy_groups = Some(vec![EnergyGroup {
+            elements: vec![0],
+            ..EnergyGroup::default()
+        }]);
+        let sudden = TimeFunction::new(vec![[0.0, 1.0], [9.0, 1.0]]).unwrap();
+        let loads = [ExcitationHistory {
+            source: Excitation::Case(case("P")),
+            function: &sudden,
+            scale: 1.0,
+            delay: 0.0,
+        }];
+        let found = run(&mut system, &loads, &own);
+        let u = along(&found, 0);
+        let force: Vec<_> = u.iter().map(|u| (k * u).min(fy)).collect();
+        let work = &found.energy_groups[0].work;
+        for (a, b) in work.iter().zip(trapezoids(&u, &force)) {
+            close(*a, b, 1e-6);
+        }
+        let end = u.iter().position(|u| *u >= 0.02).unwrap();
+        (work[end] - fy * (u[end] - 0.0025)).abs()
+    };
+    let [coarse, fine] = [run(2e-3), run(1e-4)];
+    assert!(fine < 0.05 && coarse > 10.0 * fine, "{coarse} {fine}");
+}
+
+#[test]
+fn groups_share_the_work_and_the_damping() {
+    let (masses, force) = ([900.0, 1400.0, 600.0], [300.0, 0.0, -500.0]);
+    let motion = base_motion();
+    for (ritz, substeps, most) in [
+        (None, 1, 30),
+        (None, 3, 30),
+        (Some(3), 2, 30),
+        // Too few for the steps that yield, which are halved.
+        (None, 1, 3),
+    ] {
+        let springs = [1e4, 7e5, 4e5];
+        let mut system = with_springs(
+            chain(&springs, &masses, &force).system,
+            &[(1, [9e5, 1500.0, 0.03])],
+        );
+        let linear = [(1, 1e4), (2, 7e5), (3, 4e5)].map(|(n, k)| block(&system, n, k));
+        let [first, second, third] = linear;
+        let viscous = [(2, 900.0), (3, 400.0)].map(|(n, c)| block(&system, n, c));
+        let damping = StructuralDamping {
+            dashpots: vec![damper(2000.0)],
+            blocks: viscous.to_vec(),
+            ..StructuralDamping::default()
+        };
+        let mut own = options(damping, 0.02, 200);
+        (own.ritz_vectors, own.substeps, own.max_iterations) = (ritz, substeps, most);
+        own.gravity = vec![(case("P"), 0.8)];
+        own.dashpots.push(PowerDashpot {
+            dashpot: damper(900.0),
+            exponent: 0.5,
+        });
+        let [lower, upper] = viscous;
+        own.energy_groups = Some(vec![
+            EnergyGroup {
+                elements: vec![0],
+                stiffness: vec![first],
+                damping: vec![],
+                dampers: vec![1],
+            },
+            EnergyGroup {
+                elements: vec![],
+                stiffness: vec![second.clone(), third],
+                damping: vec![lower],
+                dampers: vec![0],
+            },
+            EnergyGroup {
+                damping: vec![upper],
+                ..EnergyGroup::default()
+            },
+            // Again one of them, alone.
+            EnergyGroup {
+                stiffness: vec![second],
+                ..EnergyGroup::default()
+            },
+        ]);
+        let found = run(&mut system, &ground(&motion, 5.0), &own);
+        assert!(found.stopped.is_none(), "{:?}", found.stopped);
+        assert_eq!(found.halved > 0, most == 3);
+        let groups = &found.energy_groups;
+        let strain = found.energy.iter().fold(0.0_f64, |m, e| m.max(e.strain));
+        let spent = found.energy.last().unwrap().damped;
+        assert!(strain > 10.0 && spent > 10.0, "{strain} {spent}");
+        for (i, total) in found.energy.iter().enumerate() {
+            let work: f64 = groups[..3].iter().map(|g| g.work[i]).sum();
+            let damped: f64 = groups[..3].iter().map(|g| g.damped[i]).sum();
+            close(work, total.strain, 1e-9 * strain);
+            close(damped, total.damped, 1e-9 * spent);
+        }
+        assert!(groups[..3].iter().all(|g| *g.damped.last().unwrap() > 1.0));
+        assert!(groups[2].work.iter().all(|w| *w == 0.0));
+        assert!(found.hinge_energy.iter().all(|w| *w == 0.0));
+        assert_eq!(groups[0].work[0], 0.0);
+    }
+}
+
+#[test]
+fn whoever_reads_the_instants_can_end_the_response() {
+    let motion = base_motion();
+    let run = |last: usize| {
+        let system = chain(&[1e-3], &[500.0], &[1.0]).system;
+        let mut system = with_springs(system, &[(1, [6e5, 900.0, 0.02])]);
+        let mut own = options(StructuralDamping::default(), 0.02, 200);
+        own.energy_groups = Some(vec![EnergyGroup {
+            elements: vec![0],
+            ..EnergyGroup::default()
+        }]);
+        let mut record =
+            |_: &_, now: &engine_analysis::dynamics::nonlinear_history::Instant<'_>| {
+                Ok((now.index > last).then(|| EngineError::new("ENG-E-0010", "enough")))
+            };
+        NonlinearHistory::run_with_check(
+            &mut system,
+            &ground(&motion, 5.0),
+            &own,
+            &mut record,
+            &mut go,
+        )
+        .unwrap()
+    };
+    let (whole, part) = (run(500), run(6));
+    assert_eq!((whole.stopped.is_none(), whole.energy.len()), (true, 200));
+    assert_eq!(part.stopped.unwrap().message, "enough");
+    assert_eq!(part.energy, whole.energy[..7]);
+    assert_eq!(part.base_force, whole.base_force[..7]);
+    assert_eq!(part.motion[0].1[0], whole.motion[0].1[0][..7]);
+    let work = &whole.energy_groups[0].work;
+    assert_eq!(part.energy_groups[0].work, work[..7]);
 }

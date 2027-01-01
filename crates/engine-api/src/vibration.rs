@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 pub(crate) mod footfall;
 pub(crate) mod harmonic;
+pub(crate) mod instants;
 pub(crate) mod moving_loads;
 pub(crate) mod random_vibration;
 pub(crate) mod time_history;

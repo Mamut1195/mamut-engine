@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 mod extremes;
 pub(crate) mod footfall;
 pub(crate) mod harmonic;
+mod instants;
 pub(crate) mod moving_loads;
 mod nonlinear_history;
 pub(crate) mod random_vibration;

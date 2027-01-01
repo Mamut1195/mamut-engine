@@ -16,14 +16,15 @@
 
 use super::damping::{Dashpot, Elongation, StructuralDamping};
 use super::direct_history::{observe, read, start, EnergyBalance, Observer, StepRule};
+use super::energy_groups::{EnergyGroup, GroupEnergy, Ledger};
 use super::excitation::{distinct, forces, Excitation, ExcitationHistory};
 use super::fast_nonlinear::{heavy, Reduced};
 use super::invalid;
-use super::matrices::{combine, lower, times, Matrices};
+use super::matrices::{combine, localized, lower, times, Matrices};
 use super::modes::{dot, solve};
 use super::ritz_error::{raise, settle, Pass, Places, RitzError};
 use crate::finite;
-use crate::newton::NewtonSystem;
+use crate::newton::{Act, NewtonSystem};
 use crate::secants::Secants;
 use crate::softening::{Softening, PATIENCE as CRACKS};
 use engine_contracts::{CaseRef, MassKind, SystemView};
@@ -100,6 +101,8 @@ pub struct NonlinearHistoryOptions {
     /// The same with as many vectors as it needs for the measured error to be up to this one.
     /// Not with [`Self::ritz_vectors`].
     pub ritz_tolerance: Option<Real>,
+    /// Groups whose energy is counted apart. Without them that of the hinges is not either.
+    pub energy_groups: Option<Vec<EnergyGroup>>,
     /// Nodes whose motion is kept.
     pub observed: Vec<NodeId>,
 }
@@ -124,6 +127,10 @@ pub struct NonlinearHistoryResults {
     /// Energy in each instant from t = 0. `strain` is the work of the elements, recoverable or
     /// not, and with `input` includes that of gravity.
     pub energy: Vec<EnergyBalance>,
+    /// The same instants of each of [`NonlinearHistoryOptions::energy_groups`].
+    pub energy_groups: Vec<GroupEnergy>,
+    /// Plastic work of every hinge in those instants, J; empty without groups.
+    pub hinge_energy: Vec<Real>,
     /// Force of the elements on the ground along X, Y, and Z, N.
     pub base_force: Vec<[Real; 3]>,
     /// Force of each linear damper and then of each other one, N, positive in tension.
@@ -158,6 +165,8 @@ pub(super) struct Motion {
     pub modes: Vec<(Real, Vec<Real>)>,
     /// With their exponents.
     pub dampers: Vec<(Real, Elongation)>,
+    /// Part of `viscous` of each group of energy, if it has any.
+    pub groups: Vec<Option<SparseMatrix>>,
 }
 
 impl Motion {
@@ -181,7 +190,7 @@ impl Motion {
 }
 
 /// Force of a damper and its derivative.
-fn power(coefficient: Real, exponent: Real, velocity: Real) -> [Real; 2] {
+pub(super) fn power(coefficient: Real, exponent: Real, velocity: Real) -> [Real; 2] {
     let speed = velocity.abs();
     if exponent == 1.0 || speed == 0.0 && exponent > 1.0 {
         let slope = if exponent == 1.0 { coefficient } else { 0.0 };
@@ -212,6 +221,7 @@ pub(super) struct Forces {
     pub elements: Vec<Real>,
     pub tangents: Vec<DMat>,
     pub states: Vec<Vec<Real>>,
+    pub acts: Vec<Act>,
 }
 
 /// Coordinates of the motion: every free displacement, or those of a few shapes.
@@ -283,7 +293,7 @@ impl<'a, B: LinAlgBackend> Whole<'a, B> {
                 coefficient: 1.0,
                 terms: damper.terms.clone(),
             };
-            super::matrices::localized(constraints, n, &[], &[one])
+            localized(constraints, n, &[], &[one])
         });
         let units = units.collect::<EResult<Vec<_>>>()?;
         let mut all: Vec<_> = vec![(1.0, &motion.mass), (1.0, &motion.viscous)];
@@ -318,6 +328,7 @@ impl<B: LinAlgBackend> Space<B> for Whole<'_, B> {
             elements: constraints.project_force(&found.internal)?,
             tangents: found.tangents,
             states: found.states,
+            acts: found.acts,
         })
     }
 
@@ -446,6 +457,7 @@ impl<'a> Course<'a> {
             max_iterations: self.options.max_iterations,
             scale: greatest(&state.elements).max(greatest(&state.load)),
             kept: None,
+            ledger: None,
             halvings: 0,
             iterations: 0,
             factorizations: 0,
@@ -530,18 +542,24 @@ struct Run<'a, B> {
     /// Greatest force of the whole history: a structure almost at rest has nothing to compare.
     scale: Real,
     kept: Option<Kept>,
+    ledger: Option<Ledger<'a>>,
     /// Of the last step: the next one starts with them.
     halvings: u32,
     iterations: usize,
     factorizations: usize,
 }
 
+/// Sees an instant, and gives a reason if the response ends before it.
+pub type Reader<'a, B> =
+    dyn FnMut(&NewtonSystem<B>, &Instant<'_>) -> EResult<Option<EngineError>> + 'a;
+
 impl NonlinearHistory {
     /// Public method identifier.
     pub const KIND: &'static str = "timeHistory.nonlinear";
 
     /// Applies gravity from the accepted state of `system`, and integrates from rest. `record`
-    /// sees every instant, from t = 0.
+    /// sees every instant, from t = 0. If it gives a reason to stop, the response ends with that
+    /// reason at the instant before, and the one that it saw is not in the results.
     ///
     /// # Errors
     ///
@@ -553,7 +571,7 @@ impl NonlinearHistory {
         system: &mut NewtonSystem<B>,
         excitations: &[ExcitationHistory<'_>],
         options: &NonlinearHistoryOptions,
-        record: &mut dyn FnMut(&NewtonSystem<B>, &Instant<'_>) -> EResult<()>,
+        record: &mut Reader<'_, B>,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<NonlinearHistoryResults> {
         check()?;
@@ -667,6 +685,7 @@ impl NonlinearHistory {
             a,
             elements,
         };
+        let acts = evaluation.acts;
         let mut ritz_error = None;
         let (mut every, mut few);
         let space: &mut dyn Space<B> = if fast {
@@ -696,8 +715,14 @@ impl NonlinearHistory {
         };
         let dampers = motion.dampers.len();
         let (mut run, mut state, mut before) = course.begin(space, motion)?;
+        if let Some(groups) = &options.energy_groups {
+            let linear = &run.space.system().linear;
+            run.ledger = Some(Ledger::new(groups, acts, dampers, linear)?);
+        }
         let mut out = NonlinearHistoryResults {
             energy: Vec::with_capacity(options.steps),
+            energy_groups: Vec::new(),
+            hinge_energy: Vec::new(),
             base_force: Vec::with_capacity(options.steps),
             damper_forces: vec![Vec::with_capacity(options.steps); dampers],
             motion: observed
@@ -730,14 +755,33 @@ impl NonlinearHistory {
             }
             total.kinetic = dot(&state.v, &times(&run.motion.mass, &state.v)?) / 2.0;
             finite(&[total.kinetic, total.strain, total.damped, total.input])?;
-            out.energy.push(total);
             let whole = run.space.whole(&state, &before.cases, check)?;
-            if let Some(found) = run.space.unrepresented(&whole, &state.u, check)? {
+            let left = run.space.unrepresented(&whole, &state.u, check)?;
+            let base_force = std::array::from_fn(|axis| dot(&rigid[axis], &whole.elements));
+            let system = run.space.system();
+            let stop = record(
+                system,
+                &Instant {
+                    index: i / options.substeps,
+                    base_force,
+                    free_displacements: &whole.u,
+                    element_states: &system.accepted_states,
+                    cases: &before.cases,
+                },
+            )?;
+            if stop.is_some() {
+                out.stopped = stop;
+                break;
+            }
+            if let Some(found) = left {
                 finite(&found)?;
                 let most = energies.get_or_insert([0.0; 2]);
                 (0..2).for_each(|k| most[k] = most[k].max(found[k]));
             }
-            let base_force = std::array::from_fn(|axis| dot(&rigid[axis], &whole.elements));
+            if let Some(ledger) = &mut run.ledger {
+                ledger.read(&whole.u, &run.space.system().linear)?;
+            }
+            out.energy.push(total);
             out.base_force.push(base_force);
             for (forces, (exponent, damper)) in
                 out.damper_forces.iter_mut().zip(&run.motion.dampers)
@@ -748,17 +792,9 @@ impl NonlinearHistory {
             for (o, (_, motion)) in observed.iter().zip(&mut out.motion) {
                 keep(o, motion, &whole, &ground);
             }
-            let system = run.space.system();
-            record(
-                system,
-                &Instant {
-                    index: i / options.substeps,
-                    base_force,
-                    free_displacements: &whole.u,
-                    element_states: &system.accepted_states,
-                    cases: &before.cases,
-                },
-            )?;
+        }
+        if let Some(ledger) = run.ledger {
+            (out.energy_groups, out.hinge_energy) = ledger.finish();
         }
         out.ritz_residual = energies.map(residual);
         out.iterations = run.iterations;
@@ -816,7 +852,14 @@ fn motion<B: LinAlgBackend>(
         let rate = 2.0 * mode.ratio * mode.angular_frequency;
         modes.push((rate, times(&matrices.mass, &mode.shape)?));
     }
+    let groups = options.energy_groups.iter().flatten().map(|group| {
+        let own = (!group.damping.is_empty())
+            .then(|| localized(constraints, u.len(), &group.damping, &[]));
+        own.transpose()
+    });
+    let groups = groups.collect::<EResult<_>>()?;
     Ok(Motion {
+        groups,
         mass: matrices.mass,
         viscous,
         modes,
@@ -919,6 +962,10 @@ impl<B: LinAlgBackend> Run<'_, B> {
         for iteration in 0..=most {
             if greatest(&left) <= self.tolerance * scale.max(self.scale) {
                 self.scale = self.scale.max(scale);
+                if let Some(ledger) = &mut self.ledger {
+                    let hinges = self.space.system().hinge_work(&evaluation.states)?;
+                    ledger.add(&self.motion, [from, &now], evaluation.acts, hinges)?;
+                }
                 self.space.accept(&now.u, evaluation.states)?;
                 return Ok(now);
             }

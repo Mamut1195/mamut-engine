@@ -3,7 +3,7 @@
 - Ticket / PR: MAM-1055, sismo no lineal en el tiempo por integración directa. Sin PR.
 - Autor: Amp, subagente · 2026-12-25.
 - Rol: implementador.
-- Contrato implementado: `NonlinearHistory` en `engine-analysis`; `nonlinear` de `timeHistory` en `engine-input/1`; `iterations` y `stopped` de `time_history` en `results/1`; aviso `API-W-HISTORY-STOPPED`.
+- Contrato implementado: `NonlinearHistory` en `engine-analysis`; `nonlinear` de `timeHistory` en `engine-input/1`; `iterations` y `stopped` de `time_history` en `results/1`; aviso `API-W-HISTORY-STOPPED`. Desde 2027-01-01, `histories`, `energy_groups` y `rotation_limit` de `nonlinear`, y `histories`, `energy_groups` y `hinge_energy` de sus resultados.
 - Fuentes permitidas usadas: el código y las bitácoras de este repositorio. No se abrió ningún libro, artículo ni página externa. Las fórmulas de Newmark y HHT son las de `ENG-ANL-015`; la mezcla de Anderson es conocimiento general.
 - Derivaciones propias: las de este documento.
 - Código de terceros copiado: ninguno. No se añade ninguna crate externa.
@@ -38,6 +38,26 @@ Una corrección que se pasa, porque el desequilibrio se le opone más de lo que 
 
 `½vᵀMv + ΣΔuᵀ(P+P')/2 + ΣΔuᵀ(D+D')/2 = ΣΔuᵀ(F+F')/2`. Con aceleración media la igualdad es exacta para cualquier `P`; con HHT la diferencia es lo que disipa la regla. El trabajo de los elementos no separa lo recuperable de lo gastado.
 
+### De un grupo de partes
+
+`P` es la suma de las fuerzas de los elementos, así que `ΣΔuᵀ(P+P')/2` es la suma de `ΣΔuₑᵀ(fₑ+fₑ')/2`, y cada grupo tiene sus sumandos en los mismos pasos, también los partidos.
+
+- Elemento que puede fluir: `fₑ` es la de la última iteración, que ya estaba calculada.
+- Elemento lineal: `fₑ = K uₑ` con `K` simétrica, y `(u'−u)ᵀK(u+u')/2 = ½u'ᵀKu' − ½uᵀKu`. La suma se cancela término a término, así que basta leer `½uᵀKu` en cada instante y restar la de t = 0.
+- Amortiguado: `ΣΔuᵀ(D+D')/2` con `D` de los amortiguadores del grupo y de la parte de `part_damping` en sus elementos. `rayleigh` y los modos son de toda la estructura y quedan fuera de los grupos.
+
+Con vectores de Ritz valen las mismas sumas: `uₑ = u₀ + Φq`, y la matriz de cada grupo se proyecta como la total.
+
+### De las rótulas
+
+`Σ ½(M+M')·Δθp` en los dos ejes y en cada paso aceptado. En una barra elástica de primer orden, sin cargas de tramo que cambien, sus giros son `θ = F M + θp` con `F` simétrica. Entonces `½(M+M')ᵀΔθ = ½M'ᵀFM' − ½MᵀFM + ½(M+M')ᵀΔθp`: la parte recuperable y este término, exactos. Por eso `strain − hinge_energy` no acumula error. Con segundo orden o con cargas de tramo que cambian es aproximado, y la diferencia baja al dividir el paso.
+
+En el paso en que empieza a girar, el momento que cuenta es la media de los de sus extremos y no la resistencia: de 45 a 60 kN·m con 0,002 rad son 105 J, no 120.
+
+### Giro que detiene
+
+Con `e` la dirección entre dos nudos a distancia `L` y `Δu` su movimiento relativo, la línea gira `|Δu − (Δu·e)e|/L`; un nudo, la norma de su giro. `rotation_limit` mira los nudos, las barras y los lados de las láminas; es la medida de `API-W-LARGE-ROTATION` (`ENG-ANL-019`). No mira resortes ni aisladores, cuya longitud no dice nada de un giro. Cuenta desde la forma sin deformar, con la gravedad. La respuesta acaba en el último instante que cumple, para que todo lo escrito valga, también los extremos; si la gravedad sola lo pasa, es un error. Entre dos instantes no se mira.
+
 ## 5. Comprobaciones
 
 - Mientras nada fluye, igual a `DirectHistory` con HHT y Newmark, a 1e-8; y un edificio excéntrico de dos pisos con amortiguadores, igual a `timeHistory` con `direct`, a 1e-6 en desplazamientos, esfuerzos, derivas y extremos.
@@ -45,6 +65,14 @@ Una corrección que se pasa, porque el desequilibrio se le opone más de lo que 
 - Velocidad límite de un amortiguador con potencia bajo una fuerza constante, `(F/c)^(1/e)`. Amortiguamiento modal igual al proporcional a la masa cuando deben coincidir.
 - Piso con rótulas en sus cuatro columnas: el cortante no pasa de `Σ2M/h` más 1e-7, y llega a más del 97 %. Balance de energía a 1e-6. En sentido contrario, la imagen a 3e-3 de la resistencia, por los momentos de la gravedad.
 - Fuerzas del amortiguador en SI y en kip-in, iguales a `c·v^e`.
+
+- Estados en el tiempo: iguales a los de `maximum`, `minimum` y el caso del pico, y los de `every` 7 a los mismos instantes de `every` 1.
+- Resorte que fluye, 10 MN/m y 50 kN, llevado a 20 mm sin volver: `50·(20 − 2,5) = 875 J` al acortar el paso, y con cualquier paso los trapecios de sus dos ramas.
+- Resorte lineal de 2 MN/m con amortiguamiento crítico y 24 kN de golpe: acaba en 12 mm, con 144 J en el resorte, 144 J en el amortiguador y 288 J de entrada. Con el mismo amortiguamiento en `part_damping`, c/k, da lo mismo.
+- Rótula de 60 kN·m: 0,02 rad dan 1200 J; el paso de 45 a 60 kN·m con 0,002 rad, 105 J; y una curva que baja a 0,75 en 0,02 rad, 1050 J. En los dos ejes y sentidos.
+- La suma de los grupos es el total, a 1e-9 de su mayor valor: cadena con pasos enteros, divididos, partidos y con vectores; piso con rótulas, muro, un apoyo que se levanta, dos amortiguadores y un `part_damping` de dos grupos; y edificio sobre tres tipos de aisladores.
+- Línea de (0, 0, 0) a (3, 0, 4) m cuyo extremo se mueve (0,3; 0,2; 0,1) m: gira `√(0,14 − 0,26²)/5 = 0,05381 rad`. Con ese límite más o menos una millonésima, sigue o se rechaza, como barra y como lado de lámina.
+- Columna de 3 m cuya rótula pierde el 95 %: con 0,1 rad acaba antes de 0,3 m, con las mismas filas que sin límite, y la fila siguiente de esa otra respuesta lo pasa.
 
 ### Un muro llevado a su resistencia
 
@@ -68,6 +96,8 @@ Converge, así que la diferencia que quedaba es el error del paso de tiempo: un 
 
 ## 6. Límites
 
+- Una rótula entre un nudo y una barra que giran en sentidos opuestos puede girar hasta el doble de `rotation_limit`.
+- `work` no separa lo recuperable de lo gastado, salvo en las rótulas.
 - El equilibrio de cada paso no dice que el paso sea bastante corto: hay que repetir con más `substeps`.
 - Sin desplazamientos impuestos en los apoyos, estado inicial distinto de la gravedad, ni temperatura.
 - Un nudo cuyas barras fluyen todas a la vez no tiene rigidez al giro. El paso se divide; si aun así no hay equilibrio, la respuesta acaba y lo dice.

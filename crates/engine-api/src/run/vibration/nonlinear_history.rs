@@ -2,7 +2,9 @@
 use super::super::advanced::{invalid, mass_kind, prepare_mass, rows};
 use super::super::concrete_members::slabs::punching::Watch;
 use super::super::nonlinear;
+use super::super::scale::Turns;
 use super::extremes::Extremes;
+use super::instants::{self, States};
 use super::time_history::{excitations, Term};
 use super::*;
 use crate::analysis_input::TimeHistory;
@@ -87,7 +89,14 @@ pub(super) fn execute(
     let mut linear = nonlinear::linear(e, members, contributions)?;
     prepare_mass(e, members, contributions, &mut linear, source, document)?;
     let mut system = nonlinear::join(linear, e, members, shells, cancel)?;
+    let dampers: Vec<_> = direct.dampers.iter().chain(&own.dampers).collect();
+    let dampers: Vec<_> = dampers.iter().map(|d| d.0.id.as_str()).collect();
+    let energy_groups = own
+        .energy_groups
+        .as_deref()
+        .map(|asked| instants::groups(asked, &site, &direct.part_damping, &dampers, contributions));
     let options = NonlinearHistoryOptions {
+        energy_groups: energy_groups.transpose()?,
         mass_kind: kind,
         gravity: gravity
             .iter()
@@ -128,13 +137,19 @@ pub(super) fn execute(
         o.history_members.iter().map(|id| (*id, vec![])).collect();
     let mut start = [0.0; 3];
     let mut watch = Watch::new(e)?;
+    let mut states = own.histories.as_ref().map(|h| States::new(&h.0, e));
+    let turns = own
+        .rotation_limit
+        .map(|limit| (limit, Turns::of_structure(e)));
+    let mut fallen: Option<EngineError> = None;
     let mut broken = None;
     let found = NonlinearHistory::run_with_check(
         &mut system,
         &loads,
         &options,
         &mut |system, now| {
-            let mut read = || -> Result<Value, Failure> {
+            let time = now.index as f64 * o.time_step;
+            let mut read = || -> Result<Option<Value>, Failure> {
                 let mut loads = Vec::with_capacity(now.cases.len());
                 for (case, factor) in now.cases {
                     loads.push((nonlinear::case_index(e, &case.0)?, *factor));
@@ -152,14 +167,53 @@ pub(super) fn execute(
                         element_states: now.element_states,
                     },
                 )?;
+                if let Some((limit, turns)) = &turns {
+                    if let Some(turn) = turns.greatest(&case, *limit) {
+                        let what = format!("{} {}", turn.kind, turn.id);
+                        let place = match turn.kind {
+                            "node" => "node_id",
+                            "shell" => "shell_id",
+                            _ => "member_id",
+                        };
+                        let cause = if now.index == 0 {
+                            format!(
+                                "The {what} turns {:.4} rad with `static_loads` alone, above `rotation_limit`, {limit}.",
+                                turn.angle
+                            )
+                        } else {
+                            format!(
+                                "The {what} turns {:.4} rad at {time:.4} s, above `rotation_limit`, {limit}.",
+                                turn.angle
+                            )
+                        };
+                        let error = EngineError::new("ENG-E-0010", cause)
+                            .with("limit", "rotation_limit")
+                            .with("rotation", turn.angle)
+                            .with("rotation_limit", *limit)
+                            .with("time", time)
+                            .with(place, turn.id as usize);
+                        if now.index == 0 {
+                            return Err(error.into());
+                        }
+                        fallen = Some(error);
+                        return Ok(None);
+                    }
+                }
                 extremes.add(&case, cuts)?;
                 if let Some(watch) = &mut watch {
-                    watch.look(&case, "time", now.index as f64 * o.time_step, json!({}))?;
+                    watch.look(&case, "time", time, json!({}))?;
                 }
-                Ok(case)
+                if let Some(states) = &mut states {
+                    states.see(now.index, &case);
+                }
+                if now.index > 0 {
+                    step(cancel, progress, "timeHistoryStep", 3 + now.index, total)?;
+                }
+                Ok(Some(case))
             };
             let case = match read() {
-                Ok(case) => case,
+                Ok(Some(case)) => case,
+                Ok(None) => return Ok(fallen.clone()),
                 Err(failure) => {
                     broken = Some(failure);
                     return Err(EngineError::new("ENG-E-0012", "Unreadable instant."));
@@ -180,7 +234,7 @@ pub(super) fn execute(
                     (peak.force, peak.index, peak.case) = (force, now.index, case.clone());
                 }
             }
-            Ok(())
+            Ok(None)
         },
         &mut || check_cancel(cancel),
     );
@@ -189,7 +243,7 @@ pub(super) fn execute(
         return Err(failure);
     }
     let found = found?;
-    step(cancel, progress, "timeHistory", 4, total)?;
+    step(cancel, progress, "timeHistory", total - 2, total)?;
 
     let mut cases = extremes.finish();
     // Along the axes only where there is some force, as in the linear analysis.
@@ -220,8 +274,7 @@ pub(super) fn execute(
     });
     let energy = found.energy.iter();
     let energy = energy.map(|e| [e.kinetic, e.strain, e.damped, e.input]);
-    let names = direct.dampers.iter().chain(&own.dampers).map(|d| &d.0.id);
-    let dampers = names.zip(&found.damper_forces);
+    let dampers = dampers.iter().zip(&found.damper_forces);
     let stopped = found.stopped.map(|error| error.message);
     let mut history = with_arrays(
         json!({"time_step": o.time_step, "periods": [], "mass_fractions": [],
@@ -263,11 +316,30 @@ pub(super) fn execute(
     }
     if let Some(cause) = &stopped {
         let last = found.energy.len().saturating_sub(1) as f64 * o.time_step;
-        push_warning(document, "API-W-HISTORY-STOPPED", format!(
-            "The response ends at {last:.4} s: no equilibrium was found in the next step with smaller ones. {cause}"
-        ));
+        let cause = match fallen {
+            Some(_) => format!("The response ends at {last:.4} s, because small rotations no longer describe it. {cause}"),
+            None => format!("The response ends at {last:.4} s: no equilibrium was found in the next step with smaller ones. {cause}"),
+        };
+        let mut warning = diagnostic("API-W-HISTORY-STOPPED", "warning", cause);
+        if let Some(error) = fallen {
+            let found = Failure::from(error).1;
+            warning.data = found.into_iter().flat_map(|d| d.data).collect();
+        }
+        push_diagnostic(document, warning);
+    }
+    if let Some(states) = states {
+        history["histories"] = states.finish(e);
+    }
+    if let Some(asked) = &own.energy_groups {
+        let groups = asked.iter().zip(&found.energy_groups);
+        history["energy_groups"] = groups
+            .map(|(Object(g), e)| json!({"id": g.id, "work": e.work, "damped": e.damped}))
+            .collect();
+        if e.elements.iter().any(|beam| beam.hinges != [None, None]) {
+            history["hinge_energy"] = json!(found.hinge_energy);
+        }
     }
     document["time_history"] = history;
     Watch::finish(watch, document);
-    step(cancel, progress, "recovery", 5, total)
+    step(cancel, progress, "recovery", total - 1, total)
 }

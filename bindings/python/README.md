@@ -95,6 +95,8 @@ r = s.time_history(3, time_step=0.01, motions=[((1, 0, 0), registro)], damping=0
                    static_loads=["G"], direct={"substeps": 2}, nonlinear={},
                    dampers=[("d1", (2, 13), (0, 5, 3), 60.0, 0.4)])     # kN·(s/m)^0.4
 r.time_history.stopped                           # None si llega al final
+# Con nonlinear={"histories": {"hinges": [{"member": 1, "end": "i"}]}, "energy_groups": []}:
+# r.time_history.histories.hinge(1, "i").usage y r.time_history.hinge_energy
 r.case("maximum").story("2").drift_x.peak
 ```
 

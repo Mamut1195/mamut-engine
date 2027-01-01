@@ -40,9 +40,9 @@ pub use staged::{
 mod vibration;
 pub use vibration::{
     ControlExtreme, ControlExtremes, DamperHistory, DamperWave, Footfall, FootfallMotion,
-    FootfallNode, FootfallPace, FootfallWorst, Harmonic, HarmonicMember, HarmonicNode,
-    HarmonicPeak, InfluenceLine, MovingLoads, RandomNode, RandomValues, RandomVibration,
-    TrainCrossing, Waves,
+    FootfallNode, FootfallPace, FootfallWorst, GroupEnergy, Harmonic, HarmonicMember, HarmonicNode,
+    HarmonicPeak, HingeHistory, InfluenceLine, IsolatorHistory, MovingLoads, RandomNode,
+    RandomValues, RandomVibration, StateHistories, StoryHistory, TrainCrossing, Waves,
 };
 
 /// Complete results of an analysis, in the units of the structure. Lists that the method
@@ -5238,6 +5238,18 @@ pub struct TimeHistory {
     /// strain energy. It is not the error, which can be much greater.
     #[serde(default)]
     pub ritz_residual: Option<f64>,
+    /// States in time of the hinges, isolators, and stories asked for.
+    #[serde(default)]
+    pub histories: Option<StateHistories>,
+    /// Energy of each group in each step. Its work is part of the strain energy of
+    /// [`Self::energy`], and its damped energy, of the damped one; what is left is of the parts
+    /// without a group, with the Rayleigh and modal damping, which are of the whole structure.
+    #[serde(default)]
+    pub energy_groups: Vec<GroupEnergy>,
+    /// Plastic work of every hinge in each step, force by length. It is part of the strain
+    /// energy, and of the work of the group of its member. Empty without groups or hinges.
+    #[serde(default)]
+    pub hinge_energy: Vec<f64>,
 }
 
 /// Error of the fast nonlinear analysis: greatest difference in time against more vectors, over
@@ -7143,8 +7155,14 @@ impl Results {
             for value in history.base_shear.iter_mut().flatten().chain(dampers) {
                 *value = scale.force.from_si(*value);
             }
-            for value in history.energy.iter_mut().flatten() {
+            let energy = history.energy.iter_mut().flatten();
+            let groups = history.energy_groups.iter_mut();
+            let groups = groups.flat_map(|g| g.work.iter_mut().chain(&mut g.damped));
+            for value in energy.chain(groups).chain(&mut history.hinge_energy) {
                 *value = scale.moment.from_si(*value);
+            }
+            if let Some(states) = &mut history.histories {
+                scale.states(states);
             }
             for node in &mut history.nodes {
                 scale.node_history(node);

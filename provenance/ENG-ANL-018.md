@@ -62,6 +62,8 @@ Cuesta una sustitución y dos productos por instante leído. No es una cota ni e
 - Bloque con un sismo en X y otro en Y a la vez, contra diferencias centradas propias con pasos de 25 µs: menos de 2e-3 del máximo en todos los instantes, con plomo y con péndulo. Balance de energía a 1e-6.
 - Tres péndulos bajo una viga: el primero se levanta y los otros toman lo que da la estática.
 - El mismo péndulo en kN-m y en kip-in.
+- Historia de un aislador en el tiempo: su desplazamiento es el del bloque, su fuerza la del suelo y su trabajo toda la energía de deformación. La línea entre sus extremos gira más de 0,1 rad y no detiene la respuesta.
+- Con vectores, el trabajo de los aisladores y el del resto suman el total a 1e-9, también con 18; con todos, el de los aisladores es el de la integración directa a 1e-5.
 - Disipador inclinado en ciclos, contra sus dos ramas a 1e-6.
 - FNA con todos los vectores, igual a la integración directa a 1e-7 en movimiento, fuerzas de amortiguadores y cortante: cadena con un nudo sin masa, un resorte que fluye, amortiguador con potencia, Rayleigh, amortiguamiento de una forma, gravedad, sismo y una carga súbita, con HHT.
 - FNA en un edificio excéntrico de tres pisos sobre tres tipos de aisladores y con una riostra que fluye: con 20 vectores, 8e-3 en desplazamientos y 4e-2 en cortante basal; con 24, 3e-4 y 9e-4, pero 2e-1 en las aceleraciones; con los 26 que hay, 2e-8. `ritz_error` coincide con el error contra la integración directa en menos del 2 % de su valor, en los 16 nudos.

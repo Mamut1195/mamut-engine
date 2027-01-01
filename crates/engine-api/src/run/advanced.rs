@@ -426,8 +426,14 @@ pub(crate) fn spectrum_budget(execution: &input::Execution) -> usize {
         5
     }
 }
-pub(crate) fn time_history_budget(_: &input::Execution) -> usize {
-    6
+pub(crate) fn time_history_budget(execution: &input::Execution) -> usize {
+    match execution.analyses.first() {
+        // Each instant after the first one is a stage.
+        Some(Analysis::TimeHistory { options }) if options.0.nonlinear.is_some() => {
+            options.0.step_count().saturating_add(5)
+        }
+        _ => 6,
+    }
 }
 
 /// Combinations, then step bounds, of the methods that use Kg.
