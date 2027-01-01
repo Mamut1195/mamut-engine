@@ -181,13 +181,9 @@ impl Shell {
     /// The arms of a warped element grow as the plane does on average. A warped element that
     /// is free and heated evenly then only gets larger, without forces.
     fn without_arms(&self, g: &Geometry, u: &[Real], free: &FreeStrain) -> Vec<Real> {
-        let arms = g.global_vector(&g.longer_arms(arm_rate(free)));
+        let arms = g.global_vector(&g.longer_arms(free.arm_rate()));
         u.iter().zip(arms).map(|(u, a)| u - a).collect()
     }
-}
-
-fn arm_rate(free: &FreeStrain) -> Real {
-    (free.membrane[0] + free.membrane[1]) / 2.0
 }
 
 impl ShellElement for Shell {
@@ -247,7 +243,7 @@ impl ShellElement for Shell {
         let g = self.geometry(ctx)?;
         let condensed = Condensed::new(&self.section, &g)?;
         let mut f = condensed.constant_work(&g, &self.section.held(free));
-        let arms = g.longer_arms(arm_rate(free));
+        let arms = g.longer_arms(free.arm_rate());
         for (sum, row) in f.iter_mut().zip(&condensed.stiffness) {
             *sum += matrices::dot(row, &arms);
         }

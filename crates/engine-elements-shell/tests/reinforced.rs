@@ -1,5 +1,5 @@
 //! SOURCE: own derivation, provenance/ENG-ELM-018.md. No published values or oracles.
-use engine_contracts::{Element, ElementCtx, ElementParams};
+use engine_contracts::{Element, ElementCtx, ElementParams, MemberLoad};
 use engine_core::Dim;
 use engine_elements_shell::reinforced::{BarLayer, ReinforcedSection, ReinforcedShell};
 use engine_laws::plane::CrackedConcreteParams;
@@ -114,6 +114,31 @@ fn check(shell: &ReinforcedShell) {
                     "{scale} {i} {j}: {slope} {found}"
                 );
             }
+        }
+        // The derivative along some heat, with the symmetric part of each point too.
+        let heat = |factor: f64| {
+            [MemberLoad::SurfaceStrain {
+                membrane: [1e-4, 1e-4, 0.0],
+                curvature: [6e-4, 6e-4, 0.0],
+            }
+            .scaled(factor)
+            .unwrap()]
+        };
+        let respond = |u: &[f64], factor: f64| {
+            let found = shell.respond_loaded(&ctx, u, history, &heat(factor), &heat(1.0));
+            found.unwrap()
+        };
+        let (_, rate) = respond(&u, 1.0);
+        let force = |factor: f64| respond(&u, factor).0.internal_force;
+        let (up, down) = (force(1.0 + 1e-6), force(1.0 - 1e-6));
+        let load = shell.at_rest().load_vector(&ctx, &heat(1.0)[0]).unwrap();
+        for i in 0..24 {
+            let slope = (up[i] - down[i]) / 2e-6;
+            assert!(
+                (slope - rate[i]).abs() < 1e-2 * most(&load),
+                "{scale} {i}: {slope} {}",
+                rate[i]
+            );
         }
         // A rigid motion has no force: the three resultants vanish.
         for axis in 0..3 {

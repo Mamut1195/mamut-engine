@@ -1513,6 +1513,26 @@ class ConcreteDesign(unittest.TestCase):
                 self.close(work, row[1], 1e-6 * newton)
             self.assertGreater(same.hinge_energy[-1], 0.5 * group.work[-1])
             self.assertLess(group.damped[-1], same.energy[-1][2])
+            first = hinge.first_turn
+            assert first is not None
+            self.assertTrue(states.index[0] < first < 59)
+            self.assertEqual([t > 0 for t in hinge.traveled], [i >= first for i in states.index])
+            self.assertEqual((history.periods, history.damping_ratios), ([], []))
+
+            # El amortiguamiento de la parte elástica no suma al momento de la rótula.
+            own = {"histories": {"hinges": [{"member": 1, "end": "i"}]}, "damping_state": "rest"}
+            soft = s.time_history(
+                1, time_step=0.02, motions=[((1, 0, 0), shake)], damping=0.0, nodes=[2], direct={},
+                nonlinear=own, rotation_dampers=[("giro", (1, 2), (0, 1, 0), 3e3 * newton)],
+                part_damping=[{"members": [1], "stiffness": 0.005, "elastic_part": True}],
+            ).time_history
+            assert soft and soft.histories
+            stiffness = 3 * 2e11 * 1e-4 / 4 ** 3
+            self.close(soft.periods[0], 2 * math.pi * math.sqrt(2e4 / stiffness), 1e-6)
+            self.assertEqual(soft.damping_ratios, [0.0, 0.0])  # Vibra igual en X y en Y.
+            self.close(max(soft.histories.hinge(1, "i").usage), 1.0, 1e-9)
+            for moment, row in zip(soft.dampers["giro"], soft.node(2).velocities):
+                self.close(moment, 3e3 * newton * row[4], 1e-6 * newton)
 
     def test_isolators(self):
         """Un bloque sobre un aislador, a tierra, y un disipador que fluye a su lado."""

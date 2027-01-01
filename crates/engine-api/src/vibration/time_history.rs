@@ -3,7 +3,7 @@
 use super::instants::{EnergyGroup, Histories};
 use super::{
     check_case, check_dampers, check_ids, check_members, check_nodes, check_parts, check_places,
-    invalid, modal_damping, mode_count, Damper, PartDamping,
+    invalid, modal_damping, mode_count, Damped, Damper, PartDamping,
 };
 use crate::analysis_input::{CaseFactor, TimeHistory};
 use crate::extensions::optional;
@@ -13,7 +13,7 @@ use engine_analysis::dynamics::excitation::TimeFunction;
 use engine_analysis::dynamics::history::InitialMotion;
 use engine_contracts::CaseRef;
 use engine_core::{Dof, EResult, EngineError, NodeId};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Straight segments between points `[t, value]`, and zero outside them.
 #[derive(Deserialize)]
@@ -124,6 +124,19 @@ pub(crate) struct Nonlinear {
     pub energy_groups: Option<Vec<Object<EnergyGroup>>>,
     #[serde(default, deserialize_with = "optional")]
     pub rotation_limit: Option<f64>,
+    /// Where the modes with `mode_damping` are taken; given, they are results too.
+    #[serde(default, deserialize_with = "optional")]
+    pub damping_state: Option<DampingState>,
+}
+
+/// Structure whose modes are damped in a nonlinear history.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DampingState {
+    /// Without loads.
+    Rest,
+    /// In equilibrium with `static_loads`.
+    AfterStaticLoads,
 }
 
 impl Nonlinear {
@@ -139,12 +152,6 @@ impl Nonlinear {
         if o.initial.is_some() {
             return Err(invalid(
                 "timeHistory: with `nonlinear` the structure starts from rest, with `static_loads` acting; leave out `initial`.",
-            ));
-        }
-        if e.temperature.iter().any(|case| !case.is_empty()) {
-            return Err(EngineError::new(
-                "ENG-E-0013",
-                "timeHistory: `nonlinear` does not support temperature.",
             ));
         }
         crate::run::pushover::check_second_order(e, "timeHistory")?;
@@ -176,6 +183,11 @@ impl Nonlinear {
                     "timeHistory: with `ritz_vectors` or `ritz_tolerance` only isolators, nonlinear springs, and dampers can be nonlinear. Leave them out to use `second_order`, fibers, hinges, `reinforced` shells, or beds that lift.",
                 ));
             }
+        }
+        if self.damping_state.is_some() && o.mode_count.is_none() {
+            return Err(invalid(
+                "timeHistory: `damping_state` says where the modes of `mode_count` are taken; give `mode_count` with `damping` or `mode_damping`.",
+            ));
         }
         let linear = o.direct.iter().flat_map(|d| &d.0.dampers);
         check_ids("dampers", linear.chain(&self.dampers).map(|d| &d.0.id))?;
@@ -294,7 +306,12 @@ pub(super) fn validate(e: &Execution, o: &TimeHistory) -> EResult<()> {
                 )));
             }
             check_dampers(e, &direct.dampers)?;
-            check_parts(e, &direct.part_damping, false)?;
+            let method = if o.nonlinear.is_some() {
+                Damped::Nonlinear
+            } else {
+                Damped::Linear
+            };
+            check_parts(e, &direct.part_damping, method)?;
         }
     }
     Ok(())

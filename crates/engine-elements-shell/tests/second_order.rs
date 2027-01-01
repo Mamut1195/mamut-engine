@@ -1,5 +1,5 @@
 //! SOURCE: own derivation, provenance/ENG-ELM-018.md. No published values or oracles.
-use engine_contracts::{Element, ElementCtx, ElementParams};
+use engine_contracts::{Element, ElementCtx, ElementParams, MemberLoad, SurfaceElement};
 use engine_core::math;
 use engine_core::Dim;
 use engine_elements_shell::second_order::SecondOrderSlab;
@@ -111,6 +111,77 @@ fn the_tangent_is_the_derivative_of_the_force_and_rest_is_the_linear_shell() {
     }
 }
 
+/// Heat in the plane and across the thickness, different along each axis.
+fn heated(factor: f64) -> [MemberLoad; 1] {
+    [MemberLoad::SurfaceStrain {
+        membrane: [4e-3, 1e-3, -6e-4],
+        curvature: [2e-2, -1e-2, 5e-3],
+    }
+    .scaled(factor)
+    .unwrap()]
+}
+
+#[test]
+fn a_free_strain_has_consistent_derivatives_and_the_forces_of_the_linear_shell() {
+    let params = ElementParams::default();
+    let shape = [
+        3.0, -2.0, 1.0, 0.4, 0.9, -0.7, 1.4, 2.2, -1.9, 0.8, -1.1, 0.5,
+    ];
+    for slab in slabs() {
+        let own = SecondOrderSlab::new(slab);
+        let ctx = ctx(&WARPED[..slab.n_nodes()], &params);
+        let size = 6 * slab.n_nodes();
+        let state = own.initial_state();
+        let respond = |u: &[f64], factor: f64| {
+            own.respond_loaded(&ctx, u, &state, &heated(factor), &heated(1.0))
+                .unwrap()
+        };
+        let load = slab.load_vector(&ctx, &heated(1.0)[0]).unwrap();
+        // Held, all of it is in the load: nothing else pushes the nodes.
+        let (none, flat) = (vec![0.0; size], self::ctx(&FLAT[..slab.n_nodes()], &params));
+        let still = own.respond_loaded(&flat, &none, &state, &heated(1.0), &[]);
+        let still = still.unwrap().0;
+        assert!(most(&still.internal_force) < 1e-12 * most(&load));
+        let held = slab.recover_loaded_surface(&flat, &none, &heated(1.0));
+        let held = held.unwrap();
+        let found = own.recover_state(&flat, &none, &still.trial_state, &heated(1.0));
+        let found = found.unwrap();
+        for (a, b) in found.iter().zip(&held) {
+            for (a, b) in a.resultants.iter().zip(b.resultants) {
+                assert!((a - b).abs() < 1e-9 * most(&held[0].resultants), "{a} {b}");
+            }
+        }
+        let u: Vec<_> = (0..size)
+            .map(|i| 0.02 * shape[(5 * i + i / 6) % 12])
+            .collect();
+        let (here, rate) = respond(&u, 1.0);
+        let greatest = most(here.tangent.values());
+        for j in 0..size {
+            let at = |step: f64| {
+                let mut u = u.clone();
+                u[j] += step;
+                respond(&u, 1.0).0.internal_force
+            };
+            let (up, down) = (at(1e-6), at(-1e-6));
+            for i in 0..size {
+                let slope = (up[i] - down[i]) / 2e-6;
+                let found = here.tangent.get(i, j).unwrap();
+                assert!((slope - found).abs() < 1e-8 * greatest, "{i} {j}");
+            }
+        }
+        let (up, down) = (respond(&u, 1.01).0, respond(&u, 0.99).0);
+        assert!(most(&rate) > 1e-3 * most(&load), "{rate:?}");
+        for i in 0..size {
+            let slope = (up.internal_force[i] - down.internal_force[i]) / 0.02;
+            assert!(
+                (slope - rate[i]).abs() < 1e-6 * most(&rate),
+                "{i}: {slope} {}",
+                rate[i]
+            );
+        }
+    }
+}
+
 /// `εx + ½(u,x² + …)` is half of the change of the squared lengths, so an element that turns
 /// as a solid has no membrane force whatever the angle, and one that stretches has an exact one.
 #[test]
@@ -144,7 +215,9 @@ fn a_large_turn_has_no_membrane_force_and_a_stretch_has_the_exact_one() {
                     });
                 }
                 let response = own.respond(&ctx, &u, &vec![0.0; own.state_len()]).unwrap();
-                let points = own.recover_state(&ctx, &u, &response.trial_state).unwrap();
+                let points = own
+                    .recover_state(&ctx, &u, &response.trial_state, &[])
+                    .unwrap();
                 let strain = (stretch * stretch - 1.0) / 2.0;
                 let force = 30e9 * 0.2 / 0.96 * strain;
                 for point in points {

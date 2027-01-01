@@ -133,9 +133,10 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     }
     let dampers = o.direct.iter().flat_map(|d| &d.0.dampers);
     let dampers = dampers.zip(&sweep.damper_forces).map(|(d, forces)| {
-        json!({"id": d.0.id,
-            "amplitude": forces.iter().map(|f| f.amplitude()).collect::<Vec<_>>(),
-            "phase": forces.iter().map(|f| f.phase()).collect::<Vec<_>>()})
+        let mut found = d.0.identity();
+        found["amplitude"] = forces.iter().map(|f| f.amplitude()).collect();
+        found["phase"] = forces.iter().map(|f| f.phase()).collect();
+        found
     });
     let mut harmonic = with_arrays(
         json!({"frequencies": o.frequencies, "natural_frequencies": sweep.natural}),

@@ -188,30 +188,38 @@ pub(super) fn join(
     for shell in shells {
         for part in shell.variable_parts() {
             let location = shell.location(map)?;
-            elements.push(shell.with_ctx(|ctx| NewtonElement::shared(part, location, ctx))?);
+            let element = shell.with_ctx(|ctx| NewtonElement::shared(part, location, ctx))?;
+            let cases = e.model.cases.iter().enumerate();
+            let loads = cases.map(|(i, c)| (CaseRef(c.name.clone()), shell.loads(i).to_vec()));
+            elements.push(element.with_loads(loads.collect()));
         }
     }
     Ok(NewtonSystem::new(linear, elements)?)
 }
 
-/// Linear system with every variable member as stiff as at rest, and the mass of `source` or
-/// of the model.
+/// Linear system with every variable member as stiff as at rest, or as in `held`, and the mass
+/// of `source` or of the model.
 pub(super) fn at_rest(
     e: &input::Execution,
     members: &[Member],
     shells: &[Built],
     contributions: &[ElementContribution],
     source: Option<&crate::analysis_input::MassSource>,
+    held: Option<Vec<ElementContribution>>,
     document: &mut Value,
 ) -> Result<LinearSystem<Backend>, Failure> {
     let map = DofMap::new(&e.model.nodes)?;
     let mut all = contributions.to_vec();
-    for m in members.iter().filter(|m| m.variable) {
-        all.push(at_rest_member(&map, m)?);
-    }
-    for shell in shells {
-        for part in shell.variable_parts() {
-            all.push(at_rest_part(&map, shell, part.as_ref())?);
+    if let Some(held) = held {
+        all.extend(held);
+    } else {
+        for m in members.iter().filter(|m| m.variable) {
+            all.push(at_rest_member(&map, m)?);
+        }
+        for shell in shells {
+            for part in shell.variable_parts() {
+                all.push(at_rest_part(&map, shell, part.as_ref())?);
+            }
         }
     }
     let mut system = linear_system(e, &e.model, &all)?;
@@ -253,7 +261,10 @@ fn at_rest_part(map: &DofMap, shell: &Built, part: &dyn Element) -> EResult<Elem
     Ok(resting(location, response.tangent))
 }
 
-fn resting(location: Vec<DofIndex>, stiffness: engine_linalg::DMat) -> ElementContribution {
+pub(super) fn resting(
+    location: Vec<DofIndex>,
+    stiffness: engine_linalg::DMat,
+) -> ElementContribution {
     ElementContribution {
         location,
         stiffness,
@@ -346,13 +357,11 @@ pub(super) fn snapshot(
             params: &m.params,
         };
         let mut loads = Vec::new();
-        let mut heated = None;
+        let heated = super::temperature::recovery_bar(m, accepted.loads)?;
         for &(case, factor) in accepted.loads {
             for load in &m.loads[case] {
                 loads.push(load.scaled(factor)?);
             }
-            // Only nonlinearStatic accepts temperature, and it has one case.
-            heated = heated.or(super::temperature::recovery_bar(m, case, factor)?);
         }
         let element: &dyn Element = match &heated {
             Some(bar) => bar,
@@ -460,7 +469,9 @@ pub(super) fn snapshot(
         let points = shell.with_ctx(|ctx| {
             let mut forces = match own {
                 Some((own, state)) => {
-                    let forces = own.element().respond(ctx, &u, state)?.internal_force;
+                    let (response, _) =
+                        own.element().respond_loaded(ctx, &u, state, &loads, &[])?;
+                    let forces = response.internal_force;
                     engine_assembly::assemble::assemble_vector(&mut internal, &location, &forces)?;
                     let ground = element.ground_stiffness(ctx)?;
                     let rows = ground.values().chunks_exact(u.len());
@@ -490,10 +501,10 @@ pub(super) fn snapshot(
             }
             match own {
                 Some((own, state)) => {
-                    if let Some(found) = own.strains(ctx, &u, state)? {
+                    if let Some(found) = own.strains(ctx, &u, state, &loads)? {
                         strains.insert(shell.id().0, found);
                     }
-                    own.recover(ctx, &u, state)
+                    own.recover(ctx, &u, state, &loads)
                 }
                 None => element.recover_loaded_surface(ctx, &u, &loads),
             }

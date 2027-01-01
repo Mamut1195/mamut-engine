@@ -546,14 +546,24 @@
       "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
     },
     {
+      "name": "input-nonlinear-history-damping-run",
+      "bytes": 112524,
+      "sha256": "308ed115f3f3ed01d32fcce426c125ae044d56564e58e5341e30fc3629176252"
+    },
+    {
+      "name": "input-nonlinear-history-damping-validate",
+      "bytes": 946,
+      "sha256": "a9690f62183d853c91a604f407989cc08d1470f1bcbb47f66c6197d72f75d14a"
+    },
+    {
       "name": "input-nonlinear-history-run",
       "bytes": 119656,
       "sha256": "30f35062285ba76bb8e63d8a97d7ae63c88362883990fec372b146f800405419"
     },
     {
       "name": "input-nonlinear-history-states-run",
-      "bytes": 130776,
-      "sha256": "d1293b5210dec44a1c48e412317f2d825b74dcc9a1cfacd195f3de15a2e61471"
+      "bytes": 130808,
+      "sha256": "4dbb7501d7d5d288a2695314e7a1902d62054b568e227de420e11de169f6b8f8"
     },
     {
       "name": "input-nonlinear-history-states-validate",

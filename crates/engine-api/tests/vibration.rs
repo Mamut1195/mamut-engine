@@ -167,6 +167,7 @@ fn direct_integration_follows_the_damped_oscillator() -> Checked {
                         other_node: None,
                         direction: [-1.0, 0.0, 0.0],
                         coefficient: u.give(coefficient, Dimension::FORCE_PER_LENGTH),
+                        rotation: false,
                     }],
                     parts: vec![],
                 },

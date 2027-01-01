@@ -94,6 +94,9 @@ pub(crate) struct Damper {
     pub other_node: Option<u32>,
     pub direction: [f64; 3],
     pub coefficient: f64,
+    /// Between the rotations of the nodes about the direction.
+    #[serde(default)]
+    pub rotation: bool,
     /// Of the velocity, only in a nonlinear history; one unless given.
     #[serde(default, deserialize_with = "optional")]
     pub exponent: Option<f64>,
@@ -113,6 +116,18 @@ pub(crate) struct PartDamping {
     /// Imaginary stiffness over the real one.
     #[serde(default, deserialize_with = "optional")]
     pub loss_factor: Option<f64>,
+    /// Without the plastic rotation of the hinges of the members.
+    #[serde(default)]
+    pub elastic_part: bool,
+}
+
+impl PartDamping {
+    /// Time by the stiffness of a member that the rotation of its hinges does not count in, s.
+    pub fn elastic_time(parts: &[Object<Self>], member: u32) -> Option<f64> {
+        let own = parts.iter().map(|part| &part.0);
+        let own = own.filter(|part| part.elastic_part && part.members.contains(&member));
+        own.map(|part| part.stiffness).sum()
+    }
 }
 
 /// What acts: a load case or the ground along a direction.
@@ -215,8 +230,17 @@ fn check_places<'a>(e: &Execution, dampers: impl IntoIterator<Item = &'a Damper>
     Ok(())
 }
 
-/// `harmonic` accepts a loss factor, which means nothing in time.
-fn check_parts(e: &Execution, parts: &[Object<PartDamping>], harmonic: bool) -> EResult<()> {
+/// Analysis that takes the damping of some parts.
+#[derive(Clone, Copy, PartialEq)]
+enum Damped {
+    /// The only one with a loss factor, which means nothing in time.
+    Harmonic,
+    Linear,
+    /// The only one where hinges turn.
+    Nonlinear,
+}
+
+fn check_parts(e: &Execution, parts: &[Object<PartDamping>], method: Damped) -> EResult<()> {
     for (i, Object(part)) in parts.iter().enumerate() {
         let place = format!("part_damping[{i}]");
         check_members(e, &place, &part.members)?;
@@ -227,7 +251,7 @@ fn check_parts(e: &Execution, parts: &[Object<PartDamping>], harmonic: bool) -> 
         {
             return Err(missing(format!("{place}: shell {id} does not exist.")));
         }
-        if part.loss_factor.is_some() && !harmonic {
+        if part.loss_factor.is_some() && method != Damped::Harmonic {
             return Err(invalid(format!(
                 "{place}: `loss_factor` exists only in steady vibration; use `stiffness`, or the method harmonic."
             )));
@@ -238,6 +262,33 @@ fn check_parts(e: &Execution, parts: &[Object<PartDamping>], harmonic: bool) -> 
                 "{place}: it needs a factor that is not negative."
             )));
         }
+        if part.elastic_part {
+            check_elastic(e, &place, part, method)?;
+        }
+    }
+    Ok(())
+}
+
+/// `elastic_part` only means something for bars that are elastic between their hinges.
+fn check_elastic(e: &Execution, place: &str, part: &PartDamping, method: Damped) -> EResult<()> {
+    if method != Damped::Nonlinear {
+        return Err(invalid(format!(
+            "{place}: `elastic_part` needs `nonlinear` in timeHistory, the only dynamic analysis where hinges turn."
+        )));
+    }
+    let bar = |id: &u32| {
+        let mut members = e.model.members.iter();
+        members.any(|m| m.id == MemberId(*id) && !e.fibers.contains_key(&m.section))
+    };
+    let other = part.members.iter().find(|id| !bar(id));
+    if other.is_some() || !part.shells.is_empty() {
+        let what = match other {
+            Some(id) => format!("member {id}"),
+            None => "`shells`".to_owned(),
+        };
+        return Err(invalid(format!(
+            "{place}: `elastic_part` is only for bars that are elastic between their hinges, not for {what}. Put the rest in another part_damping."
+        )));
     }
     Ok(())
 }

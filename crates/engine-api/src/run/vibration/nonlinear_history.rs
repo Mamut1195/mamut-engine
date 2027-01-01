@@ -9,7 +9,7 @@ use super::time_history::{excitations, Term};
 use super::*;
 use crate::analysis_input::TimeHistory;
 use crate::vibration::mode_count;
-use crate::vibration::time_history::Nonlinear;
+use crate::vibration::time_history::{DampingState, Nonlinear};
 use engine_analysis::dynamics::nonlinear_history::{
     DampedMode, NonlinearHistory, NonlinearHistoryOptions,
 };
@@ -58,10 +58,25 @@ pub(super) fn execute(
         contributions: &rest,
         cancel,
     };
+    let static_loads: Vec<_> = gravity
+        .iter()
+        .map(|(case, factor)| (CaseRef((*case).into()), *factor))
+        .collect();
     let mut modes = vec![];
     if o.mode_count.is_some() {
-        let mut system =
-            nonlinear::at_rest(e, members, shells, contributions, source, &mut json!({}))?;
+        let held = if own.damping_state == Some(DampingState::AfterStaticLoads) {
+            // Apart, because the rest of the damping is that of the structure without loads.
+            let mut system = nonlinear::system(e, members, shells, contributions, cancel)?;
+            let (tolerance, most) = (own.tolerance, own.max_iterations);
+            let mut check = || check_cancel(cancel);
+            let held = system.tangents_under(&static_loads, tolerance, most, &mut check);
+            let held = site.done(held)?.into_iter();
+            Some(held.map(|(at, k)| nonlinear::resting(at, k)).collect())
+        } else {
+            None
+        };
+        let none = &mut json!({});
+        let mut system = nonlinear::at_rest(e, members, shells, contributions, source, held, none)?;
         let count = mode_count(o.mode_count)?;
         let direction = [[1.0, 0.0, 0.0]];
         let check = || check_cancel(cancel);
@@ -90,18 +105,15 @@ pub(super) fn execute(
     prepare_mass(e, members, contributions, &mut linear, source, document)?;
     let mut system = nonlinear::join(linear, e, members, shells, cancel)?;
     let dampers: Vec<_> = direct.dampers.iter().chain(&own.dampers).collect();
-    let dampers: Vec<_> = dampers.iter().map(|d| d.0.id.as_str()).collect();
+    let names: Vec<_> = dampers.iter().map(|d| d.0.id.as_str()).collect();
     let energy_groups = own
         .energy_groups
         .as_deref()
-        .map(|asked| instants::groups(asked, &site, &direct.part_damping, &dampers, contributions));
+        .map(|asked| instants::groups(asked, &site, &direct.part_damping, &names, contributions));
     let options = NonlinearHistoryOptions {
         energy_groups: energy_groups.transpose()?,
         mass_kind: kind,
-        gravity: gravity
-            .iter()
-            .map(|(case, factor)| (CaseRef((*case).into()), *factor))
-            .collect(),
+        gravity: static_loads,
         damping: site
             .damping(o.rayleigh.as_ref(), &direct.dampers, &direct.part_damping)?
             .0,
@@ -117,6 +129,9 @@ pub(super) fn execute(
         ritz_tolerance: own.ritz_tolerance,
         observed: o.history_nodes.iter().map(|id| NodeId(*id)).collect(),
     };
+    let frequencies = options.modes.iter().map(|m| m.angular_frequency);
+    let periods: Vec<_> = frequencies.map(|w| std::f64::consts::TAU / w).collect();
+    let ratios: Vec<_> = options.modes.iter().map(|m| m.ratio).collect();
     let terms = excitations(o)?;
     let loads: Vec<_> = terms.iter().map(Term::history).collect();
 
@@ -287,7 +302,11 @@ pub(super) fn execute(
             (
                 "dampers",
                 dampers
-                    .map(|(id, forces)| json!({"id": id, "forces": forces}))
+                    .map(|(d, forces)| {
+                        let mut found = d.0.identity();
+                        found["forces"] = json!(forces);
+                        found
+                    })
                     .collect(),
             ),
         ],
@@ -296,6 +315,10 @@ pub(super) fn execute(
         .into_iter()
         .map(|(id, forces)| with_arrays(json!({"id": id}), [("end_forces_local", forces)]))
         .collect();
+    if own.damping_state.is_some() {
+        history["periods"] = json!(periods);
+        history["damping_ratios"] = json!(ratios);
+    }
     if let (Some(residual), Some((count, error))) = (found.ritz_residual, &found.ritz_error) {
         history["ritz_residual"] = json!(residual);
         history["ritz_vectors"] = json!(count);

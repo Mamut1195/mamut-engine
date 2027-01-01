@@ -1,7 +1,9 @@
 //! The triangle whose mean membrane force acts on the slopes of its sides.
 use super::strain::{self, Vector};
 use super::Triangle;
+use crate::loads::less_held;
 use crate::matrices::dot;
+use crate::section::FreeStrain;
 use crate::{finite, size};
 use engine_contracts::{ElementCtx, ElementResponse, SurfaceElement, SurfacePoint};
 use engine_core::{EResult, Real};
@@ -31,11 +33,16 @@ fn stretch(gradients: &[[Real; 2]; 3], u: &Vector) -> ([Real; 3], [Vector; 3]) {
 impl Triangle {
     /// The energy is that of the elastic triangle with the stretch added to its mean strain:
     /// the strains that change inside the element have no mean, so they do not meet it.
+    /// The forces of the free strain on the undeformed element are those of
+    /// `ShellElement::free_strain_load`, and here they only act on the slopes: the internal
+    /// force and its derivative along `rate` balance that load.
     pub(crate) fn respond_second_order(
         &self,
         ctx: &ElementCtx<'_>,
         u_e: &[Real],
-    ) -> EResult<ElementResponse> {
+        free: &FreeStrain,
+        rate: Option<&FreeStrain>,
+    ) -> EResult<(ElementResponse, Vec<Real>)> {
         size(u_e, 18)?;
         let plane = self.plane(ctx)?;
         let u = plane.local_vector(u_e);
@@ -45,9 +52,10 @@ impl Triangle {
         let moduli = &self.shell.section.moduli;
         let (extra, turned) = stretch(&plane.gradients(), &u);
         let more: [Real; 3] = std::array::from_fn(|i| dot(&moduli[i][..3], &extra));
+        let held = self.shell.section.held(free);
         let mut forces = [0.0; 8];
         for (i, force) in forces.iter_mut().take(3).enumerate() {
-            *force = dot(&mean[i], &u) + more[i];
+            *force = dot(&mean[i], &u) + more[i] - held[i];
         }
         let mut force: Vector = std::array::from_fn(|a| dot(&k[a], &u));
         for (a, sum) in force.iter_mut().enumerate() {
@@ -67,18 +75,30 @@ impl Triangle {
         }
         let force = plane.global_vector(&force).to_vec();
         finite(&force)?;
-        Ok(ElementResponse {
+        let along = rate.map(|rate| {
+            let held = self.shell.section.held(rate);
+            let change: Vector = std::array::from_fn(|a| {
+                -plane.area * (0..3).map(|i| turned[i][a] * held[i]).sum::<Real>()
+            });
+            plane.global_vector(&change).to_vec()
+        });
+        let along = along.unwrap_or_default();
+        finite(&along)?;
+        let response = ElementResponse {
             internal_force: force,
             tangent: Self::matrix(&plane.global_matrix(&k))?,
             trial_state: vec![],
-        })
+        };
+        Ok((response, along))
     }
 
-    /// Resultants at the center and the corners, with the stretch in their strain.
+    /// Resultants at the center and the corners, with the stretch in their strain and without
+    /// the free one.
     pub(crate) fn recover_second_order(
         &self,
         ctx: &ElementCtx<'_>,
         u_e: &[Real],
+        free: &FreeStrain,
     ) -> EResult<Vec<SurfacePoint>> {
         let mut points = self.recover_surface(ctx, u_e)?;
         let plane = self.plane(ctx)?;
@@ -87,8 +107,8 @@ impl Triangle {
             for (sum, row) in point.resultants.iter_mut().zip(&self.shell.section.moduli) {
                 *sum += dot(&row[..3], &extra);
             }
-            finite(&point.resultants)?;
         }
+        less_held(&mut points, &self.shell.section.held(free))?;
         Ok(points)
     }
 }

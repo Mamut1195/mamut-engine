@@ -466,3 +466,251 @@ fn a_slab_sags_more_when_it_is_compressed_and_less_when_it_is_pulled() -> Checke
     }
     Ok(())
 }
+
+/// Expansion, 1/K.
+const ALPHA: f64 = 1e-5;
+/// Length, width, and thickness of [`strip`].
+const STRIP: [f64; 3] = [4.0, 0.5, 0.1];
+
+/// Strip along X on a support at each end, which the far one holds along X too or not. Cases `T`
+/// and `U` heat it, the second twice as much, and `q` and `h` are 1 Pa down.
+fn strip(kind: Kind, held: bool, change: f64, gradient: f64) -> (Structure, u32) {
+    let (count, [length, width, t]) = (16, STRIP);
+    let mut s = Structure::space().with_units(UnitSystem::KilonewtonMeter);
+    s.material("c", &[("E", E), ("G", E / 2.0)]);
+    s.allow_experimental();
+    let id = |i: u32, j: u32| 1 + j + 3 * i;
+    let mut all = vec![];
+    for i in 0..=count {
+        for j in 0..3 {
+            let node = id(i, j);
+            let at = f64::from(i) / f64::from(count);
+            s.node(node, [length * at, width * f64::from(j) / 2.0, 0.0]);
+            s.mass(node, [1e-3, 1e-3, 1e-3, 0.0, 0.0, 0.0]);
+            let mut fixed = vec![Dof::Rz];
+            if j == 1 {
+                fixed.push(Dof::Uy);
+            }
+            if i == 0 || i == count {
+                fixed.push(Dof::Uz);
+            }
+            if i == 0 || i == count && held {
+                fixed.push(Dof::Ux);
+            }
+            s.support(node, &fixed);
+            if i == 0 || j == 0 {
+                continue;
+            }
+            let [a, b, c, d] = [id(i - 1, j - 1), id(i, j - 1), node, id(i - 1, j)];
+            if kind == Kind::Triangles {
+                s.shell(2 * node, [a, b, c], t, "c", X);
+                s.shell(2 * node + 1, [a, c, d], t, "c", X);
+                all.extend([2 * node, 2 * node + 1]);
+            } else {
+                s.shell(2 * node, [a, b, c, d], t, "c", X);
+                all.push(2 * node);
+            }
+        }
+    }
+    for shell in &all {
+        for case in ["q", "h", "all"] {
+            s.surface_load(case, *shell, [0.0, 0.0, -1e-3]);
+        }
+    }
+    s.shell_temperature("T", &all, change, gradient, Some(ALPHA));
+    s.shell_temperature("U", &all, 2.0 * change, 2.0 * gradient, Some(ALPHA));
+    s.shell_temperature("all", &all, change, gradient, Some(ALPHA));
+    (s, id(count / 2, 1))
+}
+
+/// A strip that grows freely bends as a cold one, and one that is held, as the exact beam-column
+/// with `N = −EαΔT h`, in every analysis that follows the structure while it changes.
+#[test]
+fn heat_pushes_only_the_strip_that_is_held() -> Checked {
+    let [length, _, t] = STRIP;
+    let bending = E * t * t * t / 12.0;
+    let critical = PI * PI * bending / (length * length);
+    // `EI w'' + P w = −q x (L − x)/2`, at the middle.
+    let exact = |p: f64| {
+        let k = math::sqrt(p.abs() / bending);
+        let top = if p > 0.0 {
+            1.0 / math::cos(k * length / 2.0)
+        } else {
+            1.0 / math::cosh(k * length / 2.0)
+        };
+        let part = (top - 1.0) / (k * k) - p.signum() * length * length / 8.0;
+        1e-3 * part / (bending * k * k)
+    };
+    let plain = 5.0 * 1e-3 * length * length * length * length / (384.0 * bending);
+    for kind in [Kind::Quads, Kind::Triangles] {
+        for (held, part) in [(false, 0.6), (true, 0.6), (true, -0.6)] {
+            let change = part * critical / (E * ALPHA * t);
+            let (force, sag) = match held {
+                true => (-part * critical, exact(part * critical)),
+                false => (0.0, plain),
+            };
+            let (s, middle) = strip(kind, held, change, 0.0);
+            let gravity = vec![("T".into(), 0.5), ("U".into(), 0.25), ("q".into(), 1.0)];
+            let newton = s.static_second_order("all", &[0.5, 1.0], critical)?;
+            let pushed = s.pushover(&PushoverOptions {
+                gravity: gravity.clone(),
+                lateral: "h".into(),
+                eccentricity: 0.0,
+                control: (middle, Dof::Uz).into(),
+                targets: vec![-3.0 * sag],
+                step: sag,
+                second_order: true,
+                states: vec![],
+                performance: None,
+            })?;
+            let moved = s.time_history(&TimeHistoryOptions {
+                time_step: 0.01,
+                steps: 3,
+                forces: vec![TimeForce {
+                    case: "h".into(),
+                    points: vec![[0.0, 0.0], [1.0, 0.0]],
+                    factor: 1.0,
+                    delay: 0.0,
+                }],
+                direct: Some(DirectIntegration::default()),
+                nonlinear: Some(NonlinearHistory {
+                    second_order: true,
+                    ..NonlinearHistory::default()
+                }),
+                static_loads: gravity,
+                ..TimeHistoryOptions::default()
+            })?;
+            for (found, name, times) in [
+                (&newton, "all", 1.0),
+                (&pushed, "gravity", 1.0),
+                (&pushed, "final", 3.0),
+                (&moved, "maximum", 1.0),
+                (&moved, "minimum", 1.0),
+            ] {
+                let case = found.case(name).ok_or(name)?;
+                let own = -case.node(middle).ok_or("middle")?.displacements[2];
+                let error = own / (times * sag) - 1.0;
+                assert!(error.abs() < 0.015, "{held} {part} {name}: {own} {sag}");
+                for point in case.shells.iter().flat_map(|s| &s.points) {
+                    let n = point.resultants[0];
+                    assert!((n - force).abs() < 1e-4 * critical, "{name}: {n} {force}");
+                }
+            }
+            let last = pushed.pushover().and_then(|c| c.steps.last());
+            let factor = last.ok_or("curve")?.load_factor;
+            assert!((factor - 2.0).abs() < 0.05, "{held} {part}: {factor}");
+        }
+        // A free strip takes the curvature of its gradient, but for the width that its supports
+        // keep straight, and the linear analysis says the same.
+        let (s, middle) = strip(kind, false, 20.0, 50.0);
+        let linear = s.static_linear()?;
+        let second = s.static_second_order("T", &[1.0], critical)?;
+        let own = [linear, second].map(|found| {
+            let node = found.case("T").and_then(|c| c.node(middle));
+            node.map_or(0.0, |n| n.displacements[2].abs())
+        });
+        let expected = ALPHA * 50.0 * length * length / 8.0;
+        assert!((own[0] / expected - 1.0).abs() < 1e-2, "{own:?} {expected}");
+        assert!((own[1] / own[0] - 1.0).abs() < 1e-4, "{own:?}");
+    }
+    Ok(())
+}
+
+/// A slab held all around: `N = −EαΔT h/(1 − ν)` and no moment, before and after a push.
+#[test]
+fn a_heated_slab_held_all_around_keeps_its_force_in_every_step() -> Checked {
+    let (count, t, change) = (4, 0.2, 20.0);
+    for kind in [Kind::Quads, Kind::Triangles, Kind::Reinforced] {
+        for second_order in [false, true] {
+            let mut s = Structure::space().with_units(UnitSystem::KilonewtonMeter);
+            s.material("c", &[("E", E), ("G", E / 2.4)]);
+            s.steel("steel", &[("E", 200e6), ("fy", 500e3), ("b", 0.01)]);
+            let section = ReinforcedSection {
+                thickness: t,
+                strips: 4,
+                concrete: CrackedConcrete {
+                    fc: 30e3,
+                    ec0: 0.002,
+                    fcu: 6e3,
+                    ecu: 0.01,
+                    ft: 2e3,
+                    fracture_energy: 0.15,
+                    density: 0.0,
+                },
+                crushing_length: Some(0.5),
+                bars: vec![ShellBars {
+                    material: "steel".into(),
+                    area: 1e-3,
+                    z: 0.0,
+                    angle: 0.0,
+                }],
+            };
+            s.reinforced_section("r", &section).allow_experimental();
+            let id = |i: u32, j: u32| 1 + i + 5 * j;
+            let mut all = vec![];
+            for j in 0..=count {
+                for i in 0..=count {
+                    let node = id(i, j);
+                    s.node(node, [f64::from(i), 0.75 * f64::from(j), 0.0]);
+                    if [i, j].iter().any(|k| *k == 0 || *k == count) {
+                        s.fixed(node);
+                    }
+                    if i == 0 || j == 0 {
+                        continue;
+                    }
+                    let [a, b, d] = [id(i - 1, j - 1), id(i, j - 1), id(i - 1, j)];
+                    match kind {
+                        Kind::Quads => {
+                            s.shell(2 * node, [a, b, node, d], t, "c", X);
+                        }
+                        Kind::Reinforced => {
+                            s.section_shell(2 * node, [a, b, node, d], "r", X);
+                        }
+                        Kind::Triangles => {
+                            s.shell(2 * node, [a, b, node], t, "c", X);
+                            s.shell(2 * node + 1, [a, node, d], t, "c", X);
+                            all.push(2 * node + 1);
+                        }
+                    }
+                    all.push(2 * node);
+                }
+            }
+            s.shell_temperature("T", &all, change, 0.0, Some(ALPHA));
+            let middle = id(2, 2);
+            s.node_load("H", middle, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            let found = s.pushover(&PushoverOptions {
+                gravity: vec![("T".into(), 1.0)],
+                lateral: "H".into(),
+                eccentricity: 0.0,
+                control: (middle, Dof::Ux).into(),
+                targets: vec![1e-9],
+                step: 5e-10,
+                second_order,
+                states: vec![5e-10],
+                performance: None,
+            })?;
+            let strain = ALPHA * change;
+            let expected = if kind == Kind::Reinforced {
+                // The parabola of the concrete, and the bars that go along X.
+                let part = strain / 0.002;
+                let concrete = 30e3 * part * (2.0 - part) * t;
+                [concrete + 200e6 * 1e-3 * strain, concrete]
+            } else {
+                [E * strain * t / 0.8; 2]
+            };
+            for name in ["gravity", "state1", "final"] {
+                let case = found.case(name).ok_or(name)?;
+                for point in case.shells.iter().flat_map(|s| &s.points) {
+                    let n = point.resultants;
+                    for i in 0..2 {
+                        assert!((n[i] + expected[i]).abs() < 0.1, "{name}: {n:?}");
+                    }
+                    for value in &n[2..] {
+                        assert!(value.abs() < 0.1, "{name}: {n:?}");
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}

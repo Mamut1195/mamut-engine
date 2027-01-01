@@ -73,6 +73,7 @@ fn a_rotor_on_a_damped_mount_has_its_closed_response() {
                 other: Some(TOP),
                 direction: [1.0, 0.0, 0.0],
                 coefficient: c,
+                rotation: false,
             }],
             ..Default::default()
         },
@@ -154,6 +155,7 @@ fn localized_damping_agrees_with_a_dense_solution() {
                 other: Some(NodeId(4)),
                 direction: [1.0, 0.0, 0.0],
                 coefficient: c,
+                rotation: false,
             }],
             blocks: vec![],
         },

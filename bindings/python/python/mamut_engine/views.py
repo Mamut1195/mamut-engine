@@ -21,7 +21,7 @@ from .types import (
     ResultMember_history, ResultMemberIdentity, ResultMode, ResultNode, ResultHistory_parts, ResultNode_history, ResultParticipation, ResultPunching_point,
     ResultHinge_history, ResultHinge_state, ResultIsolator_history, ResultIsolator_state, ResultState_histories, ResultPushover_performance_result, ResultPushover_result, ResultSection_state, ResultSeismic_combination, ResultSeismic_forces, ResultShell, ResultStory, ResultStory_group, ResultStory_identity,
     ResultStory_points, ResultStrip, ResultTime_history_result,
-    ResultHarmonic_peak, ResultHarmonic_result, ResultWave_member, ResultWave_node, ResultWave_rows,
+    ResultDamper_history, ResultHarmonic_peak, ResultHarmonic_result, ResultWave_damper, ResultWave_member, ResultWave_node, ResultWave_rows,
     ResultCrossing_extreme, ResultFootfall_motion, ResultFootfall_node, ResultFootfall_result,
     ResultFootfall_worst, ResultMoving_crossing_result, ResultMoving_loads_result,
     ResultRandom_axes, ResultRandom_motion, ResultRandom_node, ResultRandom_vibration_result,
@@ -75,6 +75,10 @@ def _values(scale: Scale | None, values: Sequence[float],
     if scale is None:
         return tuple(values)
     return tuple(scale.units.from_si(v, q) for v, q in zip(values, quantities))
+
+
+def _damper_unit(damper: ResultDamper_history | ResultWave_damper) -> Quantity:
+    return "moment" if damper.get("rotation") else "force"
 
 
 class _View(Generic[_D]):
@@ -1185,6 +1189,11 @@ class HingeHistory(_View[ResultHinge_history]):
         """Momentos entre lo que resiste entonces con su axil: 1 mientras gira."""
         return self.data["usage"]
 
+    @property
+    def first_turn(self) -> int | None:
+        """Primer instante en que ya ha girado, esté o no en index; None si no gira."""
+        return self.data.get("first_turn")
+
 
 class IsolatorHistory(_View[ResultIsolator_history]):
     """Un aislador en el tiempo: cada lista tiene un valor por instante de index."""
@@ -1314,7 +1323,8 @@ class TimeHistory(_View[ResultTime_history_result]):
 
     @property
     def damping_ratios(self) -> list[float]:
-        """Amortiguamiento de cada modo; vacía si solo hay acelerogramas."""
+        """Amortiguamiento de cada modo; vacía si solo hay acelerogramas. Con nonlinear, solo si
+        se pide damping_state."""
         return self.data.get("damping_ratios", [])
 
     @property
@@ -1330,8 +1340,10 @@ class TimeHistory(_View[ResultTime_history_result]):
 
     @property
     def dampers(self) -> dict[str, list[float]]:
-        """Fuerza de cada amortiguador en cada paso, positiva en tracción."""
-        return {damper["id"]: [self._value(force, "force") for force in damper["forces"]]
+        """Fuerza de cada amortiguador en cada paso, positiva en tracción. Los de giro dan su
+        momento, positivo si el segundo nudo gira más deprisa que el primero."""
+        return {damper["id"]: [self._value(force, _damper_unit(damper))
+                               for force in damper["forces"]]
                 for damper in self.data.get("dampers", [])}
 
     @property
@@ -1522,8 +1534,10 @@ class Harmonic(_View[ResultHarmonic_result]):
 
     @property
     def dampers(self) -> dict[str, tuple[list[float], list[float]]]:
-        """Amplitud y fase de la fuerza de cada amortiguador, positiva en tracción."""
-        return {damper["id"]: ([self._value(force, "force") for force in damper["amplitude"]],
+        """Amplitud y fase de la fuerza de cada amortiguador, positiva en tracción, o del
+        momento de los de giro."""
+        return {damper["id"]: ([self._value(force, _damper_unit(damper))
+                                for force in damper["amplitude"]],
                                damper["phase"]) for damper in self.data["dampers"]}
 
 

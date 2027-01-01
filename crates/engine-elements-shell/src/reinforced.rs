@@ -12,8 +12,10 @@
 //!
 //! Derivation in `provenance/ENG-ELM-018.md`.
 use crate::geometry::GAUSS;
+use crate::loads::strain_of;
 use crate::quad::{Point, PointSection, Quad};
-use crate::section::{AreaMass, Section, Stiffness};
+use crate::second_order::balanced;
+use crate::section::{AreaMass, FreeStrain, Section, Stiffness};
 use crate::{finite, invalid, Shell};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, MassKind, MemberLoad, SurfacePoint,
@@ -162,7 +164,7 @@ impl ReinforcedShell {
     }
 
     /// The element at its nodes.
-    fn quad(&self, ctx: &ElementCtx<'_>) -> EResult<Quad<'_, Own<'_>>> {
+    fn quad(&self, ctx: &ElementCtx<'_>, free: Option<FreeStrain>) -> EResult<Quad<'_, Own<'_>>> {
         let g = self.at_rest.geometry(ctx)?;
         let area: Real = g.gauss().iter().map(|p| p.area).sum();
         let concrete = CrackedConcrete::new(
@@ -175,28 +177,32 @@ impl ReinforcedShell {
             concrete,
         };
         let moduli = &self.at_rest.section.moduli;
-        Ok(Quad::new(g, section, moduli, self.second_order))
+        Ok(Quad::new(g, section, moduli, self.second_order).with_free(free))
     }
 
     /// `[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy]` at the center and the corners, as
-    /// `SurfaceElement::recover_surface`, for the accepted history.
+    /// `SurfaceElement::recover_surface`, for the accepted history and with `loads` acting.
     pub fn recover_state(
         &self,
         ctx: &ElementCtx<'_>,
         u_e: &[Real],
         committed: &[Real],
+        loads: &[MemberLoad],
     ) -> EResult<Vec<SurfacePoint>> {
-        self.quad(ctx)?.recover(u_e, committed)
+        self.quad(ctx, strain_of(loads)?)?.recover(u_e, committed)
     }
 
-    /// Strains now, among the points of the element and its strips.
+    /// Strains now, among the points of the element and its strips, without the free one of
+    /// `loads`: those that make stress.
     pub fn strains(
         &self,
         ctx: &ElementCtx<'_>,
         u_e: &[Real],
         committed: &[Real],
+        loads: &[MemberLoad],
     ) -> EResult<Strains> {
-        let points = self.quad(ctx)?.strains(u_e, committed)?;
+        let quad = self.quad(ctx, strain_of(loads)?)?;
+        let points = quad.stressed_strains(u_e, committed)?;
         let none = [Real::INFINITY, Real::NEG_INFINITY];
         let mut out = Strains {
             concrete: none,
@@ -350,7 +356,20 @@ impl Element for ReinforcedShell {
         u_e: &[Real],
         committed: &[Real],
     ) -> EResult<ElementResponse> {
-        self.quad(ctx)?.respond(u_e, committed)
+        self.quad(ctx, None)?.respond(u_e, committed)
+    }
+    fn respond_loaded(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+        rate: &[MemberLoad],
+    ) -> EResult<(ElementResponse, Vec<Real>)> {
+        let (free, rate) = (strain_of(loads)?, strain_of(rate)?);
+        let quad = self.quad(ctx, free)?;
+        let found = quad.respond_along(u_e, committed, rate.as_ref())?;
+        balanced(&self.at_rest, ctx, found, free, rate)
     }
     fn softens(&self) -> bool {
         true
@@ -362,8 +381,9 @@ impl Element for ReinforcedShell {
         u_e: &[Real],
         committed: &[Real],
         trial: &[Real],
+        loads: &[MemberLoad],
     ) -> EResult<Option<DMat>> {
-        let quad = self.quad(ctx)?;
+        let quad = self.quad(ctx, strain_of(loads)?)?;
         quad.steady_tangent(u_e, committed, trial).map(Some)
     }
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {

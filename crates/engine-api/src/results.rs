@@ -7238,9 +7238,18 @@ impl Results {
             }
         }
         if let Some(history) = &mut self.time_history {
-            let dampers = history.dampers.iter_mut().flat_map(|d| &mut d.forces);
-            for value in history.base_shear.iter_mut().flatten().chain(dampers) {
+            for value in history.base_shear.iter_mut().flatten() {
                 *value = scale.force.from_si(*value);
+            }
+            for damper in &mut history.dampers {
+                let unit = if damper.rotation {
+                    scale.moment
+                } else {
+                    scale.force
+                };
+                for value in &mut damper.forces {
+                    *value = unit.from_si(*value);
+                }
             }
             let energy = history.energy.iter_mut().flatten();
             let groups = history.energy_groups.iter_mut();

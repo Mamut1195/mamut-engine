@@ -21,6 +21,7 @@
 //! Derivation: `provenance/ENG-ELM-016.md` and, for the hinges, `provenance/ENG-ELM-017.md`.
 
 mod basis;
+mod damping;
 mod dense;
 mod solve;
 
@@ -29,8 +30,9 @@ use crate::{
     Matrix, MomentReleases, PLANES,
 };
 use basis::Basis;
+use damping::{Damping, DAMPING_STATE};
 use engine_contracts::{
-    Element, ElementCtx, ElementOutput, ElementResponse, HingeState, MassKind, MemberLoad,
+    Element, ElementCtx, ElementOutput, ElementResponse, HingeState, MassKind, MemberLoad, Moving,
     SectionState,
 };
 use engine_core::math;
@@ -100,6 +102,8 @@ pub struct PlasticFrame3D {
     constant: Vec<[Real; solve::MOST]>,
     /// An elastic bar with the same mass, if there is any.
     mass: Option<EulerFrame3D>,
+    /// That of the bar between its hinges, if they must not feel more than they resist.
+    damping: Option<Damping>,
 }
 
 /// Resultants of the span loads on the bar with N, My, and Mz zero at both ends, except N at
@@ -113,8 +117,26 @@ struct Span {
     /// Elastic strains that the seven sections miss when a load starts, ends, or acts between
     /// them, and those of shear; scaled like the unknowns.
     missed: [Real; 5],
-    /// Equivalent nodal forces.
+    /// Curvature without stress in each plane, over the radius, and the arm that the axial
+    /// force has on the deflection that it makes, for the curvatures of the basis. The
+    /// strains without stress are in `missed`: the unknowns are those that make stress.
+    bow: [Real; 2],
+    bent: [[Real; 2]; SECTIONS],
+    /// Equivalent nodal forces. Those of a strain without stress are the ones that hold the bar
+    /// at rest.
     equivalent: [Real; 12],
+}
+
+impl Span {
+    const NONE: Self = Self {
+        ends: [0.0; 12],
+        sections: [[0.0; 3]; SECTIONS],
+        mean: 0.0,
+        missed: [0.0; 5],
+        bow: [0.0; 2],
+        bent: [[0.0; 2]; SECTIONS],
+        equivalent: [0.0; 12],
+    };
 }
 
 /// Displacements without rigid motion.
@@ -238,6 +260,7 @@ impl PlasticFrame3D {
             second_order,
             constant: Vec::new(),
             mass: None,
+            damping: None,
         };
         let start = bar.section_start();
         let mut trial = vec![0.0; start];
@@ -404,14 +427,55 @@ impl PlasticFrame3D {
         Ok(g)
     }
 
+    /// What the loads do, with the strains without stress among them.
     fn span(&self, g: &Geometry, loads: &[MemberLoad]) -> EResult<Span> {
-        let strain = |load: &MemberLoad| matches!(load, MemberLoad::InitialStrain { .. });
-        if loads.iter().any(strain) {
-            return Err(EngineError::new(
-                "ENG-E-0013",
-                "Nonlinear spatial bar: temperature is not supported.",
-            ));
+        let mut free = [0.0; 3];
+        let mut forces = Vec::with_capacity(loads.len());
+        for load in loads {
+            let MemberLoad::InitialStrain { axial, curvature } = load else {
+                forces.push(load.clone());
+                continue;
+            };
+            free[0] += axial;
+            for (plane, (axis, sign)) in ABOUT.into_iter().enumerate() {
+                free[1 + plane] += sign * curvature[axis] * self.radius;
+            }
         }
+        let mut span = self.forced(g, &forces)?;
+        if free == [0.0; 3] {
+            return Ok(span);
+        }
+        let [axial, bow @ ..] = free;
+        span.missed[0] = finite(span.missed[0] + axial, "Free strain")?;
+        for (plane, bow) in bow.into_iter().enumerate() {
+            // ∫ (s − 1) and ∫ s along the bar.
+            span.missed[1 + 2 * plane] -= bow / 2.0;
+            span.missed[2 + 2 * plane] += finite(bow / 2.0, "Free curvature")?;
+        }
+        span.bow = bow;
+        let mut trial = vec![0.0; self.section_start()];
+        let (_, k) = self.section(0, [0.0; 3], &self.first_history(), &mut trial)?;
+        let strain = [axial, bow[0] / self.radius, bow[1] / self.radius];
+        let held = k.map(|row| row.iter().zip(strain).map(|(k, e)| k * e).sum::<Real>());
+        span.equivalent[0] -= held[0];
+        span.equivalent[6] += held[0];
+        for (([_, ri, _, rj], sign), moment) in PLANES.into_iter().zip([held[1], held[2]]) {
+            span.equivalent[ri] -= sign * moment;
+            span.equivalent[rj] += sign * moment;
+        }
+        let slenderness = self.length / self.radius;
+        let mut bent = [[0.0; 3]; SECTIONS];
+        for (row, at) in bent.iter_mut().zip(self.rule.position) {
+            let unit = slenderness * slenderness * 0.5 * (at * at - at);
+            *row = [0.0, unit * bow[0], unit * bow[1]];
+        }
+        self.basis.project(&self.rule, bent.as_flattened_mut());
+        span.bent = bent.map(|[_, first, second]| [first, second]);
+        Ok(span)
+    }
+
+    /// The same for loads that are forces.
+    fn forced(&self, g: &Geometry, loads: &[MemberLoad]) -> EResult<Span> {
         let beside = |load: &MemberLoad| matches!(load, MemberLoad::Eccentric { .. });
         if loads.iter().any(beside) {
             return Err(EngineError::new(
@@ -420,13 +484,7 @@ impl PlasticFrame3D {
             ));
         }
         if loads.is_empty() {
-            return Ok(Span {
-                ends: [0.0; 12],
-                sections: [[0.0; 3]; SECTIONS],
-                mean: 0.0,
-                missed: [0.0; 5],
-                equivalent: [0.0; 12],
-            });
+            return Ok(Span::NONE);
         }
         let (l, loads) = (self.length, Loads::new(g, loads)?);
         let equivalent = loads.vector(l, [0.0; 3], [0.0; 2])?;
@@ -516,10 +574,16 @@ impl PlasticFrame3D {
             mean,
             missed,
             equivalent,
+            ..Span::NONE
         })
     }
 
     fn basic(&self, u: &[Real; 12]) -> Basic {
+        self.strains(u, self.second_order)
+    }
+
+    /// [`Self::basic`] with the rotation of the chord or without it.
+    fn strains(&self, u: &[Real; 12], second_order: bool) -> Basic {
         let l = self.length;
         let mut basic = Basic {
             strain: [u[6] - u[0], 0.0, 0.0, 0.0, 0.0],
@@ -541,7 +605,7 @@ impl PlasticFrame3D {
                 basic.shape[row][vi] = 1.0 / l;
                 basic.shape[row][vj] = -1.0 / l;
             }
-            if self.second_order {
+            if second_order {
                 basic.chord[plane] = rotation;
                 basic.strain[0] += 0.5 * rotation * rotation * l;
                 basic.shape[0][vi] = -rotation;
@@ -572,7 +636,9 @@ impl PlasticFrame3D {
         }
         let force = self.actions(x)[0] + span.mean;
         [0, 1].map(|plane| {
+            let bow = span.bow[plane] / self.radius * 0.5 * (at * at - at);
             let mut deflection = basic.chord[plane] * at * self.length;
+            deflection += bow * self.length * self.length;
             for (j, shape) in self.basis.deflection.iter().enumerate() {
                 let unit = shape.iter().rev().fold(0.0, |sum, c| sum * at + c);
                 let curvature = x[3 * (j + 1) + 1 + plane] / self.radius;
@@ -582,14 +648,19 @@ impl PlasticFrame3D {
         })
     }
 
+    /// Columns of ∂(N, M…)/∂(elongation, rotations).
+    fn columns(&self, solved: &solve::Solved) -> [[Real; 5]; 5] {
+        let l = self.length;
+        std::array::from_fn(|j| {
+            let unit = if j == 0 { 1.0 / l } else { self.radius / l };
+            self.actions(&solved.system.actions_for(j, unit))
+        })
+    }
+
     /// Local tangent, symmetric.
     fn tangent(&self, basic: &Basic, solved: &solve::Solved, span: &Span) -> EResult<Matrix> {
         let l = self.length;
-        // Columns of ∂(N, M…)/∂(elongation, rotations).
-        let columns: [[Real; 5]; 5] = std::array::from_fn(|j| {
-            let unit = if j == 0 { 1.0 / l } else { self.radius / l };
-            self.actions(&solved.system.actions_for(j, unit))
-        });
+        let columns = self.columns(solved);
         let force = self.actions(&solved.unknowns)[0] + span.mean;
         let chord = if self.second_order { force * l } else { 0.0 };
         let hinged = self.hinged();
@@ -625,14 +696,15 @@ impl PlasticFrame3D {
         Ok(out)
     }
 
-    /// Derivative of the local internal force along `rate`, at fixed displacements.
-    fn rate(&self, basic: &Basic, solved: &solve::Solved, rate: &Span) -> [Real; 12] {
+    /// Derivative of the local internal force along `rate`, at fixed displacements and from the
+    /// loads of `span`.
+    fn rate(&self, basic: &Basic, solved: &solve::Solved, span: &Span, rate: &Span) -> [Real; 12] {
         let ends = self.end_actions(
             &Basic {
                 twist: 0.0,
                 ..*basic
             },
-            &solved.system.solve(&self.load_change(solved, rate)),
+            &solved.system.solve(&self.load_change(solved, span, rate)),
             rate,
         );
         std::array::from_fn(|i| ends[i] + rate.equivalent[i])
@@ -657,16 +729,17 @@ impl Element for PlasticFrame3D {
     }
 
     fn state_len(&self) -> usize {
-        self.unknowns() + SECTIONS * self.section_start() + self.hinge_count() * HINGE_STATE
+        let damping = if self.damping.is_some() {
+            DAMPING_STATE
+        } else {
+            0
+        };
+        let hinges = self.hinge_count() * HINGE_STATE;
+        self.unknowns() + SECTIONS * self.section_start() + hinges + damping
     }
 
     fn initial_state(&self) -> Vec<Real> {
-        let mut state = vec![0.0; self.unknowns()];
-        for _ in 0..SECTIONS {
-            state.extend(self.first_history());
-        }
-        state.resize(self.state_len(), 0.0);
-        state
+        self.first_state()
     }
 
     fn respond(
@@ -691,23 +764,50 @@ impl Element for PlasticFrame3D {
         let span = self.span(&g, loads)?;
         let mut solved = self.solve(&basic, committed, &span)?;
         self.factorize(&mut solved)?;
-        let mut force = self.end_actions(&basic, &solved.unknowns, &span);
-        for (value, equivalent) in force.iter_mut().zip(span.equivalent) {
-            *value = finite(*value + equivalent, "Internal force")?;
-        }
-        let tangent = self.tangent(&basic, &solved, &span)?;
         let rate = if rate.is_empty() {
             vec![0.0; 12]
         } else {
-            g.global_vector(&self.rate(&basic, &solved, &self.span(&g, rate)?))?
+            g.global_vector(&self.rate(&basic, &solved, &span, &self.span(&g, rate)?))?
                 .to_vec()
         };
-        let response = ElementResponse {
-            internal_force: g.global_vector(&force)?.to_vec(),
-            tangent: g.global_matrix(&tangent)?,
-            trial_state: self.history(&solved),
+        Ok((self.response(&g, (&basic, &span), &solved)?, rate))
+    }
+
+    fn respond_moving(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+        moving: &Moving<'_>,
+    ) -> EResult<(ElementResponse, Vec<Real>)> {
+        let Some(damping) = &self.damping else {
+            let (response, _) = self.respond_loaded(ctx, u_e, committed, loads, &[])?;
+            return Ok((response, vec![]));
         };
-        Ok((response, rate))
+        let g = self.geometry(ctx)?;
+        let basic = self.basic(&g.local_vector(u_e)?);
+        let rate = self.strains(&g.local_vector(moving.velocity)?, false);
+        let viscous = self.moving(damping, &rate, positive(moving.step, "Step (s)")?);
+        let span = self.span(&g, loads)?;
+        let mut solved = self.solve_moving(&basic, committed, &span, &viscous)?;
+        self.factorize(&mut solved)?;
+        let response = self.response(&g, (&basic, &span), &solved)?;
+        if !Self::turns(&solved) {
+            return Ok((response, vec![]));
+        }
+        let parts = (&viscous, &solved);
+        let (less, more) = self.loss(damping, [&basic, &rate], parts, moving.rate);
+        let mut tangent = response.tangent.values().to_vec();
+        let more = g.global_matrix(&more)?;
+        for (value, more) in tangent.iter_mut().zip(more.values()) {
+            *value = finite(*value + more, "Tangent")?;
+        }
+        let response = ElementResponse {
+            tangent: DMat::new(12, 12, tangent)?,
+            ..response
+        };
+        Ok((response, g.global_vector(&less)?.to_vec()))
     }
 
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
@@ -823,7 +923,7 @@ impl Element for PlasticFrame3D {
         let basic = self.basic(&g.local_vector(u_e)?);
         let span = self.span(&g, loads)?;
         let solved = self.solve(&basic, committed, &span)?;
-        let actions = self.actions(&solved.unknowns);
+        let actions = self.felt(&solved.unknowns, &solved.history);
         let mut out = Vec::new();
         let mut at = SECTIONS * self.section_start();
         for (position, end) in self.ends.iter().enumerate() {
@@ -851,12 +951,13 @@ impl Element for PlasticFrame3D {
     }
 
     /// The history has the actions of the bar, so nothing is solved again.
-    fn hinge_work(&self, from: &[Real], to: &[Real]) -> EResult<Real> {
+    fn hinge_work(&self, from: &[Real], to: &[Real]) -> EResult<[Real; 2]> {
         self.check(from)?;
         self.check(to)?;
-        let [before, after] = [from, to].map(|history| self.actions(history));
+        let own = [from, to].map(|history| self.actions(history));
+        let felt = [from, to].map(|history| self.felt(history, history));
         let mut at = self.unknowns() + SECTIONS * self.section_start();
-        let mut work = 0.0;
+        let mut work = [0.0; 2];
         for (position, end) in self.ends.iter().enumerate() {
             if !matches!(end, End::Hinge(_)) {
                 continue;
@@ -865,8 +966,10 @@ impl Element for PlasticFrame3D {
             let side = if position == 0 { -1.0 } else { 1.0 };
             for (plane, (axis, sign)) in ABOUT.into_iter().enumerate() {
                 let action = 1 + 2 * plane + position;
-                let moment = sign * side * (before[action] + after[action]) / 2.0;
-                work += moment * (to[at + axis] - from[at + axis]);
+                let turned = sign * side * (to[at + axis] - from[at + axis]);
+                let [own, felt] = [own, felt].map(|[a, b]| (a[action] + b[action]) / 2.0);
+                work[0] += felt * turned;
+                work[1] += (felt - own) * turned;
             }
             at += HINGE_STATE;
         }
@@ -875,6 +978,44 @@ impl Element for PlasticFrame3D {
 }
 
 impl PlasticFrame3D {
+    fn first_state(&self) -> Vec<Real> {
+        let mut state = vec![0.0; self.unknowns()];
+        for _ in 0..SECTIONS {
+            state.extend(self.first_history());
+        }
+        state.resize(self.state_len(), 0.0);
+        state
+    }
+
+    /// N and the end moments that the hinges feel: those of the bar and of its damping, which
+    /// is at the end of the history.
+    fn felt(&self, unknowns: &[Real], history: &[Real]) -> [Real; 5] {
+        let mut actions = self.actions(unknowns);
+        if self.damping.is_some() {
+            let damping = &history[history.len() - DAMPING_STATE..];
+            actions.iter_mut().zip(damping).for_each(|(a, d)| *a += d);
+        }
+        actions
+    }
+
+    /// Force, tangent, and history of a bar in equilibrium, whose equations are factorized.
+    fn response(
+        &self,
+        g: &Geometry,
+        (basic, span): (&Basic, &Span),
+        solved: &solve::Solved,
+    ) -> EResult<ElementResponse> {
+        let mut force = self.end_actions(basic, &solved.unknowns, span);
+        for (value, equivalent) in force.iter_mut().zip(span.equivalent) {
+            *value = finite(*value + equivalent, "Internal force")?;
+        }
+        Ok(ElementResponse {
+            internal_force: g.global_vector(&force)?.to_vec(),
+            tangent: g.global_matrix(&self.tangent(basic, solved, span)?)?,
+            trial_state: self.history(solved),
+        })
+    }
+
     fn hinge_count(&self) -> usize {
         let hinges = self.ends.iter().filter(|end| matches!(end, End::Hinge(_)));
         hinges.count()

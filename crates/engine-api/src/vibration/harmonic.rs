@@ -1,7 +1,7 @@
 //! Data of `harmonic`: steady vibration at one frequency or many, by modes or direct.
 use super::{
     check_dampers, check_members, check_nodes, check_parts, invalid, modal_damping, mode_count,
-    source, Damper, PartDamping, RayleighInput,
+    source, Damped, Damper, PartDamping, RayleighInput,
 };
 use crate::analysis_input::{mass_source, CaseFactor, MassSource};
 use crate::extensions::optional;
@@ -127,7 +127,7 @@ pub(super) fn validate(e: &Execution, o: &Options) -> EResult<()> {
         rayleigh.build()?;
     }
     check_dampers(e, &direct.dampers)?;
-    check_parts(e, &direct.part_damping, true)
+    check_parts(e, &direct.part_damping, Damped::Harmonic)
 }
 
 /// Whether no viscous damping is given.

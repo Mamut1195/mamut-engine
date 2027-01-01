@@ -56,6 +56,8 @@ struct Item {
     place: Place,
     names: &'static [&'static str],
     columns: Vec<Vec<Value>>,
+    /// Of a hinge, the first instant where it has turned.
+    first_turn: Option<usize>,
 }
 
 impl Item {
@@ -64,6 +66,7 @@ impl Item {
             place,
             names,
             columns: vec![vec![]; names.len()],
+            first_turn: None,
         }
     }
 
@@ -73,6 +76,9 @@ impl Item {
             if !column.iter().all(Value::is_null) {
                 identity[*name] = Value::Array(column);
             }
+        }
+        if let Some(index) = self.first_turn {
+            identity["first_turn"] = json!(index);
         }
         identity
     }
@@ -108,8 +114,16 @@ impl States {
     }
 
     pub fn see(&mut self, index: usize, case: &Value) {
-        let rows = self.items.iter().map(|item| item.place.read(case));
-        self.last = Some((index, rows.collect()));
+        let rows: Vec<_> = self.items.iter().map(|i| i.place.read(case)).collect();
+        let traveled = HINGE.iter().position(|name| *name == "traveled");
+        for (item, row) in self.items.iter_mut().zip(&rows) {
+            let turned = matches!(item.place, Place::Hinge(..))
+                && traveled.and_then(|at| row[at].as_f64()) > Some(0.0);
+            if turned && item.first_turn.is_none() {
+                item.first_turn = Some(index);
+            }
+        }
+        self.last = Some((index, rows));
         if index % self.every == 0 {
             self.write();
         }

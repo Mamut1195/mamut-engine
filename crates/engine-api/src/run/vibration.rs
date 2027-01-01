@@ -142,6 +142,15 @@ impl Site<'_> {
     }
 }
 
+/// [`PartDamping::elastic_time`] in the analysis of these input data.
+pub(super) fn elastic_damping(e: &input::Execution, member: u32) -> Option<f64> {
+    let Some(Analysis::TimeHistory { options }) = e.analyses.first() else {
+        return None;
+    };
+    let direct = options.0.direct.as_ref()?;
+    PartDamping::elastic_time(&direct.0.part_damping, member)
+}
+
 impl Damper {
     fn dashpot(&self) -> Dashpot {
         Dashpot {
@@ -149,7 +158,17 @@ impl Damper {
             other: self.other_node.map(NodeId),
             direction: self.direction,
             coefficient: self.coefficient,
+            rotation: self.rotation,
         }
+    }
+
+    /// What names its results.
+    fn identity(&self) -> Value {
+        let mut value = json!({"id": self.id});
+        if self.rotation {
+            value["rotation"] = json!(true);
+        }
+        value
     }
 
     fn power(&self) -> PowerDashpot {

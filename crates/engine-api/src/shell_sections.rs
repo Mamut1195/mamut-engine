@@ -466,6 +466,17 @@ impl<'a> Body<'a> {
             (Self::Plain(_), None) => Err(invalid(
                 "Temperature: a shell without `section` needs `alpha_per_kelvin`.".into(),
             )),
+            (Self::Section(ready), Some(expansion)) if ready.reinforced.is_some() => {
+                // Centered on its nodes. Concrete and bars stretch alike.
+                let half = gradient * ready.faced.thickness() / 2.0;
+                let faces = [mean - half, mean + half];
+                FreeStrain::homogeneous(expansion, ready.faced.thickness(), faces)
+            }
+            (Self::Section(ready), None) if ready.reinforced.is_some() => Err(invalid(
+                "Temperature: a shell with a `reinforced` section needs `alpha_per_kelvin`, for \
+                 its concrete and its bars."
+                    .into(),
+            )),
             (Self::Section(_), Some(_)) => Err(invalid(
                 "Temperature: the shell has a `section`, whose materials say how they expand; \
                  leave `alpha_per_kelvin` out."

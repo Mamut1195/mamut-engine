@@ -277,6 +277,10 @@ pub const FIXTURES: &[(&str, &str)] = &[
         include_str!("../../fixtures/input/valid/nonlinear-history-states.json"),
     ),
     (
+        "nonlinear-history-damping",
+        include_str!("../../fixtures/input/valid/nonlinear-history-damping.json"),
+    ),
+    (
         "strap-corner",
         include_str!("../../fixtures/input/valid/strap-corner.json"),
     ),

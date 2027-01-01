@@ -3841,6 +3841,7 @@ const DAMPER: &[Field] = &[
     may("other_node", Integer),
     need("direction", Numbers),
     need("coefficient", Number),
+    may("rotation", Flag),
 ];
 
 const PART_DAMPING: &[Field] = &[
@@ -3848,6 +3849,7 @@ const PART_DAMPING: &[Field] = &[
     may("shells", Integers),
     may("stiffness", Number),
     may("loss_factor", Number),
+    may("elastic_part", Flag),
 ];
 
 const TIME_HISTORY_DIRECT: &[Field] = &[
@@ -3867,6 +3869,7 @@ const POWER_DAMPER: &[Field] = &[
     need("direction", Numbers),
     need("coefficient", Number),
     may("exponent", Number),
+    may("rotation", Flag),
 ];
 
 const HINGE_PLACE: &[Field] = &[
@@ -3898,6 +3901,7 @@ const TIME_HISTORY_NONLINEAR: &[Field] = &[
     may("histories", Table(HISTORY_STATES)),
     may("energy_groups", Tables(ENERGY_GROUP)),
     may("rotation_limit", Number),
+    may("damping_state", Text),
 ];
 
 const MASSSOURCE: &[Field] = &[

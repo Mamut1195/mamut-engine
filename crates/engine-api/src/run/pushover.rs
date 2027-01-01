@@ -298,10 +298,10 @@ pub(crate) fn validate(e: &input::Execution, o: &analysis_input::Pushover) -> ER
             "Pushover: control must be a displacement of the model without support, and an angle needs a node in D3.",
         ));
     }
-    if !e.model.combinations.is_empty() || e.temperature.iter().any(|case| !case.is_empty()) {
+    if !e.model.combinations.is_empty() {
         return Err(EngineError::new(
             "ENG-E-0013",
-            "Pushover: combinations and temperature are not supported.",
+            "Pushover: combinations are not supported.",
         ));
     }
     check_second_order(e, "Pushover")
@@ -604,7 +604,8 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
     let massive = match &o.mass_kind {
         Some(kind) => {
             let source = o.mass_source.as_ref().map(|s| &s.0);
-            let system = nonlinear::at_rest(e, members, shells, contributions, source, document)?;
+            let system =
+                nonlinear::at_rest(e, members, shells, contributions, source, None, document)?;
             Some((system, advanced::mass_kind(kind)?))
         }
         None => None,

@@ -435,7 +435,7 @@ impl Whole<'_> {
             }
             // A heated bar has its forces at the nodes of the model.
             if let Some(member) = self.members.get(index) {
-                if let Some(bar) = temperature::recovery_bar(member, position, 1.0)? {
+                if let Some(bar) = temperature::recovery_bar(member, &[(position, 1.0)])? {
                     let coords = member.nodes.iter().map(|n| map.coordinates(*n));
                     let coords = coords.collect::<Result<Vec<_>, _>>()?;
                     let ctx = ElementCtx {

@@ -1965,7 +1965,7 @@ impl Structure {
 
     /// Heats shells by `change` kelvin at the middle between their faces, with `gradient` in
     /// K per length along local z. `expansion`, in 1/K, is only for shells of a thickness and
-    /// a material: a section has that of its materials.
+    /// a material or with a [`ReinforcedSection`]: another section has that of its materials.
     pub fn shell_temperature(
         &mut self,
         case: &str,

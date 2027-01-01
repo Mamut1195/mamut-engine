@@ -898,7 +898,7 @@ class Structure:
         """Calienta láminas change kelvin en el medio entre sus caras.
 
         gradient: K por longitud según z local. expansion, en 1/K, solo en láminas de espesor y
-        material: una sección tiene la de sus materiales."""
+        material o con una sección reinforced: otra sección tiene la de sus materiales."""
         load: dict[str, Any] = {
             "shells": _ids(shells), "delta_t_kelvin": self._si(change, "temperature"),
             "gradient_kelvin_per_m": self._si(gradient, "temperature_gradient")}
@@ -1286,15 +1286,21 @@ class Structure:
             options["damping"] = float(damping)
         return options
 
-    def _local_damping(self, dampers: Iterable[Damper],
+    def _local_damping(self, dampers: Iterable[Damper], rotation_dampers: Iterable[Damper],
                        part_damping: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         found = []
-        for id, nodes, direction, coefficient, *exponent in dampers:
+        every = [(damper, False) for damper in dampers]
+        every += [(damper, True) for damper in rotation_dampers]
+        for (id, nodes, direction, coefficient, *exponent), rotation in every:
             node, *other = _ids(nodes)
             damper: dict[str, Any] = {"id": id, "node": node, "direction": _vector(direction)}
             if other:
                 damper["other_node"], = other
-            if exponent:
+            if rotation:
+                damper.update(rotation=True, coefficient=self._si(coefficient, "moment"))
+                if exponent:
+                    damper["exponent"] = float(exponent[0])
+            elif exponent:
                 power = float(exponent[0])
                 unit = self._si(1.0, "force") / self._si(1.0, "length") ** power
                 damper.update(coefficient=float(coefficient) * unit, exponent=power)
@@ -1318,6 +1324,7 @@ class Structure:
                      velocities: Mapping[tuple[int, InputDof], Value] | None = None,
                      released: Iterable[str | tuple[str, float]] = (),
                      direct: Mapping[str, Any] | None = None, dampers: Iterable[Damper] = (),
+                     rotation_dampers: Iterable[Damper] = (),
                      part_damping: Iterable[Mapping[str, Any]] = (),
                      nonlinear: Mapping[str, Any] | None = None) -> Results:
         """Respuesta en el tiempo a acelerogramas y fuerzas simultáneos; exige
@@ -1340,6 +1347,8 @@ class Structure:
         aceleración media, y {"rule": "hht_alpha", "alpha": -0.05, "substeps": 4} cambia el
         método y divide el paso. Admite dampers, como (id, (nudo, nudo) o (nudo,), dirección,
         coeficiente), y part_damping, como {"members": [1], "stiffness": 0.001}, en s.
+        rotation_dampers son iguales, pero actúan con los giros de los nudos alrededor de la
+        dirección, como el suelo bajo una zapata que cabecea: coeficiente en momento·s/rad.
 
         nonlinear={} deja que fluyan, se fisuren o deslicen las barras de fibras, las rótulas,
         los resortes, las láminas y los apoyos que no son lineales, desde el equilibrio con
@@ -1361,6 +1370,11 @@ class Structure:
         time_history.energy_groups, y el trabajo plástico de las rótulas, en hinge_energy.
         "rotation_limit": 0.1, rad, acaba la respuesta antes de que un nudo, una barra o un lado
         de lámina gire más, porque el cálculo supone giros pequeños.
+        "damping_state": "after_static_loads" amortigua los modos de la estructura con
+        static_loads puestas, y "rest", los de reposo; con cualquiera de los dos,
+        time_history.periods y damping_ratios los dan. Un part_damping con "elastic_part": True
+        no cuenta el giro plástico de las rótulas de sus barras: la rótula siente también el
+        momento del amortiguamiento, y la suma nunca pasa de lo que resiste.
 
         case("maximum") y case("minimum") tienen los extremos de cada valor, que no son
         simultáneos. case("peak1"), case("peak2")… tienen los valores que actúan juntos cuando
@@ -1390,7 +1404,7 @@ class Structure:
                    "released": [_term(case) for case in released]}
         if any(initial.values()):
             options["initial"] = initial
-        local = self._local_damping(dampers, part_damping)
+        local = self._local_damping(dampers, rotation_dampers, part_damping)
         if nonlinear is not None:
             own = {"tolerance": 1e-8, "max_iterations": 30, **nonlinear}
             if "rayleigh" in own:
@@ -1399,7 +1413,7 @@ class Structure:
         if direct is not None:
             options["direct"] = {"rule": "average_acceleration", **direct, **local}
         elif any(local.values()):
-            raise ValueError("dampers y part_damping exigen direct, por ejemplo direct={}")
+            raise ValueError("dampers, rotation_dampers y part_damping exigen direct, por ejemplo direct={}")
         return self._dynamic("timeHistory", options)
 
     def harmonic(self, modes: int | None, frequencies: Iterable[float],
@@ -1408,6 +1422,7 @@ class Structure:
                  static_loads: Iterable[str | tuple[str, float]] = (),
                  nodes: Iterable[int] = (), members: Iterable[int] = (),
                  dampers: Iterable[Damper] = (),
+                 rotation_dampers: Iterable[Damper] = (),
                  part_damping: Iterable[Mapping[str, Any]] = ()) -> Results:
         """Vibración permanente en cada frecuencia, en Hz; exige allow_experimental().
 
@@ -1418,8 +1433,8 @@ class Structure:
 
         Los primeros modes modos responden dinámicamente con damping, como en time_history, o
         con loss_factor, el amortiguamiento histerético: en una resonancia vale el doble que
-        damping. modes=None resuelve las matrices completas y admite dampers y part_damping, que
-        aquí puede llevar "loss_factor". Cerca de una resonancia, las frecuencias deben estar
+        damping. modes=None resuelve las matrices completas y admite dampers, rotation_dampers y
+        part_damping, que aquí puede llevar "loss_factor". Cerca de una resonancia, las frecuencias deben estar
         más juntas que su amortiguamiento por ella.
 
         case("maximum") y case("minimum") suman a static_loads la mayor amplitud de cada valor,
@@ -1440,11 +1455,11 @@ class Structure:
         options.update({"frequencies": [float(f) for f in frequencies], "loads": found,
                         "loss_factor": float(loss_factor),
                         "history_nodes": _ids(nodes), "history_members": _ids(members)})
-        local = self._local_damping(dampers, part_damping)
+        local = self._local_damping(dampers, rotation_dampers, part_damping)
         if modes is None:
             options["direct"] = local
         elif any(local.values()):
-            raise ValueError("dampers y part_damping exigen modes=None")
+            raise ValueError("dampers, rotation_dampers y part_damping exigen modes=None")
         return self._dynamic("harmonic", options)
 
     def random_vibration(self, modes: int, *, damping: Damping, duration: float,

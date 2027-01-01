@@ -24,9 +24,10 @@ La historia de los elementos se acepta solo con equilibrio, así que un paso fal
 
 ## 2. Amortiguamiento
 
-- Rayleigh usa la rigidez en reposo, antes de la gravedad. Lo que fluye conserva el amortiguamiento de cuando era elástico, que puede sumar una fuerza que ya no resiste. Por eso la guía recomienda el de los modos o el proporcional a la masa.
-- Modal: `D = Σ 2ζω (Mφ)(φᵀM v)`. Es una matriz llena, así que va en las fuerzas pero no en la tangente. Lo que falta en la tangente lo corrige la sección 3.
+- Rayleigh usa la rigidez en reposo, antes de la gravedad. Lo que fluye conserva el amortiguamiento de cuando era elástico, que puede sumar una fuerza que ya no resiste. Por eso la guía recomienda el de los modos, el proporcional a la masa o `elastic_part`, que no cuenta el giro plástico de las rótulas ([ENG-ELM-017](ENG-ELM-017.md), sección 5).
+- Modal: `D = Σ 2ζω (Mφ)(φᵀM v)`. Es una matriz llena, así que va en las fuerzas pero no en la tangente. Lo que falta en la tangente lo corrige la sección 3. Con `damping_state = after_static_loads` los modos son los de `K φ = ω² M φ` con `K` la tangente de cada elemento en el equilibrio con `static_loads`, desde su historia: con P-Delta, contactos y péndulos. La masa es la misma.
 - Amortiguador `F = c·|v|^e·signo(v)`. Con `e < 1` la pendiente es infinita en `v = 0`; por debajo de 0,1 mm/s es la recta que llega a ese punto.
+- Amortiguador de giro: la misma expresión con los giros de sus nudos alrededor de `direction`; da un momento.
 
 ## 3. Iteraciones
 
@@ -73,6 +74,9 @@ Con `e` la dirección entre dos nudos a distancia `L` y `Δu` su movimiento rela
 - La suma de los grupos es el total, a 1e-9 de su mayor valor: cadena con pasos enteros, divididos, partidos y con vectores; piso con rótulas, muro, un apoyo que se levanta, dos amortiguadores y un `part_damping` de dos grupos; y edificio sobre tres tipos de aisladores.
 - Línea de (0, 0, 0) a (3, 0, 4) m cuyo extremo se mueve (0,3; 0,2; 0,1) m: gira `√(0,14 − 0,26²)/5 = 0,05381 rad`. Con ese límite más o menos una millonésima, sigue o se rechaza, como barra y como lado de lámina.
 - Columna de 3 m cuya rótula pierde el 95 %: con 0,1 rad acaba antes de 0,3 m, con las mismas filas que sin límite, y la fila siguiente de esa otra respuesta lo pasa.
+- **Cuándo empieza a girar** (`first_turn`): mástil de 3 m con 80 kN de golpe; `80(1 − cos ωt) = 100` en `cos ωt = −¼`, 0,1953 s, el paso 391 de 0,5 ms, con un paso de holgura e igual con `every` 1, 7 y 100. Con 40 kN no gira y no está.
+- **Modos con la carga puesta**: voladizo con un peso `P` arriba de un tercio de `π²EI/4H²`. Su rigidez lateral es `P/(tan κH/κ − H)`, `κ² = P/EI`: el periodo, a 1e-5, y la vibración libre baja `e^(−2πζ/√(1−ζ²))` por ciclo, a 1e-3. En reposo, `3EI/H³`. En primer orden los dos estados coinciden. `T² = T₀²/(1 − P/Pcr)` es la aproximación habitual de esta fórmula.
+- Amortiguador de giro: `c·|ω|^e` en SI y en kip-in, y la misma respuesta que `part_damping` con c/k en su resorte.
 
 ### Un muro llevado a su resistencia
 
@@ -99,5 +103,5 @@ Converge, así que la diferencia que quedaba es el error del paso de tiempo: un 
 - Una rótula entre un nudo y una barra que giran en sentidos opuestos puede girar hasta el doble de `rotation_limit`.
 - `work` no separa lo recuperable de lo gastado, salvo en las rótulas.
 - El equilibrio de cada paso no dice que el paso sea bastante corto: hay que repetir con más `substeps`.
-- Sin desplazamientos impuestos en los apoyos, estado inicial distinto de la gravedad, ni temperatura.
+- Sin desplazamientos impuestos en los apoyos ni estado inicial distinto de la gravedad. La temperatura entra como un caso, en `static_loads` o en `forces`.
 - Un nudo cuyas barras fluyen todas a la vez no tiene rigidez al giro. El paso se divide; si aun así no hay equilibrio, la respuesta acaba y lo dice.

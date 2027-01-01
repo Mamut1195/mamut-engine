@@ -108,8 +108,11 @@ pub struct Dashpot {
     pub other: Option<NodeId>,
     /// Global direction of the damper, normalized.
     pub direction: [Real; 3],
-    /// Force per relative velocity along the direction, N·s/m.
+    /// Force per relative velocity along the direction, N·s/m, or moment per relative angular
+    /// velocity about it, N·m·s/rad.
     pub coefficient: Real,
+    /// Whether it works with the rotations of the nodes about the direction.
+    pub rotation: bool,
 }
 
 /// Symmetric matrix in global axes, such as the damping of the material of some elements.
@@ -163,10 +166,15 @@ impl Dashpot {
             ));
         }
         let mut terms: Vec<(usize, Real)> = Vec::new();
+        let components = if self.rotation {
+            [Dof::Rx, Dof::Ry, Dof::Rz]
+        } else {
+            [Dof::Ux, Dof::Uy, Dof::Uz]
+        };
         let ends = [(Some(self.node), -1.0), (self.other, 1.0)];
         for (node, sign) in ends {
             let Some(node) = node else { continue };
-            for (dof, component) in [Dof::Ux, Dof::Uy, Dof::Uz].into_iter().zip(self.direction) {
+            for (dof, component) in components.into_iter().zip(self.direction) {
                 if component == 0.0 {
                     continue;
                 }

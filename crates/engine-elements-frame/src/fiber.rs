@@ -69,7 +69,11 @@ struct Span {
     /// Elastic strains that the seven sections miss when a load starts, ends, or acts
     /// between them; scaled like the unknowns.
     missed: [Real; 3],
-    /// Equivalent nodal forces.
+    /// Curvature without stress, over the radius. The strains without stress are in `missed`:
+    /// the unknowns are those that make stress.
+    bow: Real,
+    /// Equivalent nodal forces. Those of a strain without stress are the ones that hold the bar
+    /// at rest.
     equivalent: [Real; 6],
 }
 
@@ -152,11 +156,18 @@ impl FiberFrame2D {
     }
 
     fn span(&self, g: &Geometry, loads: &[MemberLoad]) -> EResult<Span> {
-        let strain = |load: &MemberLoad| matches!(load, MemberLoad::InitialStrain { .. });
-        if loads.iter().any(strain) {
-            return Err(unsupported("frame2d.fiber: temperature is not supported."));
+        let (mut free, mut bow) = (0.0, 0.0);
+        let mut forces = Vec::with_capacity(loads.len());
+        for load in loads {
+            match load {
+                MemberLoad::InitialStrain { axial, curvature } => {
+                    free += axial;
+                    bow += curvature[1] * self.radius;
+                }
+                _ => forces.push(load.clone()),
+            }
         }
-        let (l, loads) = (self.length, Loads::new(g, loads)?);
+        let (l, loads) = (self.length, Loads::new(g, &forces)?);
         let mut ends = [0.0; 6];
         let far = recover::stations(l, &ends, &loads, &[1.0])?[0].forces_local;
         ends[0] = far[0];
@@ -206,12 +217,23 @@ impl FiberFrame2D {
                 add(at, weight, resultants);
             }
         }
+        // ∫ (s − 1) and ∫ s of the free curvature along the bar.
+        missed[0] += finite(free, "Free strain")?;
+        missed[1] -= bow / 2.0;
+        missed[2] += finite(bow / 2.0, "Free curvature")?;
+        let axial = self.axial * (free + self.coupling * bow);
+        let moment = self.axial * self.radius * (self.coupling * free + bow);
+        let mut equivalent = loads.rigid_in_shear(l)?;
+        for (i, held) in [(0, -axial), (3, axial), (2, -moment), (5, moment)] {
+            equivalent[i] += held;
+        }
         Ok(Span {
             ends,
             sections,
             mean,
             missed,
-            equivalent: loads.rigid_in_shear(l)?,
+            bow,
+            equivalent,
         })
     }
 
@@ -251,6 +273,11 @@ impl FiberFrame2D {
             out[k + 1] = -sum * scale / self.rule.weight[k + 1];
         }
         out
+    }
+
+    /// Deflection from the chord that the free curvature makes at a place, over L.
+    fn bent(&self, span: &Span, at: Real) -> Real {
+        span.bow * self.length / self.radius * 0.5 * (at * at - at)
     }
 
     /// Strains and end actions that satisfy, with x in units of ε0, κz·r, N/EA, and M/(EA·r):
@@ -369,11 +396,14 @@ impl FiberFrame2D {
         residual[ACTIONS] = basic.strain[0] / l - span.missed[0];
         residual[ACTIONS + 1] = basic.strain[1] * r / l - span.missed[1];
         residual[ACTIONS + 2] = basic.strain[2] * r / l - span.missed[2];
-        let deflections = if bent {
-            self.deflections(x)
-        } else {
-            [0.0; SECTIONS]
-        };
+        let mut bows = [0.0; SECTIONS];
+        let mut deflections = [0.0; SECTIONS];
+        if bent {
+            bows = self.rule.position.map(|at| self.bent(span, at) * l / r);
+            deflections = self.deflections(x);
+            // −½ ∫ w′² of the free deflection alone.
+            residual[ACTIONS] += (span.bow * l / r) * (span.bow * l / r) / 24.0;
+        }
         let axial = x[ACTIONS] + span.mean / ea;
         for (k, section) in self.sections.iter().enumerate() {
             let (e, c) = (2 * k, 2 * k + 1);
@@ -388,7 +418,7 @@ impl FiberFrame2D {
             };
             let (weight, at) = (self.rule.weight[k], self.rule.position[k]);
             // Deflection over the radius: the arm of N in units of M.
-            let arm = deflections[k] * l / r;
+            let arm = deflections[k] * l / r + bows[k];
             let [n, m] = span.sections[k];
             residual[e] = x[ACTIONS] + (n - response.resultants[0]) / ea;
             residual[c] = (at - 1.0) * x[ACTIONS + 1]
@@ -408,8 +438,9 @@ impl FiberFrame2D {
             }
             matrix[e][ACTIONS] = -1.0;
             matrix[ACTIONS][e] = weight;
-            // ½ ∫ w′² = −½ Σ weight·w·κ, so its derivative is that of the arm.
-            residual[ACTIONS] -= weight * (x[e] + 0.5 * arm * x[c]);
+            // ½ ∫ w′² = −½ Σ weight·w·κ, so its derivative is that of the arm. The free
+            // curvature joins each one twice: with its deflection and with that of x.
+            residual[ACTIONS] -= weight * (x[e] + 0.5 * (arm + bows[k]) * x[c]);
             responses.push(response);
         }
         if bent {
@@ -471,8 +502,8 @@ impl FiberFrame2D {
     }
 
     /// Derivative of the local internal force along `rate`, at fixed displacements.
-    fn rate(&self, basic: &Basic, solved: &Solved, rate: &Span) -> [Real; 6] {
-        let (ea, r) = (self.axial, self.radius);
+    fn rate(&self, basic: &Basic, solved: &Solved, span: &Span, rate: &Span) -> [Real; 6] {
+        let (ea, r, l) = (self.axial, self.radius, self.length);
         let deflections = if self.second_order {
             self.deflections(&solved.unknowns)
         } else {
@@ -481,10 +512,20 @@ impl FiberFrame2D {
         let mut change = [0.0; UNKNOWNS];
         for (k, [n, m]) in rate.sections.into_iter().enumerate() {
             change[2 * k] = n / ea;
-            change[2 * k + 1] = (m + rate.mean * deflections[k] * self.length) / (ea * r);
+            let deflection = deflections[k] + self.bent(span, self.rule.position[k]);
+            change[2 * k + 1] = (m + rate.mean * deflection * l) / (ea * r);
         }
         for (value, missed) in change[ACTIONS..].iter_mut().zip(rate.missed) {
             *value = -missed;
+        }
+        if self.second_order {
+            let axial = solved.unknowns[ACTIONS] + span.mean / ea;
+            for (k, (at, weight)) in self.rule.position.iter().zip(self.rule.weight).enumerate() {
+                let arm = self.bent(rate, *at) * l / r;
+                change[2 * k + 1] += axial * arm;
+                change[ACTIONS] -= weight * arm * solved.unknowns[2 * k + 1];
+            }
+            change[ACTIONS] += (span.bow * l / r) * (rate.bow * l / r) / 12.0;
         }
         let ends = self.ends(basic, &solved.system.solve(change), rate);
         std::array::from_fn(|i| ends[i] + rate.equivalent[i])
@@ -495,7 +536,7 @@ impl FiberFrame2D {
         if !self.second_order {
             return 0.0;
         }
-        let mut deflection = basic.chord * at * self.length;
+        let mut deflection = (basic.chord * at + self.bent(span, at)) * self.length;
         for (j, shape) in self.rule.deflection.iter().enumerate() {
             let unit = shape.iter().rev().fold(0.0, |sum, c| sum * at + c);
             deflection += unit * x[2 * j + 3] / self.radius * self.length * self.length;
@@ -634,7 +675,7 @@ impl Element for FiberFrame2D {
         let rate = if rate.is_empty() {
             [0.0; 6]
         } else {
-            g.global_vector(&self.rate(&basic, &solved, &self.span(&g, rate)?))?
+            g.global_vector(&self.rate(&basic, &solved, &span, &self.span(&g, rate)?))?
         };
         let mut trial_state = Vec::with_capacity(self.state_len());
         trial_state.extend_from_slice(&solved.unknowns);

@@ -1,4 +1,5 @@
 //! Internal equilibrium of the bar, at given displacements of its ends.
+use super::damping::{Slowed, Viscous, DAMPING_STATE};
 use super::dense::{unbalanced, Equations, Group, APART, BENT, ELASTIC};
 use super::{Basic, End, PlasticFrame3D, Sections, Span, ABOUT};
 use engine_core::{EResult, Real};
@@ -31,7 +32,9 @@ pub(super) struct Solved {
     /// Equations at that point.
     pub system: Equations,
     /// Derivative of the moment of each joint with respect to the axial force, scaled.
-    axial: [Real; MOST - JOINTS],
+    pub axial: [Real; MOST - JOINTS],
+    /// The damping between the hinges, if the bar has it.
+    pub slowed: Slowed,
 }
 
 impl PlasticFrame3D {
@@ -63,10 +66,22 @@ impl PlasticFrame3D {
     /// equilibrium; along the bar, ∫ strain = `basic`.
     pub(super) fn solve(&self, basic: &Basic, committed: &[Real], span: &Span) -> EResult<Solved> {
         self.check(committed)?;
+        self.solve_moving(basic, committed, span, &self.held(committed))
+    }
+
+    /// The same with some damping between the hinges.
+    pub(super) fn solve_moving(
+        &self,
+        basic: &Basic,
+        committed: &[Real],
+        span: &Span,
+        viscous: &Viscous,
+    ) -> EResult<Solved> {
+        self.check(committed)?;
         let mut accepted = [0.0; MOST];
         accepted[..self.unknowns()].copy_from_slice(&committed[..self.unknowns()]);
         self.basis.project(&self.rule, &mut accepted);
-        let solve = |x, bent| self.solve_from(basic, committed, span, x, bent);
+        let solve = |x, bent| self.solve_from(basic, (committed, viscous), span, x, bent);
         match solve(accepted, self.second_order) {
             // Far away: first without the moment of the axial force on the deflection.
             Err(_) if self.second_order => solve(solve(accepted, false)?.unknowns, true),
@@ -77,7 +92,7 @@ impl PlasticFrame3D {
     fn solve_from(
         &self,
         basic: &Basic,
-        committed: &[Real],
+        (committed, viscous): (&[Real], &Viscous),
         span: &Span,
         x: [Real; MOST],
         bent: bool,
@@ -87,8 +102,10 @@ impl PlasticFrame3D {
             history: vec![0.0; committed.len() - self.unknowns()],
             system: Equations::new(&self.constant, self.unknowns(), self.groups(bent)),
             axial: [0.0; MOST - JOINTS],
+            slowed: Slowed::default(),
         };
-        self.equations(basic, committed, span, bent, &mut trial)?;
+        let from = (committed, viscous);
+        self.equations(basic, from, span, bent, &mut trial)?;
         let mut before = trial.system.norm();
         for iteration in 0..ITERATIONS {
             if before <= TOLERANCE {
@@ -109,14 +126,14 @@ impl PlasticFrame3D {
                     break;
                 }
             }
-            let (from, size) = (trial.unknowns, first.abs());
+            let (start, size) = (trial.unknowns, first.abs());
             let (mut part, mut low, mut high) = (1.0, (0.0, size), None);
             let mut cut = 0;
             loop {
-                for (x, (from, step)) in trial.unknowns.iter_mut().zip(from.iter().zip(&step)) {
+                for (x, (from, step)) in trial.unknowns.iter_mut().zip(start.iter().zip(&step)) {
                     *x = from + part * step;
                 }
-                self.equations(basic, committed, span, bent, &mut trial)?;
+                self.equations(basic, from, span, bent, &mut trial)?;
                 before = trial.system.norm();
                 let work = self.work(&trial.system, &step);
                 // The first correction brings the displacements of the ends.
@@ -235,7 +252,7 @@ impl PlasticFrame3D {
     fn equations(
         &self,
         basic: &Basic,
-        committed: &[Real],
+        (committed, viscous): (&[Real], &Viscous),
         span: &Span,
         bent: bool,
         trial: &mut Solved,
@@ -247,16 +264,23 @@ impl PlasticFrame3D {
             history,
             system,
             axial: slopes,
+            slowed,
         } = trial;
         let x = &*x;
         for (i, strain) in basic.strain.iter().enumerate() {
             let scale = if i == 0 { 1.0 } else { r };
             system.residual[ACTIONS + i] = strain * scale / l - span.missed[i];
         }
-        let arms = if bent {
-            self.arms(x)
+        let none = [[0.0; 2]; SECTIONS];
+        let (arms, bows) = if bent {
+            // −½ ∫ w′² of the free deflection alone.
+            let [first, second] = span.bow;
+            let slenderness = l / r;
+            let shorter = slenderness * slenderness * (first * first + second * second) / 24.0;
+            system.residual[ACTIONS] += shorter;
+            (self.arms(x), span.bent)
         } else {
-            [[0.0; 2]; SECTIONS]
+            (none, none)
         };
         let (force, moment) = (1.0 / ea, 1.0 / (ea * r));
         let axial = x[ACTIONS] + span.mean / ea;
@@ -284,7 +308,8 @@ impl PlasticFrame3D {
             let (weight, [near, far]) = (self.basis.weight[k], self.basis.arms[k]);
             system.residual[e] = x[ACTIONS] + span.sections[k][0] * force - resisted[0];
             system.residual[ACTIONS] -= self.rule.weight[k] * x[e];
-            for (plane, arm) in arms[k].into_iter().enumerate() {
+            for (plane, (arm, bow)) in arms[k].into_iter().zip(bows[k]).enumerate() {
+                let arm = arm + bow;
                 let (c, first) = (e + 1 + plane, ACTIONS + 1 + 2 * plane);
                 system.residual[c] = near * x[first]
                     + far * x[first + 1]
@@ -295,8 +320,9 @@ impl PlasticFrame3D {
                 *system.at(ACTIONS, c) = weight * arm;
                 system.residual[first] -= weight * near * x[c];
                 system.residual[first + 1] -= weight * far * x[c];
-                // ½ ∫ w′² = −½ Σ weight·w·κ, so its derivative is that of the arm.
-                system.residual[ACTIONS] -= weight * 0.5 * arm * x[c];
+                // ½ ∫ w′² = −½ Σ weight·w·κ, so its derivative is that of the arm. The free
+                // curvature joins each one twice: with its deflection and with that of x.
+                system.residual[ACTIONS] -= weight * 0.5 * (arm + bow) * x[c];
             }
         }
         if bent {
@@ -322,18 +348,23 @@ impl PlasticFrame3D {
                 system.residual[i] -= shear * (x[first] + x[first + 1]);
             }
         }
-        self.joints(committed, span, x, system, history, slopes)
+        self.joints(
+            (committed, viscous),
+            span,
+            x,
+            system,
+            (history, slopes, slowed),
+        )
     }
 
     /// Adds the rotations of the released ends and of the hinges.
     fn joints(
         &self,
-        committed: &[Real],
+        (committed, viscous): (&[Real], &Viscous),
         span: &Span,
         x: &[Real; MOST],
         system: &mut Equations,
-        history: &mut [Real],
-        slopes: &mut [Real],
+        (history, slopes, slowed): (&mut [Real], &mut [Real], &mut Slowed),
     ) -> EResult<()> {
         let (ea, r, l) = (self.axial, self.radius, self.length);
         let (slenderness, moment) = (l / r, 1.0 / (ea * r));
@@ -344,6 +375,7 @@ impl PlasticFrame3D {
             system.residual[action] -= side(end) * x[row] - self.own[end][plane] * x[action];
         }
         let mut at = SECTIONS * self.section_start();
+        let mut turned = Vec::new();
         for (end, kind) in self.ends.iter().enumerate() {
             let End::Hinge(hinge) = kind else { continue };
             let found = self.joints.iter().position(|j| *j == (0, end));
@@ -356,13 +388,19 @@ impl PlasticFrame3D {
             let start = self.unknowns() + at;
             let mut state = [0.0; HINGE_STATE];
             state.copy_from_slice(&committed[start..start + HINGE_STATE]);
-            let axial = x[ACTIONS] * ea + span.sections[end * (SECTIONS - 1)][0];
+            let axial = x[ACTIONS] * ea + span.sections[end * (SECTIONS - 1)][0] + viscous.axial();
             let response = hinge.respond(stiffness, rotation, axial, &state)?;
             history[at..at + HINGE_STATE].copy_from_slice(&response.trial_state);
             at += HINGE_STATE;
             for (plane, (axis, sign)) in ABOUT.into_iter().enumerate() {
                 let row = JOINTS + first + plane;
                 system.residual[row] -= sign * response.moment[axis] * moment;
+                if self.damping.is_some() {
+                    // It joins both hinges, and adds to what is here.
+                    for column in JOINTS..JOINTS + self.joints.len() {
+                        *system.at(row, column) = 0.0;
+                    }
+                }
                 for (other, (column, turned)) in ABOUT.into_iter().enumerate() {
                     let k = sign * turned * response.stiffness[axis][column];
                     *system.at(row, JOINTS + first + other) = k * turn;
@@ -371,12 +409,38 @@ impl PlasticFrame3D {
                 *system.at(row, ACTIONS) = slope;
                 slopes[first + plane] = slope;
             }
+            if self.damping.is_some() {
+                let step = [0, 1].map(|axis| response.trial_state[axis] - state[axis]);
+                turned.push(self.turned((end, first), step, &response));
+            }
+        }
+        if self.damping.is_none() {
+            return Ok(());
+        }
+        *slowed = self.dampen(viscous, &turned);
+        history[at..at + DAMPING_STATE].copy_from_slice(&slowed.actions);
+        for hinge in &turned {
+            for plane in 0..2 {
+                let (row, own) = (JOINTS + hinge.first + plane, self.own[hinge.end][plane]);
+                let action = 1 + 2 * plane + hinge.end;
+                let (side, felt) = (side(hinge.end), slowed.actions[action] * moment);
+                system.residual[row] += side * felt;
+                // What the elastic stiffness of the hinge turns is not of the bar.
+                system.residual[ACTIONS + action] += own * felt;
+                let joints = JOINTS..JOINTS + self.joints.len();
+                let columns = std::iter::once(ACTIONS).chain(joints);
+                for (column, slope) in columns.zip(slowed.along[action]) {
+                    *system.at(row, column) -= side * slope * moment;
+                    *system.at(ACTIONS + action, column) =
+                        self.constant[ACTIONS + action][column] - own * slope * moment;
+                }
+            }
         }
         Ok(())
     }
 
     /// Right side of the equations for the change of the loads `rate`.
-    pub(super) fn load_change(&self, solved: &Solved, rate: &Span) -> [Real; MOST] {
+    pub(super) fn load_change(&self, solved: &Solved, span: &Span, rate: &Span) -> [Real; MOST] {
         let (ea, r) = (self.axial, self.radius);
         let mut change = [0.0; MOST];
         for (k, forces) in rate.sections.iter().enumerate() {
@@ -389,11 +453,25 @@ impl PlasticFrame3D {
         };
         for (k, (forces, arm)) in rate.sections.iter().zip(arms).enumerate() {
             for plane in 0..2 {
-                change[3 * k + 1 + plane] = (forces[1 + plane] / r + rate.mean * arm[plane]) / ea;
+                let arm = arm[plane] + span.bent[k][plane];
+                change[3 * k + 1 + plane] = (forces[1 + plane] / r + rate.mean * arm) / ea;
             }
         }
         for (value, missed) in change[ACTIONS..].iter_mut().zip(rate.missed) {
             *value = -missed;
+        }
+        if self.second_order {
+            let axial = solved.unknowns[ACTIONS] + span.mean / ea;
+            for (k, bent) in rate.bent.into_iter().enumerate() {
+                for (plane, arm) in bent.into_iter().enumerate() {
+                    let c = 3 * k + 1 + plane;
+                    change[c] += axial * arm;
+                    change[ACTIONS] -= self.basis.weight[k] * arm * solved.unknowns[c];
+                }
+            }
+            let slenderness = self.length / r;
+            let bows = span.bow.iter().zip(rate.bow).map(|(now, more)| now * more);
+            change[ACTIONS] += slenderness * slenderness * bows.sum::<Real>() / 12.0;
         }
         for (joint, &(_, end)) in self.joints.iter().enumerate() {
             let axial = rate.sections[end * (SECTIONS - 1)][0] / ea;
@@ -404,7 +482,7 @@ impl PlasticFrame3D {
 }
 
 /// Sign of the moment on the positive face of an end.
-fn side(end: usize) -> Real {
+pub(super) fn side(end: usize) -> Real {
     if end == 0 {
         -1.0
     } else {

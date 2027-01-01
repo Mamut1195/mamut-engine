@@ -2,7 +2,7 @@
 use crate::{finite, invalid, size, vector};
 use engine_contracts::{
     Element, ElementCtx, ElementOutput, ElementResponse, GeometricOutput, HingeState, MassKind,
-    MemberLoad, SectionReference, SectionState,
+    MemberLoad, Moving, SectionReference, SectionState,
 };
 use engine_core::math;
 use engine_core::{ContractId, Dof, EResult, Real};
@@ -200,6 +200,37 @@ impl Element for RigidOffsets {
         response.tangent = Self::matrix(&response.tangent, values)?;
         Ok((response, self.at_nodes(&rate)?))
     }
+    fn respond_moving(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+        moving: &Moving<'_>,
+    ) -> EResult<(ElementResponse, Vec<Real>)> {
+        let coords = self.ends(ctx)?;
+        let ctx = ElementCtx {
+            coords: &coords,
+            ..*ctx
+        };
+        let moving = Moving {
+            velocity: &self.at_ends(moving.velocity)?,
+            ..*moving
+        };
+        let u = self.at_ends(u_e)?;
+        let (mut response, less) = self
+            .inner
+            .respond_moving(&ctx, &u, committed, loads, &moving)?;
+        response.internal_force = self.at_nodes(&response.internal_force)?;
+        let values = self.project(&response.tangent)?;
+        response.tangent = Self::matrix(&response.tangent, values)?;
+        let less = if less.is_empty() {
+            less
+        } else {
+            self.at_nodes(&less)?
+        };
+        Ok((response, less))
+    }
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>> {
         let coords = self.ends(ctx)?;
         let ctx = ElementCtx {
@@ -381,6 +412,9 @@ impl Element for RigidOffsets {
         self.inner.symmetrized()
     }
 
+    fn hinge_work(&self, from: &[Real], to: &[Real]) -> EResult<[Real; 2]> {
+        self.inner.hinge_work(from, to)
+    }
     fn hinge_states(
         &self,
         ctx: &ElementCtx<'_>,

@@ -175,6 +175,7 @@ pub use run::{
 };
 pub use usage::{check_usage, UsageFinding, UsageProblem, UsageReport};
 pub use vibration::instants::HingeEnd;
+pub use vibration::time_history::DampingState;
 
 pub use engine_core::units::{Dimension, UnitExpression, UnitSystem};
 pub use engine_core::Dof;

@@ -816,12 +816,6 @@ pub(crate) fn validate(e: &Execution) -> EResult<()> {
                 "Newton: combinations are not supported.",
             ));
         }
-        if o.second_order && e.temperature.iter().any(|case| !case.is_empty()) {
-            return Err(EngineError::new(
-                "ENG-E-0013",
-                "Newton: second_order does not support temperature.",
-            ));
-        }
         crate::run::pushover::check_second_order(e, "nonlinearStatic")?;
     }
     Ok(())

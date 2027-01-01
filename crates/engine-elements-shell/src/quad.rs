@@ -4,6 +4,7 @@
 //! Derivations in `provenance/ENG-ELM-018.md`.
 use crate::geometry::Geometry;
 use crate::matrices::{dot, mode_gradients, solve, Matrix, Modes, Rows, Vector};
+use crate::section::FreeStrain;
 use crate::{finite, size, spread, Shell};
 use engine_contracts::{ElementResponse, SurfacePoint};
 use engine_core::{EResult, EngineError, Real};
@@ -48,6 +49,8 @@ pub(crate) struct Quad<'a, S> {
     /// At rest. Transverse shear and the tie of the normal rotation always follow them.
     moduli: &'a [[Real; 9]; 9],
     second_order: bool,
+    /// Strain without stress, if there is any.
+    free: Option<FreeStrain>,
 }
 
 /// Gradients `[∂x, ∂y]` of the shapes of the nodes and of the internal modes at a point.
@@ -136,7 +139,31 @@ impl<'a, S: PointSection> Quad<'a, S> {
             section,
             moduli,
             second_order,
+            free: None,
         }
+    }
+
+    /// The same element with a strain that makes no stress: the section only sees the rest.
+    pub fn with_free(mut self, free: Option<FreeStrain>) -> Self {
+        self.free = free;
+        self
+    }
+
+    /// Local displacements, less those of the rigid arms that the free strain makes longer.
+    fn moved(&self, u_e: &[Real]) -> Vector {
+        let mut u = self.g.local_vector(u_e);
+        if let Some(free) = &self.free {
+            for (u, arm) in u.iter_mut().zip(self.g.longer_arms(free.arm_rate())) {
+                *u -= arm;
+            }
+        }
+        u
+    }
+
+    /// The part of a strain that makes stress.
+    fn stressed(&self, strain: &[Real; 9]) -> [Real; 6] {
+        let free = self.free.map_or([0.0; 6], |free| free.components());
+        std::array::from_fn(|i| strain[i] - free[i])
     }
 
     fn state_len(&self) -> usize {
@@ -185,10 +212,10 @@ impl<'a, S: PointSection> Quad<'a, S> {
         (strain, Cow::Owned(rows))
     }
 
-    /// Strains `[ε, κ, γ, θz]` of the four points for the accepted history.
-    pub fn strains(&self, u_e: &[Real], committed: &[Real]) -> EResult<[[Real; 9]; 4]> {
+    /// Strains `[ε, κ, γ, θz]` of the four points for the accepted history, with the free one.
+    fn strains(&self, u_e: &[Real], committed: &[Real]) -> EResult<[[Real; 9]; 4]> {
         size(u_e, 24)?;
-        let u = self.g.local_vector(u_e);
+        let u = self.moved(u_e);
         let (_, modes) = self.split(committed)?;
         let slopes = self.slopes();
         let rows = Rows::of(&self.g);
@@ -196,6 +223,12 @@ impl<'a, S: PointSection> Quad<'a, S> {
             let slopes = slopes.as_ref().map(|s| &s[i]);
             Self::strain(&rows[i], slopes, &u, &modes).0
         }))
+    }
+
+    /// Strains `[ε, κ]` of the four points that make stress, for the accepted history.
+    pub fn stressed_strains(&self, u_e: &[Real], committed: &[Real]) -> EResult<[[Real; 6]; 4]> {
+        let strains = self.strains(u_e, committed)?;
+        Ok(strains.map(|strain| self.stressed(&strain)))
     }
 
     /// `[Nx, Ny, Nxy, Mx, My, Mxy, Vx, Vy]` at the center and the corners, as
@@ -207,8 +240,7 @@ impl<'a, S: PointSection> Quad<'a, S> {
         let mut trial = vec![0.0; width];
         let mut sampled = [[0.0; 8]; 4];
         for (i, strain) in strains.iter().enumerate() {
-            let mut own = [0.0; 6];
-            own.copy_from_slice(&strain[..6]);
+            let own = self.stressed(strain);
             let history = &histories[i * width..][..width];
             let point = self.section.respond(&own, history, &mut trial)?;
             sampled[i][..6].copy_from_slice(&point.force);
@@ -225,12 +257,17 @@ impl<'a, S: PointSection> Quad<'a, S> {
 
     /// Force, tangent, and history with the internal modes in balance.
     pub fn respond(&self, u_e: &[Real], committed: &[Real]) -> EResult<ElementResponse> {
-        let (force, tangent, trial_state) = self.condensed(u_e, committed, committed, false)?;
-        Ok(ElementResponse {
-            internal_force: force,
-            tangent,
-            trial_state,
-        })
+        Ok(self.respond_along(u_e, committed, None)?.0)
+    }
+
+    /// [`Self::respond`], and the derivative of the force along a change of the free strain.
+    pub fn respond_along(
+        &self,
+        u_e: &[Real],
+        committed: &[Real],
+        rate: Option<&FreeStrain>,
+    ) -> EResult<(ElementResponse, Vec<Real>)> {
+        self.condensed(u_e, committed, committed, false, rate)
     }
 
     /// Stiffness with the steady moduli of the points in the balance that [`Self::respond`]
@@ -241,7 +278,7 @@ impl<'a, S: PointSection> Quad<'a, S> {
         committed: &[Real],
         trial: &[Real],
     ) -> EResult<DMat> {
-        Ok(self.condensed(u_e, committed, trial, true)?.1)
+        Ok(self.condensed(u_e, committed, trial, true, None)?.0.tangent)
     }
 
     /// The internal modes start from those of the history `near`.
@@ -251,10 +288,11 @@ impl<'a, S: PointSection> Quad<'a, S> {
         committed: &[Real],
         near: &[Real],
         steady: bool,
-    ) -> EResult<(Vec<Real>, DMat, Vec<Real>)> {
+        rate: Option<&FreeStrain>,
+    ) -> EResult<(ElementResponse, Vec<Real>)> {
         size(u_e, 24)?;
         let g = &self.g;
-        let u = g.local_vector(u_e);
+        let u = self.moved(u_e);
         let (histories, _) = self.split(committed)?;
         let (_, mut modes) = self.split(near)?;
         let width = self.section.state_len();
@@ -289,8 +327,7 @@ impl<'a, S: PointSection> Quad<'a, S> {
             let mut out = Balance::default();
             for (i, (p, rows)) in gauss.iter().zip(&rows).enumerate() {
                 let (strain, rows) = Self::strain(rows, slopes(i), &u, modes);
-                let mut own = [0.0; 6];
-                own.copy_from_slice(&strain[..6]);
+                let own = self.stressed(&strain);
                 let history = &histories[i * width..][..width];
                 let trial = &mut trial[i * width..][..width];
                 let point = self.section.respond(&own, history, trial)?;
@@ -400,6 +437,9 @@ impl<'a, S: PointSection> Quad<'a, S> {
         let mut force = [0.0; 24];
         let mut stiffness: Matrix = [[0.0; 24]; 24];
         let mut coupling = [[0.0; 24]; 4];
+        // What the change of the free strain takes away at fixed displacements, and of the modes.
+        let (mut less, mut loose) = ([0.0; 24], [0.0; 4]);
+        let freed = rate.map_or([0.0; 6], FreeStrain::components);
         for (i, (((p, rows), stress), d)) in gauss
             .iter()
             .zip(&rows)
@@ -425,6 +465,17 @@ impl<'a, S: PointSection> Quad<'a, S> {
                     let left = rows.modes[i][m] * p.area;
                     for (sum, right) in line.iter_mut().zip(&db[i]) {
                         *sum += left * right;
+                    }
+                }
+            }
+            if rate.is_some() {
+                for (i, d) in d.iter().enumerate().take(6) {
+                    let change = p.area * dot(&d[..6], &freed);
+                    for (sum, row) in less.iter_mut().zip(&rows.nodal[i]) {
+                        *sum += change * row;
+                    }
+                    for (sum, row) in loose.iter_mut().zip(&rows.modes[i]) {
+                        *sum += change * row;
                     }
                 }
             }
@@ -467,8 +518,24 @@ impl<'a, S: PointSection> Quad<'a, S> {
                 stiffness[j][i] = stiffness[i][j];
             }
         }
+        let mut along = vec![];
+        if let Some(rate) = rate {
+            let arms = g.longer_arms(rate.arm_rate());
+            let change: Vector = std::array::from_fn(|i| {
+                let modes: Real = (0..4).map(|m| follow[m][i] * loose[m]).sum();
+                modes - less[i] - dot(&stiffness[i], &arms)
+            });
+            along = g.global_vector(&change).to_vec();
+            finite(&along)?;
+        }
         let force = g.global_vector(&force).to_vec();
         finite(&force)?;
-        Ok((force, Shell::matrix(&g.global_matrix(&stiffness))?, trial))
+        let tangent = Shell::matrix(&g.global_matrix(&stiffness))?;
+        let response = ElementResponse {
+            internal_force: force,
+            tangent,
+            trial_state: trial,
+        };
+        Ok((response, along))
     }
 }

@@ -208,7 +208,11 @@ pub(crate) fn execute(context: MethodContext<'_>) -> Result<(), Failure> {
             let dampers = o.direct.iter().flat_map(|d| &d.0.dampers);
             let dampers = dampers.zip(&found.damper_forces);
             history["dampers"] = dampers
-                .map(|(d, forces)| json!({"id": d.0.id, "forces": forces}))
+                .map(|(d, forces)| {
+                    let mut found = d.0.identity();
+                    found["forces"] = json!(forces);
+                    found
+                })
                 .collect();
         }
     }

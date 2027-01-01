@@ -450,8 +450,9 @@ impl<'a, B: LinAlgBackend> Path<'a, B> {
             *iterations = iterations.saturating_add(1);
             let pattern = free_residual(self.system, &self.lateral, &evaluation.rate)?;
             if softening.as_ref().is_some_and(Softening::steady) {
+                let (states, tangents) = (&evaluation.states, &mut evaluation.tangents);
                 self.system
-                    .steady_tangents(&u, &evaluation.states, &mut evaluation.tangents)?;
+                    .steady_tangents(&u, &cases(factor), states, tangents)?;
             }
             let tangent = self.system.tangent(&evaluation)?;
             let linear = &mut self.system.linear;

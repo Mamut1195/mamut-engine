@@ -79,16 +79,17 @@ impl Own {
         }
     }
 
-    /// Resultants for the accepted history.
+    /// Resultants for the accepted history, with `loads` acting.
     pub fn recover(
         &self,
         ctx: &ElementCtx<'_>,
         u_e: &[f64],
         state: &[f64],
+        loads: &[MemberLoad],
     ) -> EResult<Vec<SurfacePoint>> {
         match self {
-            Self::Reinforced(shell) => shell.recover_state(ctx, u_e, state),
-            Self::SecondOrder(slab) => slab.recover_state(ctx, u_e, state),
+            Self::Reinforced(shell) => shell.recover_state(ctx, u_e, state, loads),
+            Self::SecondOrder(slab) => slab.recover_state(ctx, u_e, state, loads),
         }
     }
 
@@ -98,9 +99,10 @@ impl Own {
         ctx: &ElementCtx<'_>,
         u_e: &[f64],
         state: &[f64],
+        loads: &[MemberLoad],
     ) -> EResult<Option<Strains>> {
         match self {
-            Self::Reinforced(shell) => shell.strains(ctx, u_e, state).map(Some),
+            Self::Reinforced(shell) => shell.strains(ctx, u_e, state, loads).map(Some),
             Self::SecondOrder(_) => Ok(None),
         }
     }

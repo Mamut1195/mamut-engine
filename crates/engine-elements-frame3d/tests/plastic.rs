@@ -1,5 +1,5 @@
 //! `frame3d.fiber` and `frame3d.hinged`: tangents, elastic limit, plane limit, and hinges.
-use engine_contracts::{Element, ElementCtx, ElementParams, MemberLoad, UniaxialLaw};
+use engine_contracts::{Element, ElementCtx, ElementParams, MemberLoad, Moving, UniaxialLaw};
 use engine_core::math;
 use engine_core::Dim;
 use engine_elements_frame::{FiberFrame2D, RigidOffsets};
@@ -74,6 +74,10 @@ fn loads(factor: f64) -> Vec<MemberLoad> {
             position: 0.4,
             force: [3e3, -1e4, 6e3],
             moment: [500.0, -700.0, 2e3],
+        },
+        MemberLoad::InitialStrain {
+            axial: 3e-4,
+            curvature: [1e-3, -7e-4],
         },
     ]
     .iter()
@@ -221,6 +225,12 @@ fn elastic_bar_is_the_euler_one_with_shear_releases_and_arms() {
         let a = bar.recover(&ctx, &u, &state, &loads(1.0), &at).unwrap();
         let b = beam.recover(&ctx, &u, &[], &loads(1.0), &at).unwrap();
         close(&a.end_forces_local, &b.end_forces_local, 0.1);
+        if releases == MomentReleases::default() {
+            // What holds the heated bar.
+            let heat = loads(1.0).pop().unwrap();
+            let [a, b] = [&bar, &beam].map(|e| e.load_vector(&ctx, &heat).unwrap());
+            close(&a, &b, 1e-3);
+        }
         for (a, b) in a.stations.iter().zip(&b.stations) {
             close(&a.forces_local, &b.forces_local, 0.1);
         }
@@ -628,7 +638,8 @@ fn a_hinge_works_with_the_mean_of_its_moments() {
                 let mut state = bar.initial_state();
                 let steps = steps.iter().map(|[moment, plastic]| {
                     let next = bent(bar, axis, &state, sense * moment, sense * plastic);
-                    let work = bar.hinge_work(&state, &next).unwrap();
+                    let [work, damped] = bar.hinge_work(&state, &next).unwrap();
+                    assert_eq!(damped, 0.0);
                     state = next;
                     work
                 });
@@ -662,5 +673,100 @@ fn a_hinge_works_with_the_mean_of_its_moments() {
         [0.0, 0.0, 1.0],
         MomentReleases::default(),
     );
-    assert_eq!(plain.unwrap().hinge_work(&[], &[]).unwrap(), 0.0);
+    assert_eq!(plain.unwrap().hinge_work(&[], &[]).unwrap(), [0.0; 2]);
+}
+
+/// Bar with unequal hinges that lose strength, their strength at N = 0, and its damping, s.
+fn damped(second_order: bool, time: f64) -> PlasticFrame3D {
+    let hinge = |strength: f64| {
+        let point = |axial: f64, part: f64| HingeCapacity {
+            axial,
+            about_y: [part * strength, 0.8 * part * strength],
+            about_z: [0.7 * part * strength, 0.9 * part * strength],
+        };
+        let hinge = InteractionHinge::new(HingeParams {
+            capacity: vec![point(-2e6, 0.1), point(0.0, 1.0), point(1e6, 0.1)],
+            exponent: 1.6,
+            curve_y: vec![[0.0, 1.0], [0.05, 1.1], [0.2, 0.5]],
+            curve_z: vec![[0.0, 1.0], [0.3, 0.6]],
+            repeated: 0.3,
+        });
+        Some(Arc::new(hinge.unwrap()))
+    };
+    let free = MomentReleases::default();
+    let beam = EulerFrame3D::new(200e9, 80e9, 0.01, 1e-5, 1.5e-4, 0.8e-4, 0.0, UP, free);
+    let bar = PlasticFrame3D::elastic(&beam.unwrap(), second_order, 3.0).unwrap();
+    let bar = bar.with_hinges([hinge(6e4), hinge(9e4)]).unwrap();
+    bar.with_damping(time).unwrap()
+}
+
+#[test]
+fn the_damping_between_the_hinges_has_consistent_derivatives() {
+    let params = ElementParams::default();
+    let ctx = context(&params);
+    let (time, step) = (4e-3, 5e-3);
+    let rate = 2.0 / step;
+    let base = [
+        1e-3, -2e-3, 1.5e-3, 4e-3, -6e-3, 5e-3, 2e-3, 3e-3, -1e-3, -3e-3, 7e-3, 9e-3,
+    ];
+    let speed = [
+        0.02, -0.05, 0.03, 0.1, -0.3, 0.2, 0.01, 0.04, -0.02, -0.1, 0.4, 0.5,
+    ];
+    for second_order in [false, true] {
+        for size in [0.02, 1.0, 4.0] {
+            let bar = damped(second_order, time);
+            let u = base.map(|v| size * v);
+            let state = bar.initial_state();
+            let found = |u: &[f64]| {
+                let moved = u.iter().zip(base).zip(speed);
+                let velocity: Vec<_> = moved
+                    .map(|((u, b), v)| size * v + rate * (u - size * b))
+                    .collect();
+                let moving = Moving {
+                    velocity: &velocity,
+                    step,
+                    rate,
+                };
+                let found = bar.respond_moving(&ctx, u, &state, &loads(0.3), &moving);
+                let (response, mut more) = found.unwrap();
+                // Nothing if no hinge turns.
+                more.resize(12, 0.0);
+                (response, more)
+            };
+            let force = |u: &[f64]| -> Vec<f64> {
+                let (response, more) = found(u);
+                let sums = response.internal_force.iter().zip(more);
+                sums.map(|(a, b)| a + b).collect()
+            };
+            let columns: Vec<Vec<f64>> = (0..12)
+                .map(|j| {
+                    let (mut a, mut b) = (u, u);
+                    a[j] += 1e-8;
+                    b[j] -= 1e-8;
+                    let (a, b) = (force(&a), force(&b));
+                    a.iter().zip(b).map(|(a, b)| (a - b) / 2e-8).collect()
+                })
+                .collect();
+            let (response, more) = found(&u);
+            let turned = more.iter().any(|f| f.abs() > 100.0);
+            assert_eq!(turned, size > 0.5, "{size} {more:?}");
+            let most = columns
+                .iter()
+                .flatten()
+                .fold(0.0_f64, |m, v| m.max(v.abs()));
+            for (i, j) in (0..144).map(|k| (k / 12, k % 12)) {
+                let slope = (columns[j][i] + columns[i][j]) / 2.0;
+                let k = response.tangent.get(i, j).unwrap();
+                assert!(
+                    (k - slope).abs() < 1e-5 * most,
+                    "{second_order} {size} {i} {j}: {k} {slope} of {most}"
+                );
+            }
+            let hinges = bar.hinge_states(&ctx, &u, &response.trial_state, &loads(0.3));
+            for hinge in hinges.unwrap() {
+                assert!(hinge.usage < 1.0 + 1e-9, "{}", hinge.usage);
+                assert!((hinge.usage > 1.0 - 1e-9) == (hinge.traveled > 0.0));
+            }
+        }
+    }
 }

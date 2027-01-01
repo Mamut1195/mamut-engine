@@ -3,7 +3,9 @@
 //! Column fixed at its base by a plastic hinge, with an axial load P and a force H at its tip.
 //! Once the hinge turns, `H·L + P·Δ` in each plane is on the interaction surface of P.
 use engine_api::{
-    Dimension, Dof, Hinge, HingePoint, PushoverOptions, Results, Structure, UnitSystem,
+    AnalysisFault, Dimension, DirectIntegration, Dof, FiberArea, FiberPatch, GroundMotion, Hinge,
+    HingeEnd, HingePoint, HistoryStates, NonlinearHistory, PushoverOptions, Results, StepRule,
+    Structure, TimeForce, TimeHistoryOptions, UnitSystem,
 };
 use engine_core::math;
 use serde_json::json;
@@ -219,5 +221,262 @@ fn a_hinge_inside_a_beam_is_at_the_end_of_a_part() -> Checked {
         hinges[0].plastic_rotation[0].abs(),
         3.0 * most / k * (1.0 / left + 1.0 / right),
     );
+    Ok(())
+}
+
+/// What an analysis says of a heated bar, in the state where it is hot.
+type Hot = Vec<(&'static str, Results)>;
+
+/// The same heat as one step, before a push, and before a motion. The case `T` is the whole of it.
+fn heated(s: &Structure, control: (u32, Dof), second_order: bool) -> Result<Hot, AnalysisFault> {
+    let newton = match second_order {
+        true => s.static_second_order("T", &[0.5, 1.0], 100.0)?,
+        false => s.static_nonlinear("T", &[0.5, 1.0], 100.0)?,
+    };
+    let pushed = s.pushover(&PushoverOptions {
+        gravity: vec![("T".into(), 1.0)],
+        lateral: "H".into(),
+        eccentricity: 0.0,
+        control: control.into(),
+        targets: vec![0.0],
+        step: 1.0,
+        second_order,
+        states: vec![],
+        performance: None,
+    })?;
+    let moved = s.time_history(&TimeHistoryOptions {
+        time_step: 0.01,
+        steps: 3,
+        motions: vec![GroundMotion {
+            direction: [1.0, 0.0, 0.0],
+            accelerations: vec![0.0; 3],
+        }],
+        direct: Some(DirectIntegration::default()),
+        nonlinear: Some(NonlinearHistory {
+            second_order,
+            ..NonlinearHistory::default()
+        }),
+        static_loads: vec![("T".into(), 1.0)],
+        ..TimeHistoryOptions::default()
+    })?;
+    Ok(vec![("T", newton), ("gravity", pushed), ("maximum", moved)])
+}
+
+/// Ends of [`clamped`], and the place of its middle node.
+const SPAN: [f64; 3] = [0.0, 1.5, 4.0];
+/// Strength of its hinges, kN·m.
+const STRENGTH: f64 = 100.0;
+
+/// Beam held at both ends, with a hinge in each one. `T` heats it by 30 K and 300 K/m along
+/// local z.
+fn clamped() -> Structure {
+    let mut s = Structure::space().with_units(UnitSystem::KilonewtonMeter);
+    s.material("m", &[("E", 200e6), ("G", 77e6)]);
+    s.section("s", &[("A", 0.01), ("J", 1e-4), ("Iy", 4e-4), ("Iz", 8e-4)]);
+    let point = HingePoint {
+        axial: 0.0,
+        about_y: [STRENGTH; 2],
+        about_z: [STRENGTH; 2],
+    };
+    s.hinge(
+        "h",
+        &Hinge {
+            capacity: vec![point],
+            curve_y: vec![[0.0, 1.0]],
+            curve_z: vec![[0.0, 1.0]],
+            ..hinge()
+        },
+    );
+    for (id, x) in (1..).zip(SPAN) {
+        s.node(id, [x, 0.0, 0.0]);
+    }
+    s.fixed(1).fixed(3);
+    s.member(1, [1, 2], "s", "m")
+        .orientation([0.0, 0.0, 1.0])
+        .hinges(Some("h"), None);
+    s.member(2, [2, 3], "s", "m")
+        .orientation([0.0, 0.0, 1.0])
+        .hinges(None, Some("h"));
+    for member in [1, 2] {
+        s.temperature_load("T", member, 1.2e-5, 30.0, [0.0, 300.0]);
+    }
+    s.node_load("H", 2, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+    s.mass(2, [0.1, 0.1, 0.1, 0.0, 0.0, 0.0]);
+    s.allow_experimental();
+    s
+}
+
+/// The gradient wants a curvature αG. The ends hold all of it up to the strength of the hinges,
+/// and then each one turns half of what is left: `θ = (αG − Mp/EI) L/2`.
+#[test]
+fn a_heated_beam_turns_its_hinges_what_the_gradient_asks() -> Checked {
+    let curvature = 1.2e-5 * 300.0 - STRENGTH / (200e6 * 4e-4);
+    let turn = curvature * SPAN[2] / 2.0;
+    let sag = curvature * SPAN[1] * (SPAN[2] - SPAN[1]) / 2.0;
+    let axial = -200e6 * 0.01 * 1.2e-5 * 30.0;
+    for (name, found) in heated(&clamped(), (2, Dof::Uz), false)? {
+        let case = found.case(name).ok_or(name)?;
+        let near = |a: f64, b: f64| assert!((a / b - 1.0).abs() < 1e-6, "{name}: {a} {b}");
+        near(case.node(2).ok_or("middle")?.displacements[2], sag);
+        for (id, end) in [(1, 0), (2, 0)] {
+            let member = case.member(id).ok_or("member")?;
+            near(member.hinges[end].plastic_rotation[0].abs(), turn);
+            near(member.hinges[end].moment[0].abs(), STRENGTH);
+            near(member.end_forces[6], axial);
+        }
+    }
+    Ok(())
+}
+
+/// Pinned and held along its axis, with half of its critical load from the heat and a small
+/// gradient: `w = αG/k² (cos k(x − L/2)/cos(kL/2) − 1)`.
+#[test]
+fn a_heated_bar_bows_as_the_exact_beam_column() -> Checked {
+    let (side, strips, length) = (0.1, 20, SPAN[2]);
+    let (area, e, gradient) = (side * side, 200e6, 2.0);
+    for fibers in [None, Some(false), Some(true)] {
+        let plane = fibers == Some(true);
+        let mut inertia = area * area / 12.0;
+        if fibers.is_some() {
+            inertia *= 1.0 - 1.0 / f64::from(strips * strips);
+        }
+        let critical =
+            std::f64::consts::PI * std::f64::consts::PI * e * inertia / (length * length);
+        let change = 0.5 * critical / (e * area * 1.2e-5);
+        let mut s = match plane {
+            true => Structure::plane(),
+            false => Structure::space(),
+        }
+        .with_units(UnitSystem::KilonewtonMeter);
+        s.material("m", &[("E", e), ("G", 77e6)]);
+        let (half, strips) = (side / 2.0, strips as usize);
+        match fibers {
+            None => {
+                let own = [("A", area), ("J", 1e-5), ("Iy", inertia), ("Iz", inertia)];
+                s.section("s", &own);
+            }
+            Some(false) => {
+                let square = FiberArea::Rectangle {
+                    material: "m".into(),
+                    y: [-half, half],
+                    z: [-half, half],
+                    strips: [strips, strips],
+                };
+                s.spatial_fiber_section("s", &[square], &[], 1e3, None);
+            }
+            Some(true) => {
+                let square = FiberPatch {
+                    material: "m".into(),
+                    y: [-half, half],
+                    z: [-half, half],
+                    strips,
+                };
+                s.fiber_section("s", &[square], &[], None);
+            }
+        }
+        let (up, along) = if plane { (1, 0) } else { (2, 1) };
+        for (id, x) in (1..).zip(SPAN) {
+            s.node(id, [x, 0.0, 0.0]);
+            if id != 2 {
+                let held: &[Dof] = match plane {
+                    true => &[Dof::Ux, Dof::Uy],
+                    false => &[Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx],
+                };
+                s.support(id, held);
+            }
+        }
+        for (id, nodes) in [(1, [1, 2]), (2, [2, 3])] {
+            if fibers.is_some() {
+                let member = s.fiber_member(id, nodes, "s");
+                if !plane {
+                    member.orientation([0.0, 0.0, 1.0]);
+                }
+            } else {
+                s.member(id, nodes, "s", "m").orientation([0.0, 0.0, 1.0]);
+            }
+            let mut slope = [0.0; 2];
+            slope[along] = gradient;
+            s.temperature_load("T", id, 1.2e-5, change, slope);
+        }
+        let mut push = [0.0; 6];
+        push[up] = 1.0;
+        s.node_load("H", 2, push);
+        s.mass(2, [0.1, 0.1, if plane { 0.0 } else { 0.1 }, 0.0, 0.0, 0.0]);
+        s.allow_experimental();
+        let k = math::sqrt(0.5 * critical / (e * inertia));
+        let shape = math::cos(k * (SPAN[1] - length / 2.0)) / math::cos(k * length / 2.0) - 1.0;
+        let bow = 1.2e-5 * gradient / (k * k) * shape;
+        let control = (2, if plane { Dof::Uy } else { Dof::Uz });
+        for (name, found) in heated(&s, control, true)? {
+            let case = found.case(name).ok_or(name)?;
+            let own = case.node(2).ok_or("middle")?.displacements[up];
+            assert!(
+                (own / bow - 1.0).abs() < 2e-3,
+                "{fibers:?} {name}: {own} {bow}"
+            );
+            for member in &case.members {
+                let forces = &member.end_forces;
+                let axial = forces[forces.len() / 2];
+                assert!((axial / (-0.5 * critical) - 1.0).abs() < 1e-3, "{axial}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Heat that changes in time besides one that stays, in parts without mass, so each instant is
+/// the static one: a bar with hinges, and two trusses of which one is hot.
+#[test]
+fn heat_that_grows_in_time_gives_each_instant_its_static_answer() -> Checked {
+    let mut s = clamped();
+    s.node(4, [0.0, 1.0, 0.0]).node(5, [SPAN[1], 1.0, 0.0]);
+    s.node(6, [SPAN[2], 1.0, 0.0]).fixed(4).fixed(6);
+    s.support(5, &[Dof::Uy, Dof::Uz, Dof::Rx, Dof::Ry, Dof::Rz]);
+    s.section("t", &[("A", 0.01)]);
+    s.truss(4, [4, 5], "t", "m").truss(5, [5, 6], "t", "m");
+    s.temperature_load("T", 4, 1.2e-5, 30.0, [0.0; 2]);
+    let found = s.time_history(&TimeHistoryOptions {
+        time_step: 0.5,
+        steps: 21,
+        forces: vec![TimeForce {
+            case: "T".into(),
+            points: vec![[0.0, 0.0], [10.0, 0.75]],
+            factor: 1.0,
+            delay: 0.0,
+        }],
+        direct: Some(DirectIntegration {
+            rule: StepRule::Newmark {
+                beta: 1.0,
+                gamma: 1.5,
+            },
+            ..DirectIntegration::default()
+        }),
+        nonlinear: Some(NonlinearHistory {
+            histories: Some(HistoryStates {
+                hinges: vec![(1, HingeEnd::I)],
+                ..HistoryStates::default()
+            }),
+            ..NonlinearHistory::default()
+        }),
+        static_loads: vec![("T".into(), 0.25)],
+        members: vec![4, 5],
+        ..TimeHistoryOptions::default()
+    })?;
+    let history = found.time_history().ok_or("history")?;
+    assert_eq!(history.stopped, None);
+    let states = history.histories.as_ref().ok_or("histories")?;
+    let rigidity = 200e6 * 4e-4;
+    let hot = -200e6 * 0.01 * 1.2e-5 * 30.0 * SPAN[1] / SPAN[2];
+    for i in 0..21 {
+        let part = 0.25 + 0.75 * f64::from(i) / 20.0;
+        for member in &history.members {
+            let axial = member.end_forces[i as usize][3];
+            assert!((axial - part * hot).abs() < 1e-4, "{i}: {axial}");
+        }
+        let curvature = part * 1.2e-5 * 300.0 - STRENGTH / rigidity;
+        let turn = curvature.max(0.0) * SPAN[2] / 2.0;
+        let own = states.hinges[0].plastic_rotation[i as usize][0].abs();
+        assert!((own - turn).abs() < 1e-5, "{i}: {own} {turn}");
+    }
     Ok(())
 }

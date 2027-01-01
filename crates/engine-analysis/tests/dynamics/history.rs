@@ -336,6 +336,7 @@ fn the_average_acceleration_keeps_the_energy() {
             other: Some(NodeId(4)),
             direction: [5.0, 3.0, 0.0],
             coefficient: 8e4,
+            rotation: false,
         }],
         ..Default::default()
     };
@@ -384,6 +385,7 @@ fn a_damper_to_the_ground_is_a_damping_ratio() {
             other: None,
             direction: [-2.0, 0.0, 0.0],
             coefficient: c,
+            rotation: false,
         }],
         ..Default::default()
     };

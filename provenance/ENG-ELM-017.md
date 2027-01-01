@@ -71,10 +71,27 @@ El Centro completo, 2688 pasos, una sola medida en WASM: de 207,5 a 81,2 s.
 
 La respuesta es la misma salvo el redondeo y la tolerancia de la iteración global, 1e-8 de la fuerza: la mayor diferencia relativa, con cada magnitud entre su mayor valor, es 1,8e-9 en El Centro completo (2688 pasos), en la aceleración de giro de un nudo, y 8,0e-10 en los ejemplos con rótulas. La base de la comparación es `9f96ed0d`.
 
-## 5. Límites
+## 5. Amortiguamiento de la parte elástica
+
+Desde 2027-01-01, `PlasticFrame3D::with_damping` y `elastic_part` de `part_damping`.
+
+Un amortiguamiento `a·K` por la velocidad de los nudos cuenta el giro plástico de las rótulas. Con una velocidad plástica `θ̇p`, el nudo recibe `a·K·θ̇p` además de la resistencia, y la base pasa de `Mp/h`.
+
+La barra es aquí un sólido de Kelvin y Voigt en serie con sus rótulas: `M = K e + a K ė`, con `e = θ − θp`. La rótula no distingue quién le da el momento, así que su superficie limita la suma. Mientras no gira, `ė = θ̇` y es el amortiguamiento de antes.
+
+En un paso `h`, con la velocidad `v` de la regla de integración, `ė = v − Δθp/h`. `θp` es incógnita de la barra, así que el término entra en sus ecuaciones: en la de cada rótula, en el axil que mueve su superficie y en el giro elástico de la rótula, que no es de la barra. La tangente lleva `∂/∂u` y `∂/∂v · ∂v/∂u`. Quien integra ya tiene la matriz `aK` en la ecuación del movimiento; el elemento solo da lo que los giros plásticos le quitan. La historia guarda los cinco esfuerzos del amortiguamiento para leer después el momento que siente la rótula.
+
+El trabajo del amortiguamiento en la rótula, `½(Md + Md')·Δθp`, es de la rótula: pasa de `damped` a `strain`. Así `strain − hinge_energy` sigue siendo lo recuperable, y `damped`, lo que disipa el amortiguador.
+
+- Derivadas de la fuerza con los dos órdenes, rótulas desiguales que bajan, axil y cargas de tramo, contra diferencias centradas, a 1e-5.
+- **Mástil** de 3 m, 500 kN arriba, `EI = 4·10⁴ kN·m²`, rótula de 300 kN·m y 5 % de amortiguamiento, con un seno de 6 m/s². El momento del pie, `m·a·H` con la aceleración del nudo, llega a 300 kN·m y no pasa a 1e-5; con el amortiguamiento de toda la barra pasa más del 5 %. El desplazamiento coincide en cada instante con un Runge-Kutta propio de la ecuación de arriba, a menos de 3e-3 de su máximo.
+- Sin plastificar, igual al amortiguamiento de toda la barra, a 1e-7.
+
+## 6. Límites
 
 - Con P-Delta, un pórtico sin arriostrar puede caer hacia un lado cuando la rótula de una columna fluye. En el de `pushover-hinges`, con el nudo 3 libre en Y y una fuerza (1; 0,3), la base fluye a 8,5 mm y la columna queda con 88 kN/m de su rótula contra 187 kN/m de `P/L`: el nudo se mueve 104 mm en Y mientras el control avanza hasta 10 mm en X, y la curva acaba ahí. Es el equilibrio real; el control debe seguir el movimiento que crece.
 - Sin alargamiento plástico ni rótulas de cortante. El axil máximo no es un límite: fuera de la tabla vale el último punto.
 - Los momentos de la superficie son simétricos en forma, aunque la capacidad cambie con el signo de cada momento.
 - Las curvas bajan sin depender de la malla porque la rótula no tiene longitud; quien llama las da para toda la zona que se daña.
 - Solo en barras del espacio. En el plano, `frame2d.fiber`.
+- `elastic_part` no existe para fibras: su parte elástica cambia en cada punto al fluir o fisurarse, y separarla pide una ley viscosa para cada material, que es un dato que nadie da.

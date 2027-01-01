@@ -845,7 +845,13 @@ fn build_members(execution: &input::Execution, parts: usize) -> Result<Vec<Membe
                             second_order,
                             length,
                         )?;
-                        Box::new(bar.with_hinges(hinges.of(&beam.hinges)?)?)
+                        let bar = bar.with_hinges(hinges.of(&beam.hinges)?)?;
+                        match vibration::elastic_damping(execution, m.id.0)
+                            .filter(|t| hinged && *t > 0.0)
+                        {
+                            Some(time) => Box::new(bar.with_damping(time)?),
+                            None => Box::new(bar),
+                        }
                     }
                     None if kind == "frame3d.euler_elastic" => {
                         engine_elements_frame3d::build_member(

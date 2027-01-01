@@ -71,6 +71,9 @@ pub struct HarmonicMember {
 pub struct DamperWave {
     /// Identifier.
     pub id: String,
+    /// Whether it turns, and its values are moments.
+    #[serde(default)]
+    pub rotation: bool,
     /// Greatest value of the cycle.
     pub amplitude: Vec<f64>,
     /// Angle ahead of the cosine, rad.
@@ -82,6 +85,10 @@ pub struct DamperWave {
 pub struct DamperHistory {
     /// Identifier.
     pub id: String,
+    /// Whether it turns, and its values are moments: positive where the second node turns
+    /// faster than the first one about the direction.
+    #[serde(default)]
+    pub rotation: bool,
     /// Forces.
     pub forces: Vec<f64>,
 }
@@ -116,6 +123,9 @@ pub struct HingeHistory {
     pub traveled: Vec<f64>,
     /// Moments over what it resists then with its axial force: 1 while it turns.
     pub usage: Vec<f64>,
+    /// First instant where it has turned, written or not; `None` if it never does.
+    #[serde(default)]
+    pub first_turn: Option<usize>,
 }
 
 /// An isolator in time, with the values of [`IsolatorState`].
@@ -227,8 +237,15 @@ impl Scale {
                 self.end_forces(member.id, row, identities);
             }
         }
-        for value in found.dampers.iter_mut().flat_map(|d| &mut d.amplitude) {
-            *value = self.force.from_si(*value);
+        for damper in &mut found.dampers {
+            let unit = if damper.rotation {
+                self.moment
+            } else {
+                self.force
+            };
+            for value in &mut damper.amplitude {
+                *value = unit.from_si(*value);
+            }
         }
     }
 }

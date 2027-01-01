@@ -53,12 +53,6 @@ pub(crate) fn for_member(
         }
         let mut change = None;
         if let Some(record) = found {
-            if crate::fibers::is(kind) {
-                return Err(EngineError::new(
-                    "ENG-E-0013",
-                    format!("{kind}: temperature is not supported."),
-                ));
-            }
             let [y, z] = record.gradient_kelvin_per_m;
             if (truss && y != 0.0) || ((truss || dim == Dim::D2) && z != 0.0) {
                 return Err(EngineError::new(
@@ -172,30 +166,33 @@ pub(crate) fn with_joint_forces(
     Ok(loaded)
 }
 
-/// Heated bar for recovery of one case. `scale` multiplies ΔT.
+/// Heated bar for recovery of the cases that act together, by position and with the factor
+/// that multiplies ΔT.
 ///
-/// Linear static passes 1. A nonlinear step passes the accepted load factor
+/// Linear static passes one with 1. A nonlinear state passes the accepted factors
 /// so the reported axial matches the joint forces applied by the solver.
 /// `None` keeps the assembled element.
 pub(crate) fn recovery_bar(
     member: &Member,
-    case: usize,
-    scale: f64,
+    cases: &[(usize, f64)],
 ) -> Result<Option<LinearTruss>, EngineError> {
-    if case >= member.temperature.len() {
-        return Err(EngineError::new(
-            "ENG-E-0012",
-            "Temperature case is missing.",
-        ));
+    let mut changes = Vec::new();
+    for &(case, factor) in cases {
+        let change = member
+            .temperature
+            .get(case)
+            .ok_or_else(|| EngineError::new("ENG-E-0012", "Temperature case is missing."))?;
+        changes.extend(change.map(|c| (c.alpha_per_kelvin, c.delta_t_kelvin * factor)));
     }
-    let Some(change) = member.temperature[case] else {
-        return Ok(None);
+    let (expansion, change) = match changes[..] {
+        [] => return Ok(None),
+        [only] => only,
+        // Each one may have its own expansion.
+        _ => (1.0, changes.iter().map(|(a, t)| a * t).sum()),
     };
-    let bar = truss_from(member)?;
-    Ok(Some(bar.with_fixed_end_uniform_temperature(
-        change.alpha_per_kelvin,
-        change.delta_t_kelvin * scale,
-    )?))
+    truss_from(member)?
+        .with_fixed_end_uniform_temperature(expansion, change)
+        .map(Some)
 }
 
 /// Moves the initial strains of a truss from `loads` to a bar that recovers them.
@@ -227,7 +224,7 @@ pub(crate) fn recovery_bars(
 ) -> Result<Vec<Option<LinearTruss>>, EngineError> {
     members
         .iter()
-        .map(|member| recovery_bar(member, case, 1.0))
+        .map(|member| recovery_bar(member, &[(case, 1.0)]))
         .collect()
 }
 

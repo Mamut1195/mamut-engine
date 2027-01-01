@@ -90,6 +90,11 @@ impl FreeStrain {
         [a, b, c, d, e, f]
     }
 
+    /// Mean stretch of the plane, which the rigid arms of a warped element follow.
+    pub(crate) fn arm_rate(&self) -> Real {
+        (self.membrane[0] + self.membrane[1]) / 2.0
+    }
+
     pub(crate) fn of([a, b, c, d, e, f]: [Real; 6]) -> Self {
         Self {
             membrane: [a, b, c],

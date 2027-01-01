@@ -1,0 +1,851 @@
+{
+  "schema": "engine-input/1",
+  "units": "SI",
+  "model": {
+    "axes": "Z-up",
+    "nodes": [
+      {
+        "id": 1,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 2,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 3,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          5,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 4,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          5,
+          0
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 11,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          0,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 12,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          0,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 13,
+        "dim": "D3",
+        "coordinates": [
+          6,
+          5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": 14,
+        "dim": "D3",
+        "coordinates": [
+          0,
+          5,
+          3
+        ],
+        "dofs": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "id": 11,
+        "nodes": [
+          1,
+          11
+        ],
+        "section": "columna",
+        "law": "acero",
+        "orientation": [
+          0,
+          1,
+          0
+        ],
+        "hinge_i": "columna",
+        "hinge_j": "columna"
+      },
+      {
+        "id": 111,
+        "nodes": [
+          11,
+          12
+        ],
+        "section": "viga",
+        "law": "acero",
+        "orientation": [
+          0,
+          0,
+          1
+        ],
+        "hinge_i": "viga",
+        "hinge_j": "viga"
+      },
+      {
+        "id": 12,
+        "nodes": [
+          2,
+          12
+        ],
+        "section": "columna",
+        "law": "acero",
+        "orientation": [
+          1,
+          0,
+          0
+        ],
+        "hinge_i": "columna",
+        "hinge_j": "columna"
+      },
+      {
+        "id": 112,
+        "nodes": [
+          12,
+          13
+        ],
+        "section": "viga",
+        "law": "acero",
+        "orientation": [
+          0,
+          0,
+          1
+        ],
+        "hinge_i": "viga",
+        "hinge_j": "viga"
+      },
+      {
+        "id": 13,
+        "nodes": [
+          3,
+          13
+        ],
+        "section": "columna",
+        "law": "acero",
+        "orientation": [
+          0,
+          1,
+          0
+        ],
+        "hinge_i": "columna",
+        "hinge_j": "columna"
+      },
+      {
+        "id": 113,
+        "nodes": [
+          13,
+          14
+        ],
+        "section": "viga",
+        "law": "acero",
+        "orientation": [
+          0,
+          0,
+          1
+        ],
+        "hinge_i": "viga",
+        "hinge_j": "viga"
+      },
+      {
+        "id": 14,
+        "nodes": [
+          4,
+          14
+        ],
+        "section": "columna",
+        "law": "acero",
+        "orientation": [
+          1,
+          0,
+          0
+        ],
+        "hinge_i": "columna",
+        "hinge_j": "columna"
+      },
+      {
+        "id": 114,
+        "nodes": [
+          14,
+          11
+        ],
+        "section": "viga",
+        "law": "acero",
+        "orientation": [
+          0,
+          0,
+          1
+        ],
+        "hinge_i": "viga",
+        "hinge_j": "viga"
+      }
+    ],
+    "sections": [
+      {
+        "id": "columna",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.012
+          },
+          {
+            "name": "J",
+            "value": 1e-06
+          },
+          {
+            "name": "Iy",
+            "value": 0.0002
+          },
+          {
+            "name": "Iz",
+            "value": 7e-05
+          }
+        ]
+      },
+      {
+        "id": "viga",
+        "properties": [
+          {
+            "name": "A",
+            "value": 0.009
+          },
+          {
+            "name": "J",
+            "value": 6e-07
+          },
+          {
+            "name": "Iy",
+            "value": 0.00024
+          },
+          {
+            "name": "Iz",
+            "value": 2e-05
+          }
+        ]
+      }
+    ],
+    "laws": [
+      {
+        "name": "acero",
+        "parameters": [
+          {
+            "name": "E",
+            "value": 200000000000
+          },
+          {
+            "name": "G",
+            "value": 77000000000
+          },
+          {
+            "name": "rho",
+            "value": 7850
+          }
+        ]
+      }
+    ],
+    "hinges": [
+      {
+        "id": "columna",
+        "capacity": [
+          {
+            "axial": -3000000,
+            "about_y": [
+              10000,
+              10000
+            ],
+            "about_z": [
+              5000,
+              5000
+            ]
+          },
+          {
+            "axial": -600000,
+            "about_y": [
+              380000,
+              380000
+            ],
+            "about_z": [
+              180000,
+              180000
+            ]
+          },
+          {
+            "axial": 0,
+            "about_y": [
+              380000,
+              380000
+            ],
+            "about_z": [
+              180000,
+              180000
+            ]
+          },
+          {
+            "axial": 3000000,
+            "about_y": [
+              10000,
+              10000
+            ],
+            "about_z": [
+              5000,
+              5000
+            ]
+          }
+        ],
+        "exponent": 2,
+        "curve_y": [
+          [
+            0,
+            1
+          ],
+          [
+            0.02,
+            1.1
+          ],
+          [
+            0.05,
+            0.6
+          ]
+        ],
+        "curve_z": [
+          [
+            0,
+            1
+          ],
+          [
+            0.02,
+            1.1
+          ],
+          [
+            0.05,
+            0.6
+          ]
+        ],
+        "repeated": 0.2
+      },
+      {
+        "id": "viga",
+        "capacity": [
+          {
+            "axial": 0,
+            "about_y": [
+              320000,
+              260000
+            ],
+            "about_z": [
+              60000,
+              60000
+            ]
+          }
+        ],
+        "exponent": 2,
+        "curve_y": [
+          [
+            0,
+            1
+          ],
+          [
+            0.03,
+            1.1
+          ],
+          [
+            0.06,
+            0.5
+          ]
+        ],
+        "curve_z": [
+          [
+            0,
+            1
+          ]
+        ],
+        "repeated": 0.2
+      }
+    ],
+    "supports": [
+      {
+        "id": "b1",
+        "node": 1,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "b2",
+        "node": 2,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "b3",
+        "node": 3,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      },
+      {
+        "id": "b4",
+        "node": 4,
+        "restrained": [
+          "Ux",
+          "Uy",
+          "Uz",
+          "Rx",
+          "Ry",
+          "Rz"
+        ]
+      }
+    ],
+    "masses": [
+      {
+        "id": "m11",
+        "node": 11,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 9500
+          },
+          {
+            "dof": "Uy",
+            "value": 9500
+          }
+        ]
+      },
+      {
+        "id": "m12",
+        "node": 12,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 10000
+          },
+          {
+            "dof": "Uy",
+            "value": 10000
+          }
+        ]
+      },
+      {
+        "id": "m13",
+        "node": 13,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 10500
+          },
+          {
+            "dof": "Uy",
+            "value": 10500
+          }
+        ]
+      },
+      {
+        "id": "m14",
+        "node": 14,
+        "values": [
+          {
+            "dof": "Ux",
+            "value": 11000
+          },
+          {
+            "dof": "Uy",
+            "value": 11000
+          }
+        ]
+      }
+    ],
+    "diaphragms": [
+      {
+        "master": 13,
+        "slaves": [
+          11,
+          12,
+          14
+        ]
+      }
+    ],
+    "stories": [
+      {
+        "id": "1",
+        "bottom": 0,
+        "top": 3
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "gravedad",
+      "loads": [
+        {
+          "node": 11,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -125000
+            }
+          ]
+        },
+        {
+          "node": 12,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -130000
+            }
+          ]
+        },
+        {
+          "node": 13,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -135000
+            }
+          ]
+        },
+        {
+          "node": 14,
+          "values": [
+            {
+              "dof": "Uz",
+              "value": -140000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "calor",
+      "loads": [],
+      "temperature_loads": [
+        {
+          "member": 111,
+          "alpha_per_kelvin": 1e-05,
+          "delta_t_kelvin": 25,
+          "gradient_z_kelvin_per_m": -40
+        },
+        {
+          "member": 113,
+          "alpha_per_kelvin": 1e-05,
+          "delta_t_kelvin": 25,
+          "gradient_z_kelvin_per_m": -40
+        }
+      ]
+    }
+  ],
+  "combinations": [],
+  "analyses": [
+    {
+      "method": "timeHistory",
+      "options": {
+        "mass_kind": "lumped",
+        "time_step": 0.02,
+        "mode_count": 3,
+        "damping": 0.02,
+        "motions": [
+          {
+            "direction": [
+              1,
+              0,
+              0
+            ],
+            "accelerations": [
+              0,
+              0.638,
+              1.9,
+              3.555,
+              5.3,
+              6.795,
+              7.715,
+              7.788,
+              6.841,
+              4.824,
+              1.825,
+              -1.935,
+              -6.119,
+              -10.312,
+              -14.063,
+              -16.937,
+              -18.565,
+              -18.691,
+              -17.199,
+              -14.139,
+              -9.721,
+              -4.3,
+              1.658,
+              7.624,
+              13.056,
+              17.461,
+              20.439,
+              21.73,
+              21.238,
+              19.037,
+              15.366
+            ]
+          },
+          {
+            "direction": [
+              0,
+              1,
+              0
+            ],
+            "accelerations": [
+              0,
+              0.56,
+              1.103,
+              1.438,
+              1.41,
+              0.932,
+              0.005,
+              -1.272,
+              -2.721,
+              -4.105,
+              -5.171,
+              -5.69,
+              -5.5,
+              -4.535,
+              -2.848,
+              -0.605,
+              1.93,
+              4.432,
+              6.561,
+              8.009,
+              8.55,
+              8.076,
+              6.611,
+              4.318,
+              1.473,
+              -1.569,
+              -4.426,
+              -6.739,
+              -8.224,
+              -8.712,
+              -8.166
+            ]
+          }
+        ],
+        "direct": {
+          "rule": "average_acceleration",
+          "substeps": 2,
+          "dampers": [
+            {
+              "id": "cabeceo",
+              "node": 1,
+              "other_node": 11,
+              "direction": [
+                0,
+                1,
+                0
+              ],
+              "coefficient": 200000,
+              "rotation": true
+            }
+          ],
+          "part_damping": [
+            {
+              "members": [
+                11,
+                12,
+                13,
+                14,
+                111,
+                112,
+                113,
+                114
+              ],
+              "stiffness": 0.002,
+              "elastic_part": true
+            }
+          ]
+        },
+        "nonlinear": {
+          "tolerance": 1e-08,
+          "max_iterations": 25,
+          "dampers": [
+            {
+              "id": "diagonal",
+              "node": 2,
+              "other_node": 13,
+              "direction": [
+                0,
+                5,
+                3
+              ],
+              "coefficient": 60000,
+              "exponent": 0.4
+            }
+          ],
+          "histories": {
+            "every": 5,
+            "hinges": [
+              {
+                "member": 11,
+                "end": "i"
+              },
+              {
+                "member": 11,
+                "end": "j"
+              },
+              {
+                "member": 113,
+                "end": "i"
+              }
+            ]
+          },
+          "energy_groups": [
+            {
+              "id": "columnas",
+              "members": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "dampers": [
+                "diagonal"
+              ]
+            },
+            {
+              "id": "vigas",
+              "members": [
+                111,
+                112,
+                113,
+                114
+              ]
+            }
+          ],
+          "rotation_limit": 0.1,
+          "second_order": true,
+          "damping_state": "after_static_loads"
+        },
+        "history_nodes": [
+          13
+        ],
+        "history_members": [
+          11
+        ],
+        "static_loads": [
+          {
+            "case": "gravedad",
+            "factor": 1
+          },
+          {
+            "case": "calor",
+            "factor": 1
+          }
+        ]
+      }
+    }
+  ],
+  "options": {
+    "allow_experimental": true
+  }
+}

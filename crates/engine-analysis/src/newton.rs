@@ -58,7 +58,8 @@ use engine_assembly::{
     LinearSystem, TangentPlan,
 };
 use engine_contracts::{
-    CaseRef, Element, ElementCtx, ElementParams, ElementResponse, MemberLoad, Status, SystemView,
+    CaseRef, Element, ElementCtx, ElementParams, ElementResponse, MemberLoad, Moving, Status,
+    SystemView,
 };
 use engine_core::{ContractId, Dim, DofIndex, EResult, EngineError, Real};
 use engine_linalg::{DMat, LinAlgBackend, SymMatrix};
@@ -159,19 +160,25 @@ impl NewtonElement {
         cases: &[(CaseRef, Real)],
         rate: &[(CaseRef, Real)],
     ) -> EResult<(ElementResponse, Vec<Real>)> {
-        let (response, rate) = self.element.respond_loaded(
+        self.checked(self.element.respond_loaded(
             &self.ctx(),
             u,
             state,
             &self.acting(cases)?,
             &self.acting(rate)?,
-        )?;
+        )?)
+    }
+
+    fn checked(
+        &self,
+        (response, besides): (ElementResponse, Vec<Real>),
+    ) -> EResult<(ElementResponse, Vec<Real>)> {
         if response.trial_state.len() != self.element.state_len() {
             return Err(invalid("Newton element: invalid trial history size."));
         }
         finite(&response.trial_state)?;
         finite(response.tangent.values())?;
-        Ok((response, rate))
+        Ok((response, besides))
     }
 }
 
@@ -190,7 +197,8 @@ pub(crate) struct Evaluation {
     /// Tangent of each element.
     pub tangents: Vec<DMat>,
     pub internal: Vec<Real>,
-    /// Derivative of `internal` along the loads of `rate`.
+    /// Derivative of `internal` along the loads of `rate`, or the damping of
+    /// [`Element::respond_moving`].
     pub rate: Vec<Real>,
     pub states: Vec<Vec<Real>>,
     /// Of each element.
@@ -201,6 +209,8 @@ pub(crate) struct Evaluation {
 pub(crate) struct Act {
     pub u: Vec<Real>,
     pub force: Vec<Real>,
+    /// What [`Element::respond_moving`] adds to the damping, if it adds something.
+    pub damping: Vec<Real>,
 }
 
 impl<B: LinAlgBackend> NewtonSystem<B> {
@@ -261,11 +271,54 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
         self.accepted_factor
     }
 
+    /// Response at some displacements, with its derivative along the loads of `rate`.
     pub(crate) fn evaluate(
         &mut self,
         free: &[Real],
         cases: &[(CaseRef, Real)],
         rate: &[(CaseRef, Real)],
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Evaluation> {
+        let respond = |e: &NewtonElement, u: &[Real], state: &[Real]| {
+            let (response, change) = e.respond(u, state, cases, rate)?;
+            Ok((response, if rate.is_empty() { vec![] } else { change }))
+        };
+        self.gather(free, respond, check)
+    }
+
+    /// Response in a step of a motion, with the damping of the elements that depends on their
+    /// history. `moving` has the velocities over the free displacements.
+    pub(crate) fn evaluate_moving(
+        &mut self,
+        free: &[Real],
+        cases: &[(CaseRef, Real)],
+        moving: &Moving<'_>,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Evaluation> {
+        let constraints = self.linear.constraints();
+        let mut velocity = constraints.expand(moving.velocity)?;
+        // What a support imposes does not move.
+        let still = constraints.expand(&vec![0.0; free.len()])?;
+        velocity.iter_mut().zip(still).for_each(|(v, s)| *v -= s);
+        let respond = |e: &NewtonElement, u: &[Real], state: &[Real]| {
+            let own: Vec<_> = e.location.iter().map(|i| velocity[i.0 as usize]).collect();
+            let moving = Moving {
+                velocity: &own,
+                ..*moving
+            };
+            let loads = e.acting(cases)?;
+            e.checked(
+                e.element
+                    .respond_moving(&e.ctx(), u, state, &loads, &moving)?,
+            )
+        };
+        self.gather(free, respond, check)
+    }
+
+    fn gather(
+        &self,
+        free: &[Real],
+        respond: impl Fn(&NewtonElement, &[Real], &[Real]) -> EResult<(ElementResponse, Vec<Real>)>,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Evaluation> {
         check()?;
@@ -278,17 +331,18 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
         for (e, state) in self.elements.iter().zip(&self.accepted_states) {
             check()?;
             let u: Vec<_> = e.location.iter().map(|i| global[i.0 as usize]).collect();
-            let (response, moved) = e.respond(&u, state, cases, rate)?;
+            let (response, besides) = respond(e, &u, state)?;
             // Validated in `new`.
             accumulate(&mut internal, &e.location, &response.internal_force)?;
-            if !rate.is_empty() {
-                accumulate(&mut change, &e.location, &moved)?;
+            if !besides.is_empty() {
+                accumulate(&mut change, &e.location, &besides)?;
             }
             tangents.push(response.tangent);
             states.push(response.trial_state);
             acts.push(Act {
                 u,
                 force: response.internal_force,
+                damping: besides,
             });
         }
         Ok(Evaluation {
@@ -298,6 +352,23 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
             states,
             acts,
         })
+    }
+
+    /// Stiffness of each variable element, with its place, in equilibrium with some cases, which
+    /// it applies from the accepted state. The error is that of the iteration if they cannot be
+    /// balanced.
+    pub fn tangents_under(
+        &mut self,
+        cases: &[(CaseRef, Real)],
+        tolerance: Real,
+        max_iterations: u32,
+        check: &mut dyn FnMut() -> EResult<()>,
+    ) -> EResult<Vec<(Vec<DofIndex>, DMat)>> {
+        crate::pushover::hold(self, cases, tolerance, max_iterations, check)?;
+        let u = self.linear.accepted_displacement().to_vec();
+        let found = self.evaluate(&u, cases, &[], check)?;
+        let places = self.elements.iter().map(|e| e.location.clone());
+        Ok(places.zip(found.tangents).collect())
     }
 
     /// Global indices of the displacements of each element.
@@ -316,12 +387,12 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
         Ok(self.elements[index].respond(u, state, cases, &[])?.0)
     }
 
-    /// Work of the plastic hinges from the accepted history to another one.
-    pub(crate) fn hinge_work(&self, trial: &[Vec<Real>]) -> EResult<Real> {
+    /// [`Element::hinge_work`] of each element from the accepted history to another one.
+    pub(crate) fn hinge_work(&self, trial: &[Vec<Real>]) -> EResult<Vec<[Real; 2]>> {
         let elements = self.elements.iter().zip(&self.accepted_states).zip(trial);
         elements
             .map(|((e, from), to)| e.element.hinge_work(from, to))
-            .sum()
+            .collect()
     }
 
     /// Whether the tangent of some element is not the whole derivative of its force.
@@ -339,6 +410,7 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
     pub(crate) fn steady_tangents(
         &self,
         free: &[Real],
+        cases: &[(CaseRef, Real)],
         trial: &[Vec<Real>],
         tangents: &mut [DMat],
     ) -> EResult<()> {
@@ -349,7 +421,11 @@ impl<B: LinAlgBackend> NewtonSystem<B> {
                 continue;
             }
             let u: Vec<_> = e.location.iter().map(|i| global[i.0 as usize]).collect();
-            if let Some(steady) = e.element.steady_tangent(&e.ctx(), &u, state, trial)? {
+            let loads = e.acting(cases)?;
+            let steady = e
+                .element
+                .steady_tangent(&e.ctx(), &u, state, trial, &loads)?;
+            if let Some(steady) = steady {
                 *tangent = steady;
             }
         }
@@ -538,7 +614,8 @@ impl StaticNewton {
             for iteration in 1..=options.max_iterations {
                 check()?;
                 if softening.as_ref().is_some_and(Softening::steady) {
-                    system.steady_tangents(&u, &evaluation.states, &mut evaluation.tangents)?;
+                    let tangents = &mut evaluation.tangents;
+                    system.steady_tangents(&u, &cases, &evaluation.states, tangents)?;
                 }
                 let tangent = system.tangent(&evaluation)?;
                 let mut delta = system

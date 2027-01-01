@@ -23,6 +23,17 @@ pub enum JsonValue {
     Object(BTreeMap<String, JsonValue>),
 }
 
+/// Motion of an element at the end of a step of time.
+#[derive(Clone, Copy, Debug)]
+pub struct Moving<'a> {
+    /// Velocities in the order of its displacements, m/s and rad/s.
+    pub velocity: &'a [Real],
+    /// Time since its accepted history, s, above zero.
+    pub step: Real,
+    /// What the velocities change for a unit change of the displacements, 1/s.
+    pub rate: Real,
+}
+
 /// Trial uniaxial response, preserving the committed state intact.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UniaxialResponse {

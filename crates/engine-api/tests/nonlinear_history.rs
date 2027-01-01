@@ -3,9 +3,9 @@
 //! Buildings in time whose elements can yield: against the linear integration while they do
 //! not, and against the balance of energy and the strength of the mechanism when they do.
 use engine_api::{
-    CancelToken, Damper, DirectIntegration, Dof, EnergyGroup, GroundMotion, Hinge, HingeEnd,
-    HingePoint, HistoryStates, LocalDamping, NonlinearHistory, PartDamping, PowerDamper, Rayleigh,
-    StepRule, Structure, TimeForce, TimeHistoryOptions, UnitSystem,
+    CancelToken, Damper, DampingState, DirectIntegration, Dof, EnergyGroup, GroundMotion, Hinge,
+    HingeEnd, HingePoint, HistoryStates, LocalDamping, NonlinearHistory, PartDamping, PowerDamper,
+    Rayleigh, StepRule, Structure, TimeForce, TimeHistoryOptions, UnitSystem,
 };
 use engine_core::math;
 use serde_json::{json, Value};
@@ -99,6 +99,7 @@ fn damper(id: &str, coefficient: f64) -> Damper {
         other_node: Some(13),
         direction: [0.0, 5.0, 3.0],
         coefficient,
+        rotation: false,
     }
 }
 
@@ -264,6 +265,7 @@ fn a_damper_keeps_its_force_in_other_units() -> Checked {
                     other_node: Some(2),
                     direction: [1.0, 0.0, 0.0],
                     coefficient: 60.0 * unit,
+                    rotation: false,
                 },
                 exponent: 0.3,
             }],
@@ -523,6 +525,7 @@ fn a_linear_spring_and_its_damper_share_what_a_push_gives() -> Checked {
                     other_node: Some(2),
                     direction: [1.0, 0.0, 0.0],
                     coefficient: 2e5,
+                    rotation: false,
                 }],
                 parts: vec![],
             }
@@ -864,5 +867,430 @@ fn what_cannot_be_written_is_rejected_with_its_place() -> Checked {
         "{}",
         found.document
     );
+    Ok(())
+}
+
+#[test]
+fn a_damping_that_means_nothing_is_rejected_with_its_place() -> Checked {
+    let part = |own: Value| json!({"rule": "average_acceleration", "part_damping": [own]});
+    let elastic = json!({"members": [1], "stiffness": 1e-3, "elastic_part": true});
+    // What changes in `options`, whether the structure still has its hinge, and the cause.
+    for (change, hinged, cause) in [
+        (json!({"direct": part(elastic.clone())}), true, ""),
+        (
+            json!({"direct": part(elastic.clone()), "nonlinear": null, "mode_count": null,
+                "damping": null}),
+            false,
+            "part_damping[0]: `elastic_part` needs `nonlinear`",
+        ),
+        (
+            json!({"direct": part(json!({"members": [1, 5], "stiffness": 1e-3,
+                "elastic_part": true}))}),
+            true,
+            "part_damping[0]: `elastic_part` is only for bars that are elastic between their hinges, not for member 5",
+        ),
+        (
+            json!({"direct": part(json!({"members": [1], "elastic_part": true}))}),
+            true,
+            "part_damping[0]: it needs a factor",
+        ),
+        (
+            json!({"mode_count": null, "damping": null}),
+            true,
+            "`damping_state` says where",
+        ),
+    ] {
+        let mut own = document(5, 1.0, &json!({"damping_state": "after_static_loads"}));
+        own["model"]["springs"] =
+            json!([{"id": 5, "kind": "spring.linear", "nodes": [2], "dof": "Ux", "k": 10.0}]);
+        if !hinged {
+            let beam = own["model"]["members"][0].as_object_mut().ok_or("member")?;
+            beam.retain(|key, _| !key.starts_with("hinge"));
+        }
+        let options = own["analyses"][0]["options"]
+            .as_object_mut()
+            .ok_or("options")?;
+        for (key, value) in change.as_object().into_iter().flatten() {
+            options.remove(key);
+            if !value.is_null() {
+                options.insert(key.clone(), value.clone());
+            }
+        }
+        let found = support::checked_run(&own.to_string(), &CancelToken::new(), |_| {});
+        let found: Value = serde_json::from_str(&found.document)?;
+        let first = &found["diagnostics"][0];
+        if cause.is_empty() {
+            assert!(found["time_history"]["periods"][0].is_number(), "{first}");
+        } else {
+            assert_eq!(first["severity"], "error", "{first}");
+            let text = first["cause"].as_str().ok_or("cause")?;
+            assert!(text.contains(cause), "{text}");
+        }
+    }
+    Ok(())
+}
+
+/// Mast of 3 m, in kN and m, with a hinge of 300 kN·m at its foot and 500 kN of weight on top:
+/// `k = 3EI/H³` = 4444 kN/m and `ω = √(k/m)` = 9.337 rad/s. Its foot is `arm` over its node.
+fn mast(strength: f64, arm: f64) -> Structure {
+    let mut s = Structure::space().with_units(UnitSystem::KilonewtonMeter);
+    s.node(1, [0.0, 0.0, -arm])
+        .node(2, [0.0, 0.0, HEIGHT])
+        .fixed(1);
+    s.material("m", &[("E", 2e8), ("G", 8e7)]);
+    s.section("s", &[("A", 0.01), ("J", 1e-5), ("Iy", 2e-4), ("Iz", 2e-4)]);
+    let point = HingePoint {
+        axial: 0.0,
+        about_y: [strength; 2],
+        about_z: [strength; 2],
+    };
+    let curve = vec![[0.0, 1.0]];
+    s.hinge(
+        "h",
+        &Hinge {
+            capacity: vec![point],
+            exponent: 2.0,
+            curve_y: curve.clone(),
+            curve_z: curve,
+            repeated: 1.0,
+        },
+    );
+    let bar = s.member(1, [1, 2], "s", "m").hinges(Some("h"), None);
+    if arm != 0.0 {
+        bar.offsets([0.0, 0.0, arm], [0.0; 3]);
+    }
+    s.mass(2, [MAST, MAST, MAST, 0.0, 0.0, 0.0]);
+    s.node_load("G", 2, [0.0, 0.0, -500.0, 0.0, 0.0, 0.0]);
+    s.node_load("P", 2, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    s.allow_experimental();
+    s
+}
+
+const MAST: f64 = 500.0 / 9.80665;
+
+fn mast_options(motions: Vec<GroundMotion>) -> TimeHistoryOptions {
+    let mut options = options(motions);
+    (options.static_loads, options.nodes, options.members) = (vec![], vec![2], vec![1]);
+    options.nonlinear = Some(NonlinearHistory {
+        histories: Some(HistoryStates {
+            hinges: vec![(1, HingeEnd::I)],
+            ..HistoryStates::default()
+        }),
+        energy_groups: Some(vec![EnergyGroup {
+            id: "mast".into(),
+            members: vec![1],
+            ..EnergyGroup::default()
+        }]),
+        ..NonlinearHistory::default()
+    });
+    options
+}
+
+#[test]
+fn the_damping_of_the_elastic_part_never_adds_to_what_a_hinge_resists() -> Checked {
+    let strength = 300.0;
+    let omega = math::sqrt(3.0 * 4e4 / (HEIGHT * HEIGHT * HEIGHT) / MAST);
+    let time = 2.0 * 0.05 / omega;
+    let run = |strength: f64, arm: f64, elastic_part: bool| {
+        let mut options = mast_options(vec![motion(6.0, [1.0, 0.0, 0.0])]);
+        options.direct = Some(DirectIntegration {
+            substeps: 10,
+            damping: LocalDamping {
+                dampers: vec![],
+                parts: vec![PartDamping {
+                    members: vec![1],
+                    stiffness: time,
+                    elastic_part,
+                    ..PartDamping::default()
+                }],
+            },
+            ..DirectIntegration::default()
+        });
+        mast(strength, arm).time_history(&options)
+    };
+    // All of the moment at the foot, with that of the damping, holds the mass.
+    let foot = |found: &engine_api::TimeHistory| -> Vec<f64> {
+        let rows = found.nodes[0].accelerations.iter();
+        rows.map(|a| MAST * a[0] * HEIGHT).collect()
+    };
+    let most = |values: &[f64]| values.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+
+    let (found, before) = (run(strength, 0.0, true)?, run(strength, 0.0, false)?);
+    let [found, before] = [&found, &before].map(|r| r.time_history().ok_or("history"));
+    let (found, before) = (found?, before?);
+    let moments = foot(found);
+    assert!((most(&moments) - strength).abs() < 1e-5 * strength);
+    assert!(
+        most(&foot(before)) > 1.05 * strength,
+        "{}",
+        most(&foot(before))
+    );
+    let hinge = &found.histories.as_ref().ok_or("states")?.hinges[0];
+    let mut work = 0.0;
+    for (i, moment) in moments.iter().enumerate() {
+        let own = hinge.moment[i];
+        assert!((own[0].abs() - moment.abs()).abs() < 1e-5 * strength);
+        assert!(own[1].abs() < 1e-6 * strength);
+        if i > 0 {
+            let turn = hinge.traveled[i] - hinge.traveled[i - 1];
+            work += turn * strength;
+        }
+        let [kinetic, strain, damped, input] = found.energy[i];
+        assert!((kinetic + strain + damped - input).abs() < 1e-6 * (1.0 + input.abs()));
+        let group = &found.energy_groups[0];
+        assert!((group.work[i] - strain).abs() < 1e-9 * (1.0 + input));
+        assert!((group.damped[i] - damped).abs() < 1e-9 * (1.0 + input));
+        // The steps that start to turn do so with a little less.
+        assert!(found.hinge_energy[i] <= work * (1.0 + 1e-9) + 1e-9);
+        assert!(found.hinge_energy[i] >= 0.98 * work, "{i}");
+    }
+    assert!(hinge.traveled[199] > 0.02, "{}", hinge.traveled[199]);
+    // What is left of the work of the bar is what it can give back, M²/2K, and its damping only
+    // takes energy, but for the error of a step.
+    let kept = |i: usize| found.energy[i][1] - found.hinge_energy[i];
+    let bound = strength * strength / (2.0 * 3.0 * 4e4 / HEIGHT);
+    for i in 1..200 {
+        assert!(
+            kept(i) > -1e-3 * bound && kept(i) < 1.02 * bound,
+            "{i} {}",
+            kept(i)
+        );
+        assert!(
+            found.energy[i][2] >= found.energy[i - 1][2] - 1e-4 * bound,
+            "{i} {}",
+            (found.energy[i][2] - found.energy[i - 1][2]) / bound
+        );
+    }
+    assert!((1..200).any(|i| kept(i) > 0.95 * bound));
+
+    // The same bar on its own: `M = K (e + a e')`, with e the elastic rotation of its chord and
+    // K = 3EI/H, up to the strength. Then `e' = (Mp/K − e)/a`, and the hinge turns the rest.
+    let stiffness = 3.0 * 4e4 / HEIGHT;
+    let ground = motion(6.0, [1.0, 0.0, 0.0]).accelerations;
+    let steps = 200;
+    let h = 0.02 / f64::from(steps);
+    let rate = |[_, v, e]: [f64; 3], ground: f64| {
+        let free = stiffness * (e + time * v / HEIGHT);
+        let moment = free.clamp(-strength, strength);
+        let slow = if free == moment {
+            v / HEIGHT
+        } else {
+            (moment / stiffness - e) / time
+        };
+        [v, -moment / HEIGHT / MAST - ground, slow]
+    };
+    let (mut state, mut largest, mut apart) = ([0.0; 3], 0.0_f64, 0.0_f64);
+    for (i, pair) in ground.windows(2).enumerate() {
+        for k in 0..steps {
+            let at = |part: f64| {
+                let part = (f64::from(k) + part) / f64::from(steps);
+                pair[0] + part * (pair[1] - pair[0])
+            };
+            let ahead = |s: [f64; 3], d: [f64; 3], by: f64| -> [f64; 3] {
+                [0, 1, 2].map(|j| s[j] + by * d[j])
+            };
+            let a = rate(state, at(0.0));
+            let b = rate(ahead(state, a, h / 2.0), at(0.5));
+            let c = rate(ahead(state, b, h / 2.0), at(0.5));
+            let d = rate(ahead(state, c, h), at(1.0));
+            let sum = [0, 1, 2].map(|j| a[j] + 2.0 * b[j] + 2.0 * c[j] + d[j]);
+            state = ahead(state, sum, h / 6.0);
+        }
+        let own = found.nodes[0].displacements[i + 1][0];
+        largest = largest.max(state[0].abs());
+        apart = apart.max((own - state[0]).abs());
+    }
+    assert!(
+        largest > 0.05 && apart < 3e-3 * largest,
+        "{apart} of {largest}"
+    );
+
+    // With rigid arms the bar is the same one.
+    let arms = run(strength, 0.5, true)?;
+    let arms = arms.time_history().ok_or("history")?;
+    for (a, b) in arms.hinge_energy.iter().zip(&found.hinge_energy) {
+        assert!((a - b).abs() < 1e-6 * found.hinge_energy[199], "{a} {b}");
+    }
+    // Without yielding, it is the damping of the whole bar.
+    let (one, other) = (run(1e6, 0.0, true)?, run(1e6, 0.0, false)?);
+    let [one, other] = [&one, &other].map(|r| r.time_history().ok_or("history"));
+    let (one, other) = (one?, other?);
+    let size = most(&foot(other));
+    for (a, b) in foot(one).iter().zip(foot(other)) {
+        assert!((a - b).abs() < 1e-7 * size, "{a} {b}");
+    }
+    let last = one.energy[199][3];
+    for (a, b) in one.energy.iter().zip(&other.energy) {
+        assert!((a[2] - b[2]).abs() < 1e-7 * last);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_hinge_says_when_it_starts_to_turn() -> Checked {
+    // Under 80 kN at once, `k u = 80 (1 − cos ωt)` is 100 kN, what the hinge resists over 3 m,
+    // when `cos ωt = −1/4`: at 0.1953 s, in the step 391 of 0.5 ms. Under 40 kN it is never.
+    let run = |force: f64, every: usize| {
+        let mut options = mast_options(vec![GroundMotion {
+            direction: [1.0, 0.0, 0.0],
+            accelerations: vec![-force / MAST; 500],
+        }]);
+        options.time_step = 5e-4;
+        if let Some(states) = options
+            .nonlinear
+            .as_mut()
+            .and_then(|n| n.histories.as_mut())
+        {
+            states.every = every;
+        }
+        let found = mast(300.0, 0.0).time_history(&options)?;
+        let history = found.time_history().ok_or("history")?;
+        let states = history.histories.as_ref().ok_or("states")?;
+        Ok::<_, Box<dyn std::error::Error>>(states.hinges[0].first_turn)
+    };
+    for every in [1, 7, 100] {
+        let found = run(80.0, every)?.ok_or("it turns")?;
+        assert!((390..=392).contains(&found), "{found}");
+    }
+    assert_eq!(run(40.0, 7)?, None);
+    Ok(())
+}
+
+#[test]
+fn a_damper_of_rotation_gives_its_moment() -> Checked {
+    use engine_api::Dimension as D;
+    // A spring of 2 MN·m/rad with c = 2·10⁵ N·m·s, alone or as c/k by its stiffness.
+    let run = |units: UnitSystem, apart: bool, exponent: f64, nonlinear: bool| {
+        let own = |value: f64, dimension| units.unit(dimension).from_si(value);
+        let mut s = Structure::space().with_units(units);
+        s.node(1, [0.0; 3])
+            .node(2, [own(1.0, D::LENGTH), 0.0, 0.0])
+            .fixed(1);
+        s.support(2, &[Dof::Ux, Dof::Uy, Dof::Uz, Dof::Rx, Dof::Rz]);
+        s.spring(5, &[1, 2], Dof::Ry, own(2e6, D::MOMENT));
+        let inertia = own(5000.0, D::MASS) * own(1.0, D::LENGTH) * own(1.0, D::LENGTH);
+        s.mass(2, [0.0, 0.0, 0.0, 0.0, inertia, 0.0]);
+        s.node_load("P", 2, [0.0, 0.0, 0.0, 0.0, own(2.4e4, D::MOMENT), 0.0]);
+        s.allow_experimental();
+        let mut options = options(vec![]);
+        (options.static_loads, options.nodes, options.members) = (vec![], vec![2], vec![]);
+        options.forces = vec![TimeForce {
+            case: "P".into(),
+            points: vec![[0.0, 1.0], [2.0, 1.0]],
+            factor: 1.0,
+            delay: 0.0,
+        }];
+        options.steps = 60;
+        let damper = Damper {
+            id: "d".into(),
+            node: 1,
+            other_node: Some(2),
+            direction: [0.0, 2.0, 0.0],
+            coefficient: own(2e5, D::MOMENT),
+            rotation: true,
+        };
+        let mut damping = LocalDamping::default();
+        let mut powers = vec![];
+        if !apart {
+            damping.parts.push(PartDamping {
+                members: vec![5],
+                stiffness: 0.1,
+                ..PartDamping::default()
+            });
+        } else if exponent == 1.0 {
+            damping.dampers.push(damper);
+        } else {
+            powers.push(PowerDamper { damper, exponent });
+        }
+        options.direct = Some(DirectIntegration {
+            damping,
+            ..DirectIntegration::default()
+        });
+        options.nonlinear = nonlinear.then(|| NonlinearHistory {
+            dampers: powers,
+            ..NonlinearHistory::default()
+        });
+        s.time_history(&options)
+    };
+    let inside = run(UnitSystem::Si, false, 1.0, true)?;
+    let inside = inside.time_history().ok_or("history")?;
+    for units in [UnitSystem::Si, UnitSystem::KipInch] {
+        for (exponent, nonlinear) in [(1.0, true), (1.0, false), (0.4, true)] {
+            let found = run(units, true, exponent, nonlinear)?;
+            let found = found.time_history().ok_or("history")?;
+            assert!(found.dampers[0].rotation);
+            let speeds = &found.nodes[0].velocities;
+            for (i, (force, v)) in found.dampers[0].forces.iter().zip(speeds).enumerate() {
+                let moment = units.unit(D::MOMENT).to_si(*force);
+                if v[4].abs() > 1e-3 {
+                    let expected = 2e5 * math::powf(v[4].abs(), exponent) * v[4].signum();
+                    assert!(
+                        (moment - expected).abs() < 1e-6 * 2e5,
+                        "{moment} {expected}"
+                    );
+                }
+                if exponent == 1.0 {
+                    assert!((v[4] - inside.nodes[0].velocities[i][4]).abs() < 1e-9);
+                }
+            }
+            assert!(speeds.iter().any(|v| v[4].abs() > 2e-3));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_modes_can_be_those_of_the_structure_with_its_loads() -> Checked {
+    // A weight P on a cantilever leaves it `P / (tan κH/κ − H)` of its lateral stiffness, with
+    // `κ² = P/EI`; 3EI/H³ without P. Here P is a third of π²EI/4H².
+    let (rigidity, weight) = (4e4, 3600.0);
+    let k = math::sqrt(weight / rigidity);
+    let loaded = weight / (math::tan(k * HEIGHT) / k - HEIGHT);
+    let plain = 3.0 * rigidity / (HEIGHT * HEIGHT * HEIGHT);
+    let period = |stiffness: f64| std::f64::consts::TAU * math::sqrt(MAST / stiffness);
+    let run = |state, second_order: bool, time_step: f64| {
+        let mut options = mast_options(vec![]);
+        options.static_loads = vec![("G".into(), weight / 500.0)];
+        options.forces = vec![TimeForce {
+            case: "P".into(),
+            points: vec![[0.0, 1.0], [0.1, 0.0]],
+            factor: 1.0,
+            delay: 0.0,
+        }];
+        (options.steps, options.time_step) = (601, time_step);
+        (options.modes, options.damping) = (2, 0.05);
+        if let Some(own) = &mut options.nonlinear {
+            (own.second_order, own.damping_state) = (second_order, state);
+        }
+        mast(1e6, 0.0).time_history(&options)
+    };
+    // One cycle of the damped motion in 200 steps.
+    let step = period(loaded) / math::sqrt(1.0 - 0.0025) / 200.0;
+    let found = run(Some(DampingState::AfterStaticLoads), true, step)?;
+    let history = found.time_history().ok_or("history")?;
+    for (found, ratio) in history.periods.iter().zip(&history.damping_ratios) {
+        assert!((found / period(loaded) - 1.0).abs() < 1e-5, "{found}");
+        assert_eq!(*ratio, 0.05);
+    }
+    assert_eq!(history.periods.len(), 2);
+    let decay = math::exp(-0.05 * std::f64::consts::TAU / math::sqrt(1.0 - 0.0025));
+    let moved = |i: usize| history.nodes[0].displacements[i][0];
+    let most = (200..400).fold(0.0_f64, |m, i| m.max(moved(i).abs()));
+    for i in 200..400 {
+        assert!((moved(i + 200) - decay * moved(i)).abs() < 1e-3 * most);
+    }
+
+    let rest = run(Some(DampingState::Rest), true, step)?;
+    let history = rest.time_history().ok_or("history")?;
+    assert!((history.periods[0] / period(plain) - 1.0).abs() < 1e-5);
+    // What it is without asking, which does not give them.
+    let silent = run(None, true, step)?;
+    let other = silent.time_history().ok_or("history")?;
+    assert!(other.periods.is_empty() && other.damping_ratios.is_empty());
+    assert_eq!(history.nodes[0].displacements, other.nodes[0].displacements);
+    // Nothing changes with the loads in first order.
+    let same = run(Some(DampingState::AfterStaticLoads), false, step)?;
+    let same = same.time_history().ok_or("history")?;
+    assert!((same.periods[0] / period(plain) - 1.0).abs() < 1e-5);
     Ok(())
 }

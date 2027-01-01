@@ -467,6 +467,11 @@ may buckle, also in `pDeltaCombinations` and `buckling.linear`:
 {"shells": [31, 32], "delta_t_kelvin": 18, "gradient_kelvin_per_m": 60, "alpha_per_kelvin": 1e-5}
 ```
 
+`nonlinearStatic`, `pushover`, and `timeHistory` with `nonlinear` take the heat of shells and of members too,
+also with `second_order`, hinges, and fibers: what cannot grow is compressed, loses stiffness, and may yield.
+A section with `reinforced` needs `alpha_per_kelvin`, the same for its concrete and its bars. The strains of
+fibers and of `reinforced` shells are those that make stress, without the one of the heat.
+
 `cases[].area_loads` loads a floor, a roof, or a facade that has no shells:
 
 ```json
@@ -3676,10 +3681,24 @@ nonlinear = { tolerance = 1e-8, max_iterations = 25, dampers = [
   response ends there: `time_history.stopped` and `API-W-HISTORY-STOPPED` say why, and what came before is
   valid. It may be a collapse, or a law that breaks at once.
 - Rayleigh damping takes the stiffness at rest. With `stiffness`, a part that has yielded keeps the damping
-  of the elastic one, which adds a force that it can no longer resist. Prefer the damping of modes, or that
-  proportional to the mass.
+  of the elastic one, which adds a force that it can no longer resist. Prefer the damping of modes, that
+  proportional to the mass, or `elastic_part`.
+- `elastic_part = true` in a `part_damping` of `direct` leaves the plastic rotation of the hinges out of the
+  velocity of their bars. The damping works between the hinges: each one feels its moment besides that of the
+  bar, and both together never pass its strength. `moment` and `usage` of the hinge include it; the
+  `end_forces_local` of the member do not. It is for bars that are elastic between their hinges, not for fibers.
+  For the same damping as `rayleigh`, leave its `stiffness` out and give it here:
+  `part_damping = [{ members = [11, 12], stiffness = 0.002, elastic_part = true }]`.
+- `damping_state` says which modes `mode_count` takes: `rest`, those of the structure without loads, or
+  `after_static_loads`, with the stiffness that it has in equilibrium with `static_loads`: P-Delta, pendulums
+  that carry the building, ground that has lifted. With either of them `periods` and `damping_ratios` of
+  `time_history` have them. Without it they are those at rest, and the results do not say them.
+- `rotation = true` in a damper, here, in `direct`, and in `harmonic`, makes it work with the rotations of its
+  nodes about `direction`, such as the ground under a footing that rocks: `coefficient` in N·m·s/rad, and its
+  `forces` are moments, N·m, with `rotation` true beside them.
 - A damper of `nonlinear` pulls with `coefficient · v^exponent`, in N·(s/m)^exponent.
-- `second_order` is that of `pushover`, with shells too. `initial` and temperature are not supported.
+- `second_order` is that of `pushover`, with shells too. `initial` is not supported. Heat in
+  `static_loads` stays, and in `forces` it changes in time with the function.
 - `histories` writes what the hinges, the isolators, and the stories do in time, in
   `time_history.histories`, with the values and signs that they have in a case:
 
@@ -3693,6 +3712,8 @@ nonlinear = { tolerance = 1e-8, max_iterations = 25, dampers = [
   ```
 
   One of each `every` instants is written, and always the last one: the time is `index` times `time_step`.
+  `first_turn` of each hinge is the first instant where it has turned, written or not, so it says in which
+  order they start; it is missing if the hinge never turns.
   A drift is that of the vertical line where its size is greatest, with its sign. What does not fit in
   250 000 rows is rejected before the analysis, with the number of rows in `data`.
 - `energy_groups` counts apart the energy of some members, springs, isolators, shells, and dampers: `work` is
@@ -3712,7 +3733,8 @@ nonlinear = { tolerance = 1e-8, max_iterations = 25, dampers = [
 
 Measurements are in [ENG-ANL-017](../provenance/ENG-ANL-017.md). Example:
 [floor with hinges and a damper](../crates/engine-api/fixtures/input/valid/nonlinear-history.json), and
-[what happens in it in time](../crates/engine-api/fixtures/input/valid/nonlinear-history-states.json).
+[what happens in it in time](../crates/engine-api/fixtures/input/valid/nonlinear-history-states.json), and
+[with heat and every damping](../crates/engine-api/fixtures/input/valid/nonlinear-history-damping.json).
 
 **Isolated buildings.** `model.isolators` holds the building on rubber, rubber with lead, or friction
 pendulums, in `nonlinearStatic`, `pushover`, and `timeHistory` with `nonlinear`:

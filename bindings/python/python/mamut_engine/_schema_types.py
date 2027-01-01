@@ -200,8 +200,7 @@ class InputShell_reinforcedRequired(TypedDict):
 class InputShell_reinforced(InputShell_reinforcedRequired, total=False):
     """Concrete that cracks and crushes, centered on the nodes, with layers of bars that yield: for
     walls and slabs up to damage. Only in nonlinearStatic, pushover, and timeHistory with
-    nonlinear, in shells of four nodes, without temperature. Transverse shear is elastic, so it
-    does not see punching."""
+    nonlinear, in shells of four nodes. Transverse shear is elastic, so it does not see punching."""
     # Length of the zone that crushes with the strain ecu, m; by default, the thickness.
     crushing_length: float
     bars: list[InputShell_bars]
@@ -312,8 +311,9 @@ class InputShell_temperature(InputShell_temperatureRequired, total=False):
     """Change of temperature of walls and slabs. Free ones deform without forces."""
     # Linear change along local z, K/m.
     gradient_kelvin_per_m: float
-    # Linear expansion coefficient, 1/K. Required for shells with thickness and law; those with a
-    # section take it from their materials.
+    # Linear expansion coefficient, 1/K. Required for shells with thickness and law, and for those
+    # with a reinforced section, whose concrete and bars stretch alike; the other sections take it
+    # from their materials.
     alpha_per_kelvin: float
 
 class InputVarying_loadRequired(TypedDict):
@@ -965,8 +965,8 @@ class InputNewton_optionsRequired(TypedDict):
 class InputNewton_options(InputNewton_optionsRequired, total=False):
     """Absolute factors, allowing unloading/repetitions. tolerance measures the residual infinity
     norm/force_scale. Each additional criterion requires its positive scale; all active criteria
-    must be satisfied. second_order is that of pushover, false unless given, and does not go with
-    temperature. Combinations are not supported."""
+    must be satisfied. second_order is that of pushover, false unless given. Combinations are not
+    supported."""
     displacement_tolerance: float
     energy_tolerance: float
     displacement_scale: float
@@ -1206,7 +1206,8 @@ class InputPushover_options(InputPushover_optionsRequired, total=False):
     height. tolerance is the greatest residual over the greatest internal force. states are
     displacements of the control whose results are given, in cases state1, state2, and so on.
     lateral_pattern and performance need mass_kind, and take the mass of the model or of
-    mass_source. Temperature and combinations are not supported."""
+    mass_source. Combinations are not supported. Heat can be among the gravity cases, and then it
+    stays."""
     lateral: str
     lateral_cases: list[InputTerm]
     lateral_pattern: InputPushover_pattern
@@ -7589,16 +7590,24 @@ class InputDamperRequired(TypedDict):
 
 class InputDamper(InputDamperRequired, total=False):
     """Viscous damper from a node to another, or to the ground without other_node, along a global
-    direction: coefficient in N·s/m."""
+    direction: coefficient in N·s/m. With rotation, false unless given, it works with the
+    rotations of the nodes about the direction, such as the damping of a footing that rocks:
+    coefficient in N·m·s/rad."""
     other_node: InputId
+    rotation: bool
 
 class InputPart_damping(TypedDict, total=False):
     """Damping of the material of some members, springs, and shells: viscous, stiffness times their
-    stiffness matrix, s, or hysteretic, only in harmonic, loss_factor times it."""
+    stiffness matrix, s, or hysteretic, only in harmonic, loss_factor times it. With elastic_part,
+    false unless given and only with nonlinear in timeHistory, the plastic rotation of the hinges
+    of its members does not count in the velocity: each hinge feels the moment of the damping
+    besides that of the bar, and both together never pass its strength. Those members are elastic
+    between their hinges, without fibers."""
     members: list[InputId]
     shells: list[InputId]
     stiffness: float
     loss_factor: float
+    elastic_part: bool
 
 class InputTime_function(TypedDict):
     """Straight lines between points [t, value], t in s and in order, and zero before the first and
@@ -7674,19 +7683,21 @@ class InputTime_history_nonlinear(InputTime_history_nonlinearRequired, total=Fal
     force; one that does not in max_iterations, or eight times as many where concrete of
     reinforced shells cracks, is halved, up to 10 times, and then the response ends there and
     stopped says why. Rayleigh damping takes the stiffness at rest. mode_count with damping or
-    mode_damping adds damping to the first modes at rest. second_order is that of pushover, false
-    unless given. dampers add to those of direct. ritz_vectors is the fast nonlinear analysis: the
-    structure moves as a sum of that many Ritz vectors, first what the loads, the motions, and the
-    forces of the isolators, nonlinear springs, and dampers do statically, and then the slowest
-    modes. Only those can be nonlinear then. An error says the least number, which is not enough
-    for good results. The engine integrates again with more vectors, ritz_error of time_history
-    has the change, and a warning says when it is above 0.05. ritz_tolerance, between 0 and 1 and
-    instead of ritz_vectors, is that error, and the engine chooses the number. histories and
-    energy_groups write histories and energy_groups of time_history; energy_groups, also empty,
-    writes hinge_energy. rotation_limit, rad, ends the response before the first instant where a
-    node, the line between the ends of a member, or a side of a shell turns more, because the
-    analysis supposes small rotations; it is an error if static_loads alone pass it. Springs and
-    isolators do not count, and a plastic hinge can turn more than the parts that it joins."""
+    mode_damping adds damping to the first modes, which damping_state takes at rest, unless given,
+    or with the stiffness in equilibrium with static_loads; given, periods and damping_ratios of
+    time_history have them. second_order is that of pushover, false unless given. dampers add to
+    those of direct. ritz_vectors is the fast nonlinear analysis: the structure moves as a sum of
+    that many Ritz vectors, first what the loads, the motions, and the forces of the isolators,
+    nonlinear springs, and dampers do statically, and then the slowest modes. Only those can be
+    nonlinear then. An error says the least number, which is not enough for good results. The
+    engine integrates again with more vectors, ritz_error of time_history has the change, and a
+    warning says when it is above 0.05. ritz_tolerance, between 0 and 1 and instead of
+    ritz_vectors, is that error, and the engine chooses the number. histories and energy_groups
+    write histories and energy_groups of time_history; energy_groups, also empty, writes
+    hinge_energy. rotation_limit, rad, ends the response before the first instant where a node,
+    the line between the ends of a member, or a side of a shell turns more, because the analysis
+    supposes small rotations; it is an error if static_loads alone pass it. Springs and isolators
+    do not count, and a plastic hinge can turn more than the parts that it joins."""
     second_order: bool
     dampers: list[InputPower_damper]
     ritz_vectors: int
@@ -7694,6 +7705,7 @@ class InputTime_history_nonlinear(InputTime_history_nonlinearRequired, total=Fal
     histories: InputHistory_states
     energy_groups: list[InputEnergy_group]
     rotation_limit: float
+    damping_state: Literal['rest', 'after_static_loads']
 
 class InputHistory_states(TypedDict, total=False):
     """States written in time: of plastic hinges, of isolators, and, with stories, the drifts of
@@ -7728,9 +7740,11 @@ class InputPower_damperRequired(TypedDict):
 
 class InputPower_damper(InputPower_damperRequired, total=False):
     """Viscous damper as in damper, whose force is coefficient times the velocity to the exponent,
-    above 0 and 1 unless given: coefficient in N·(s/m)^exponent."""
+    above 0 and 1 unless given: coefficient in N·(s/m)^exponent, or in N·m·(s/rad)^exponent with
+    rotation."""
     other_node: InputId
     exponent: float
+    rotation: bool
 
 class InputHarmonic_optionsRequired(TypedDict):
     mass_kind: Literal['lumped', 'consistent']
@@ -9746,7 +9760,8 @@ class ResultIsolator_state(TypedDict):
 class ResultHinge_state(TypedDict):
     """Plastic hinge of a member at x/L 0 or 1: plastic rotation and moment about local [y, z], rad
     and N·m, rotation consumed from its curves, axial force, N, and usage, the moments over what
-    it resists now with that axial force: 1 while it turns."""
+    it resists now with that axial force: 1 while it turns. With elastic_part in part_damping the
+    moments and the axial force include those of the damping."""
     position: float
     plastic_rotation: list[float]
     traveled: float
@@ -9817,21 +9832,21 @@ class ResultTime_history_result(ResultTime_history_resultRequired, total=False):
     """The first row is t = 0. periods in s, of the modes that respond dynamically, with their
     damping_ratios; mass_fractions has the share of the free mass that they represent in each
     motion, and initial_energy those of the initial strain and kinetic energy, null for one that
-    is zero. The direct integration has no modes; energy has its kinetic, strain, damped, and
-    input energy in each step, J, and the first three add up to the initial one plus the last.
-    base_shear is the elastic force on the ground, global X, Y, Z, N; dampers that reach it add
-    theirs. cases has maximum and minimum, the extremes in time of each value, which are not
-    simultaneous, and those of peaks, with the values that act together: one per motion and, with
-    forces or an initial motion, one per global axis. Everything includes static_loads. iterations
-    and stopped are only of a nonlinear analysis: the iterations of all the steps, and why the
-    response ends before the last one, null if it does not. There strain is the work of the
-    elements, recoverable or not, from the equilibrium with static_loads, and input includes the
-    work of those loads. ritz_vectors, ritz_error, and ritz_residual are only of the fast
-    nonlinear analysis: the number of vectors, their error, and the motion that they leave out
-    over that of the structure, as square roots of strain energy, which is not the error and can
-    be much less. histories, energy_groups, and hinge_energy are those that nonlinear asks for.
-    hinge_energy is the plastic work of every hinge in each step, J: it is part of strain, and of
-    the work of the group of its member."""
+    is zero. The direct integration has no modes, but for those of damping_state in nonlinear;
+    energy has its kinetic, strain, damped, and input energy in each step, J, and the first three
+    add up to the initial one plus the last. base_shear is the elastic force on the ground, global
+    X, Y, Z, N; dampers that reach it add theirs. cases has maximum and minimum, the extremes in
+    time of each value, which are not simultaneous, and those of peaks, with the values that act
+    together: one per motion and, with forces or an initial motion, one per global axis.
+    Everything includes static_loads. iterations and stopped are only of a nonlinear analysis: the
+    iterations of all the steps, and why the response ends before the last one, null if it does
+    not. There strain is the work of the elements, recoverable or not, from the equilibrium with
+    static_loads, and input includes the work of those loads. ritz_vectors, ritz_error, and
+    ritz_residual are only of the fast nonlinear analysis: the number of vectors, their error, and
+    the motion that they leave out over that of the structure, as square roots of strain energy,
+    which is not the error and can be much less. histories, energy_groups, and hinge_energy are
+    those that nonlinear asks for. hinge_energy is the plastic work of every hinge in each step,
+    J: it is part of strain, and of the work of the group of its member."""
     damping_ratios: list[float]
     initial_energy: list[float | None]
     energy: list[list[float]]
@@ -13889,11 +13904,14 @@ class ResultWave_member(TypedDict):
     id: ResultId
     end_forces_local: ResultWave_rows
 
-class ResultWave_damper(TypedDict):
-    """Force of a damper at each frequency, N, positive in tension."""
+class ResultWave_damperRequired(TypedDict):
     id: str
     amplitude: list[float]
     phase: list[float]
+
+class ResultWave_damper(ResultWave_damperRequired, total=False):
+    """Force of a damper at each frequency, N, positive in tension; with rotation true, moment, N·m."""
+    rotation: bool
 
 class ResultHarmonic_peak(TypedDict):
     """Frequency, Hz, of the greatest force on the ground along a global direction. case has every
@@ -13940,8 +13958,7 @@ class ResultState_histories(TypedDict):
     isolators: list[ResultIsolator_history]
     stories: list[ResultStory_history]
 
-class ResultHinge_history(TypedDict):
-    """Hinge at an end of a member, with the values, units, and signs of hinge_state."""
+class ResultHinge_historyRequired(TypedDict):
     member: ResultId
     end: Literal['i', 'j']
     plastic_rotation: list[list[float]]
@@ -13949,6 +13966,12 @@ class ResultHinge_history(TypedDict):
     axial_force: list[float]
     traveled: list[float]
     usage: list[float]
+
+class ResultHinge_history(ResultHinge_historyRequired, total=False):
+    """Hinge at an end of a member, with the values, units, and signs of hinge_state. first_turn is
+    the first instant, as in index but written or not, where it has turned; it is missing if it
+    never does."""
+    first_turn: int
 
 class ResultIsolator_history(TypedDict):
     """Isolator, with the values, units, and signs of isolator_state."""
@@ -13976,10 +13999,15 @@ class ResultGroup_energy(TypedDict):
     work: list[float]
     damped: list[float]
 
-class ResultDamper_history(TypedDict):
-    """Force of a damper in each step, N, positive in tension."""
+class ResultDamper_historyRequired(TypedDict):
     id: str
     forces: list[float]
+
+class ResultDamper_history(ResultDamper_historyRequired, total=False):
+    """Force of a damper in each step, N, positive in tension. With rotation true it is a moment
+    about its direction, N·m, positive when the second node, or the ground, turns faster than the
+    first one."""
+    rotation: bool
 
 class ResultRandom_axes(TypedDict):
     """RMS, mean frequency, Hz, and greatest value expected in the duration, along X, Y, and Z, N."""

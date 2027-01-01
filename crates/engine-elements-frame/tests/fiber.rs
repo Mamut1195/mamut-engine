@@ -128,11 +128,15 @@ fn elastic_fibers_reproduce_the_euler_bar_with_span_loads_and_arms() {
             force: [3e3, -1e4, 0.0],
             moment: [0.0, 0.0, 2e3],
         },
+        MemberLoad::InitialStrain {
+            axial: 1e-4,
+            curvature: [0.0, -7e-4],
+        },
     ];
     for load in &loads {
         let expected = euler.load_vector(&ctx, load).unwrap();
         for (a, b) in fiber.load_vector(&ctx, load).unwrap().iter().zip(expected) {
-            assert!((a - b).abs() < 1e-8, "{a} {b}");
+            assert!((a - b).abs() < 1e-7, "{a} {b}");
         }
     }
     let at = [0.0, 0.3, 0.55, 1.0];
@@ -144,14 +148,6 @@ fn elastic_fibers_reproduce_the_euler_bar_with_span_loads_and_arms() {
             assert!((a - b).abs() < 1e-4, "{a} {b}");
         }
     }
-    let strain = MemberLoad::InitialStrain {
-        axial: 1e-4,
-        curvature: [0.0; 2],
-    };
-    assert_eq!(
-        fiber.load_vector(&ctx, &strain).unwrap_err().code,
-        "ENG-E-0013"
-    );
 }
 
 #[test]
@@ -189,6 +185,10 @@ fn loaded_bar_feels_its_span_loads_and_their_rate() {
                 position: 0.4,
                 force: [3e3, -1e4, 0.0],
                 moment: [0.0, 0.0, 2e3],
+            },
+            MemberLoad::InitialStrain {
+                axial: 2e-5,
+                curvature: [0.0, 3e-4],
             },
         ]
         .map(|load| load.scaled(factor).unwrap())

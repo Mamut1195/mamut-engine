@@ -27,7 +27,7 @@ use crate::finite;
 use crate::newton::{Act, NewtonSystem};
 use crate::secants::Secants;
 use crate::softening::{Softening, PATIENCE as CRACKS};
-use engine_contracts::{CaseRef, MassKind, SystemView};
+use engine_contracts::{CaseRef, MassKind, Moving, SystemView};
 use engine_core::math;
 use engine_core::{EResult, EngineError, NodeId, Real};
 use engine_linalg::{DMat, LinAlgBackend, SparseMatrix, SymFactorization, SymMatrix};
@@ -219,6 +219,8 @@ pub(super) struct State {
 /// What the elements do at some displacements.
 pub(super) struct Forces {
     pub elements: Vec<Real>,
+    /// What the damping of the elements has besides that of [`Motion`].
+    pub damping: Vec<Real>,
     pub tangents: Vec<DMat>,
     pub states: Vec<Vec<Real>>,
     pub acts: Vec<Act>,
@@ -226,17 +228,18 @@ pub(super) struct Forces {
 
 /// Coordinates of the motion: every free displacement, or those of a few shapes.
 pub(super) trait Space<B: LinAlgBackend> {
-    /// From the accepted history.
+    /// From the accepted history, with the velocities of `moving` in the same coordinates.
     fn evaluate(
         &mut self,
         u: &[Real],
         cases: &[(CaseRef, Real)],
+        moving: &Moving<'_>,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Forces>;
 
     /// Changes the tangents of the elements that soften for their steady stiffness, if the
     /// coordinates allow it.
-    fn steady(&self, _u: &[Real], _forces: &mut Forces) -> EResult<()> {
+    fn steady(&self, _u: &[Real], _cases: &[(CaseRef, Real)], _forces: &mut Forces) -> EResult<()> {
         Ok(())
     }
 
@@ -320,21 +323,23 @@ impl<B: LinAlgBackend> Space<B> for Whole<'_, B> {
         &mut self,
         u: &[Real],
         cases: &[(CaseRef, Real)],
+        moving: &Moving<'_>,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Forces> {
-        let found = self.system.evaluate(u, cases, &[], check)?;
+        let found = self.system.evaluate_moving(u, cases, moving, check)?;
         let constraints = self.system.linear.constraints();
         Ok(Forces {
             elements: constraints.project_force(&found.internal)?,
+            damping: constraints.project_force(&found.rate)?,
             tangents: found.tangents,
             states: found.states,
             acts: found.acts,
         })
     }
 
-    fn steady(&self, u: &[Real], forces: &mut Forces) -> EResult<()> {
+    fn steady(&self, u: &[Real], cases: &[(CaseRef, Real)], forces: &mut Forces) -> EResult<()> {
         self.system
-            .steady_tangents(u, &forces.states, &mut forces.tangents)
+            .steady_tangents(u, cases, &forces.states, &mut forces.tangents)
     }
 
     fn factorize(
@@ -458,6 +463,7 @@ impl<'a> Course<'a> {
             scale: greatest(&state.elements).max(greatest(&state.load)),
             kept: None,
             ledger: None,
+            given: 0.0,
             halvings: 0,
             iterations: 0,
             factorizations: 0,
@@ -543,6 +549,8 @@ struct Run<'a, B> {
     scale: Real,
     kept: Option<Kept>,
     ledger: Option<Ledger<'a>>,
+    /// Work that the damping of the elements gave their hinges in the last step: of `strain`.
+    given: Real,
     /// Of the last step: the next one starts with them.
     halvings: u32,
     iterations: usize,
@@ -905,6 +913,8 @@ impl<B: LinAlgBackend> Run<'_, B> {
                         total.damped += moved * (state.damping[k] + after.damping[k]);
                         total.strain += moved * (state.elements[k] + after.elements[k]);
                     }
+                    total.strain += self.given;
+                    total.damped -= self.given;
                     *state = after;
                     done = next;
                     let easy = self.iterations - before <= few;
@@ -962,9 +972,10 @@ impl<B: LinAlgBackend> Run<'_, B> {
         for iteration in 0..=most {
             if greatest(&left) <= self.tolerance * scale.max(self.scale) {
                 self.scale = self.scale.max(scale);
+                let hinges = self.space.system().hinge_work(&evaluation.states)?;
+                self.given = hinges.iter().map(|[_, damped]| damped).sum();
                 if let Some(ledger) = &mut self.ledger {
-                    let hinges = self.space.system().hinge_work(&evaluation.states)?;
-                    ledger.add(&self.motion, [from, &now], evaluation.acts, hinges)?;
+                    ledger.add(&self.motion, [from, &now], evaluation.acts, &hinges)?;
                 }
                 self.space.accept(&now.u, evaluation.states)?;
                 return Ok(now);
@@ -992,7 +1003,7 @@ impl<B: LinAlgBackend> Run<'_, B> {
             }
             if let Some(softening) = &mut softening {
                 if softening.steady() {
-                    self.space.steady(&now.u, &mut evaluation)?;
+                    self.space.steady(&now.u, &goal.cases, &mut evaluation)?;
                 }
             }
             let plain = self.solve(&now, evaluation, &left, h, check)?;
@@ -1058,9 +1069,16 @@ impl<B: LinAlgBackend> Run<'_, B> {
         let u: Vec<_> = (0..n).map(|k| ahead[k] + beta * h * h * a[k]).collect();
         let v: Vec<_> = (0..n).map(|k| faster[k] + gamma * h * a[k]).collect();
         finite(&u)?;
-        let mut evaluation = self.space.evaluate(&u, &goal.cases, check)?;
+        let moving = Moving {
+            velocity: &v,
+            step: h,
+            rate: gamma / (beta * h),
+        };
+        let mut evaluation = self.space.evaluate(&u, &goal.cases, &moving, check)?;
         let elements = std::mem::take(&mut evaluation.elements);
-        let damping = self.motion.damping(&v)?;
+        let mut damping = self.motion.damping(&v)?;
+        let own = damping.iter_mut().zip(&evaluation.damping);
+        own.for_each(|(sum, d)| *sum += d);
         let inertia = times(&self.motion.mass, a)?;
         let load = goal.force.clone();
         let left: Vec<_> = (0..n)

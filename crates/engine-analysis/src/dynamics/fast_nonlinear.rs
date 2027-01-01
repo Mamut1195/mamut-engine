@@ -24,7 +24,7 @@ use super::nonlinear_history::{Forces, Motion, Space, State};
 use super::ritz_error::next;
 use crate::finite;
 use crate::newton::{Act, NewtonSystem};
-use engine_contracts::{CaseRef, SystemView};
+use engine_contracts::{CaseRef, Moving, SystemView};
 use engine_core::math;
 use engine_core::{EResult, Real};
 use engine_linalg::{
@@ -677,6 +677,8 @@ impl<B: LinAlgBackend> Space<B> for Reduced<'_, B> {
         &mut self,
         q: &[Real],
         cases: &[(CaseRef, Real)],
+        // Only isolators, springs, and beds work here: none has a damping of its own.
+        _: &Moving<'_>,
         check: &mut dyn FnMut() -> EResult<()>,
     ) -> EResult<Forces> {
         check()?;
@@ -701,10 +703,12 @@ impl<B: LinAlgBackend> Space<B> for Reduced<'_, B> {
             acts.push(Act {
                 u,
                 force: response.internal_force,
+                damping: vec![],
             });
         }
         Ok(Forces {
             elements,
+            damping: vec![0.0; q.len()],
             tangents,
             states,
             acts,

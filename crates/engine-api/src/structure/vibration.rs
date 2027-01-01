@@ -1,6 +1,6 @@
 //! Vibration: what the analyses in time share with the steady ones.
 use super::*;
-use crate::{Force, HingeEnd};
+use crate::{DampingState, Force, HingeEnd};
 use engine_core::math;
 
 /// Damping proportional to mass and stiffness. A mode between two frequencies with the same
@@ -29,8 +29,10 @@ pub struct Damper {
     pub other_node: Option<u32>,
     /// Global direction.
     pub direction: [f64; 3],
-    /// Force per velocity.
+    /// Force per velocity, or moment per angular velocity.
     pub coefficient: f64,
+    /// Whether it works with the rotations of the nodes about the direction, rad.
+    pub rotation: bool,
 }
 
 /// Damping of the material of some members and shells.
@@ -44,6 +46,9 @@ pub struct PartDamping {
     pub stiffness: f64,
     /// Imaginary stiffness over the real one; only for [`Structure::harmonic`].
     pub loss_factor: f64,
+    /// Whether the plastic rotation of the hinges does not count, so that the damping never adds
+    /// to what they resist. Only for the bars of a [`NonlinearHistory`].
+    pub elastic_part: bool,
 }
 
 /// Damping in some places, which couples the modes.
@@ -119,6 +124,10 @@ pub struct NonlinearHistory {
     /// such as 0.1: the analysis supposes small rotations. The instant that passes it is not in
     /// the results. A plastic hinge can turn more than the parts that it joins.
     pub rotation_limit: Option<f64>,
+    /// Where the modes with their own damping are taken. Given, [`crate::TimeHistory::periods`]
+    /// and [`crate::TimeHistory::damping_ratios`] have them; `None` is [`DampingState::Rest`]
+    /// without those results.
+    pub damping_state: Option<DampingState>,
 }
 
 /// States of a [`NonlinearHistory`] that are written in time.
@@ -170,6 +179,7 @@ impl Default for NonlinearHistory {
             histories: None,
             energy_groups: None,
             rotation_limit: None,
+            damping_state: None,
         }
     }
 }
@@ -512,11 +522,18 @@ impl Structure {
     fn damper(&self, d: &Damper, exponent: f64) -> Value {
         let [force, length] =
             [Dimension::FORCE, Dimension::LENGTH].map(|d| self.units.unit(d).to_si(1.0));
-        let unit = force / math::powf(length, exponent);
+        let unit = if d.rotation {
+            force * length
+        } else {
+            force / math::powf(length, exponent)
+        };
         let mut damper = json!({"id": d.id, "node": d.node, "direction": d.direction,
             "coefficient": unit * d.coefficient});
         if let Some(other) = d.other_node {
             damper["other_node"] = json!(other);
+        }
+        if d.rotation {
+            damper["rotation"] = json!(true);
         }
         if exponent != 1.0 {
             damper["exponent"] = json!(exponent);
@@ -533,6 +550,9 @@ impl Structure {
                 if value != 0.0 {
                     part[key] = json!(value);
                 }
+            }
+            if p.elastic_part {
+                part["elastic_part"] = json!(true);
             }
             part
         });
@@ -624,6 +644,9 @@ impl Structure {
             }
             if let Some(limit) = nonlinear.rotation_limit {
                 value["nonlinear"]["rotation_limit"] = json!(limit);
+            }
+            if let Some(state) = nonlinear.damping_state {
+                value["nonlinear"]["damping_state"] = json!(state);
             }
         }
     }

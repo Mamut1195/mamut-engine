@@ -67,7 +67,7 @@ La historia es la de las 17 incógnitas y la de las siete secciones.
 
 ## 7. Límites
 
-Solo en el plano. Sin deformación por cortante, liberaciones, Winkler, temperatura, masa ni rigidez geométrica por separado, así que no entra en los análisis lineales. Entre las secciones, el diagrama sale del equilibrio, pero la fluencia solo se mira en las siete.
+Solo en el plano. Sin deformación por cortante, liberaciones, Winkler, masa ni rigidez geométrica por separado, así que no entra en los análisis lineales. Entre las secciones, el diagrama sale del equilibrio, pero la fluencia solo se mira en las siete.
 
 ## 8. Por qué no se divide por dentro
 
@@ -91,3 +91,7 @@ Columna articulada de hormigón de 0,4 × 0,4 m con carga excéntrica, que se ap
 | 10 | 0,12 | 1248 | 1248 | 1248 | 1248 |
 
 Una barra da la carga menor, hasta un 4 % por debajo de cinco y un 7 % de dieciséis. Después del máximo la resistencia sí depende de la división, y dividir no ayuda a seguirla: con 3, 8 o 16 barras, la curva de tres de las seis columnas se detiene; con una llega siempre al final. Script de medida, fuera del repositorio.
+
+## 9. Temperatura
+
+Desde 2027-01-01. Es la de [ENG-ELM-016](ENG-ELM-016.md), sección 6, en un plano.

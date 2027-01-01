@@ -104,6 +104,7 @@ fn damper(coefficient: f64) -> Dashpot {
         other: Some(NodeId(3)),
         direction: [2.0, 0.0, 0.0],
         coefficient,
+        rotation: false,
     }
 }
 
@@ -301,6 +302,7 @@ fn modal_damping_and_power_dampers_take_the_energy_that_they_should() {
                 other: None,
                 direction: [1.0, 0.0, 0.0],
                 coefficient: 1500.0,
+                rotation: false,
             },
             exponent,
         });

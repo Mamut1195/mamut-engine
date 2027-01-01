@@ -81,13 +81,13 @@ impl<'a> Ledger<'a> {
         })
     }
 
-    /// One accepted step, where the hinges do some work.
+    /// One accepted step, with the work of the hinges of each variable element.
     pub fn add(
         &mut self,
         motion: &Motion,
         [from, to]: [&State; 2],
         acts: Vec<Act>,
-        hinges: Real,
+        hinges: &[[Real; 2]],
     ) -> EResult<()> {
         let moved: Vec<_> = to.u.iter().zip(&from.u).map(|(b, a)| b - a).collect();
         let speed = to.v.iter().zip(&from.v).map(|(b, a)| (a + b) / 2.0);
@@ -98,6 +98,14 @@ impl<'a> Ledger<'a> {
                 let (a, b) = (&self.acts[i], &acts[i]);
                 for k in 0..a.u.len() {
                     *work += (b.u[k] - a.u[k]) * (a.force[k] + b.force[k]) / 2.0;
+                }
+                // What the damping gives the hinges is work of the element.
+                *work += hinges[i][1];
+                *damped -= hinges[i][1];
+                for act in [a, b] {
+                    for (k, force) in act.damping.iter().enumerate() {
+                        *damped += (b.u[k] - a.u[k]) * force / 2.0;
+                    }
                 }
             }
             if let Some(viscous) = viscous {
@@ -110,7 +118,7 @@ impl<'a> Ledger<'a> {
             }
             finite(&[*work, *damped])?;
         }
-        self.hinges += hinges;
+        self.hinges += hinges.iter().map(|[all, _]| all).sum::<Real>();
         self.acts = acts;
         finite(&[self.hinges])
     }

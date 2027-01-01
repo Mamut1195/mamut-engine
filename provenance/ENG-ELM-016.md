@@ -50,5 +50,17 @@ Al bajar la resistencia, la deformación se junta en una sección, que represent
 ## 5. Límites
 
 - Torsión elástica, sin interacción con la flexión, y secciones planas: no hay alabeo ni deslizamiento de la armadura.
-- No admite temperatura, porque la dilatación movería el estado de cada fibra. `ENG-E-0013`.
 - Con P-Delta, una sección simétrica que pierde toda su rigidez puede caer hacia el lado que no se empuja. Es un pandeo real, y la curva acaba ahí con `API-W-PUSHOVER-STOPPED`.
+
+## 6. Temperatura
+
+Desde 2027-01-01. Una deformación libre `ε₀` y una curvatura libre `κ₀`, uniformes en la barra, no hacen fuerza. Las incógnitas de cada sección siguen siendo las deformaciones que sí la hacen, así que las leyes no cambian y la historia de cada fibra no se mueve al calentarse sin coacción. Cambia la compatibilidad: `∫ε dx = alargamiento − ε₀L`, `∫κ(x/L − 1) dx = θi + κ₀L/2`, `∫κ x/L dx = θj − κ₀L/2`.
+
+En segundo orden la flecha es la de las curvaturas que hacen fuerza más la libre, `w₀ = κ₀(x² − Lx)/2`: entra en el brazo del axil y en `½∫w′²`, cuyo término `κ₀²L³/24` y el cruzado son exactos.
+
+Las fuerzas nodales equivalentes son las que sujetan la barra en reposo, `EAε₀` y `EIκ₀`, como en la barra de Euler. Están en la carga y en la fuerza interna, así que no cambian el equilibrio; dan la escala de la tolerancia, sin la que una barra libre y caliente no tenía con qué comparar su desequilibrio. Por lo mismo cuentan en `strain` y en `input` de la energía, con el mismo valor en los dos.
+
+- Barra sujeta, `E = 30 GPa`, 0,5 × 0,1 m, 4 m, 3 K: `N = −90 000 N/m` y la flecha de la viga-columna exacta, 1,416255e-6 m, con seis cifras, en `nonlinearStatic`, `pushover` y `timeHistory`. Libre con 50 K: `N = 0` y la flecha lineal.
+- Derivadas de la fuerza respecto a los giros y al factor del calor, contra diferencias centradas, con fibras fisuradas y que fluyen.
+- **Viga empotrada con rótulas** de 100 kN·m, 4 m, `EI = 8·10⁴ kN·m²`, 30 K y 300 K/m: cada rótula gira `(αG − Mp/EI)·L/2 = 4,7e-3 rad`, con `N = −720 kN`, a 1e-6.
+- Cama que solo empuja: con todo apretado, igual a la lineal; despegada por el gradiente, una barra de 8 m frente a 32 da el movimiento del extremo con un 3 % o un 11 % de error, según el signo del gradiente, y dos barras, con un 0,1 %.

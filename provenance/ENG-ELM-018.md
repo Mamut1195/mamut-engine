@@ -62,8 +62,25 @@ Con segundo orden:
 
 ## 5. Límites
 
-- `reinforced`, solo con cuatro nudos. Sin temperatura en `pushover`, en la historia ni con `second_order`.
+- `reinforced`, solo con cuatro nudos.
 - La flecha entre nudos no cuenta: un muro necesita varias láminas por piso. Fuera de su plano, con 6 en un voladizo la carga crítica sale un 1 % alta, y con 12, un 0,3 %.
 - Cuando muchas fisuras se abren a la vez no hay equilibrio hasta que se abre la última, y ese paso pide muchas iteraciones (ENG-ANL-010, sección 5). `nonlinearStatic` no pasa de `max_iterations`: cerca de la resistencia conviene `pushover`.
 - No ve el cortante de una losa. El punzonamiento se compara aparte en cada punto (ENG-ANL-016, sección 6), sin que la conexión pierda su resistencia.
 - Con barras del todo plásticas (`b = 0`) en dos direcciones, el panel es un mecanismo de más de un grado de libertad y la curva se detiene con aviso.
+
+## 6. Temperatura
+
+**Error corregido el 2027-01-01.** En segundo orden la lámina no recibía la deformación libre: la fuerza nodal del calor estaba en la carga, pero la sección calculaba `N = D ε` con toda la deformación, y no `N = D(ε − ε₀)`. Un `N` que no existe entraba en la rigidez geométrica. Ocurría en `nonlinearStatic`, `pushover` y `timeHistory` con `nonlinear`, todos con `second_order`, desde que lo admiten las láminas (`516a9099`, 2026-12-25). `linearStatic`, `pDeltaCombinations`, la construcción por etapas y el primer orden restaban `ε₀` y estaban bien.
+
+El error de `N` es siempre `D ε₀`, es decir `EαΔT h/(1 − ν)` por ancho:
+
+| Franja de 4 × 0,5 × 0,1 m, `E = 30 GPa`, `ν = 0`, `α = 1e-5`, 1 Pa | Antes | Ahora | Exacto |
+| --- | --- | --- | --- |
+| Libre, 50 K: `N`, N/m | +1 499 251 | 0 | 0 |
+| Libre, 50 K: flecha / exacta, cuadriláteros y triángulos | 0,504 | 0,995 y 1,0006 | 1 |
+| Sujeta, 3 K: `N`, N/m | 0 | −90 000 | −90 000 |
+| Sujeta, 3 K: flecha, 1e-6 m, cuadriláteros y triángulos | 1,3266 y 1,3341 | 1,4086 y 1,4171 | 1,41626 |
+
+Libre, la tracción falsa da rigidez. Sujeta es lo peligroso: no se veía la compresión del calor, ni por tanto la rigidez que quita ni el pandeo.
+
+Ahora `ε₀` se resta en cada punto, antes de la ley, también en `reinforced`: hormigón y barras ven la misma `α`, así que una dilatación libre no fisura. Losa sujeta en todo su borde, 20 K: `N = −EαΔT h/(1 − ν)` y `M = 0` en cada paso de los tres métodos.

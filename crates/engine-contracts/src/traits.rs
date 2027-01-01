@@ -168,6 +168,21 @@ pub trait Element: Send + Sync {
         let rate = vec![0.0; response.internal_force.len()];
         Ok((response, rate))
     }
+    /// [`Self::respond_loaded`] in a step of a motion, for elements whose own damping depends on
+    /// their history. The caller already has the matrix of that damping; the vector is what the
+    /// force of the damping has besides that matrix by the velocities, and the tangent includes
+    /// its derivative. By default the element has no such damping, and the vector is empty.
+    fn respond_moving(
+        &self,
+        ctx: &ElementCtx<'_>,
+        u_e: &[Real],
+        committed: &[Real],
+        loads: &[MemberLoad],
+        _moving: &Moving<'_>,
+    ) -> EResult<(ElementResponse, Vec<Real>)> {
+        let (response, _) = self.respond_loaded(ctx, u_e, committed, loads, &[])?;
+        Ok((response, Vec::new()))
+    }
     /// Returns mass (kg, kg·m, and kg·m² according to DOF) or None if absent;
     /// validates context and returns the errors defined above.
     fn mass(&self, ctx: &ElementCtx<'_>, kind: MassKind) -> EResult<Option<DMat>>;
@@ -266,13 +281,15 @@ pub trait Element: Send + Sync {
     }
     /// Stiffness without the softening of the tangent, for corrections that must lower the
     /// energy where the tangent does not lead anywhere. `trial` is the history that
-    /// [`Self::respond`] gave for these displacements. `None` for elements that never soften.
+    /// [`Self::respond_loaded`] gave for these displacements and `loads`. `None` for elements
+    /// that never soften.
     fn steady_tangent(
         &self,
         _ctx: &ElementCtx<'_>,
         _u_e: &[Real],
         _committed: &[Real],
         _trial: &[Real],
+        _loads: &[MemberLoad],
     ) -> EResult<Option<DMat>> {
         Ok(None)
     }
@@ -293,9 +310,10 @@ pub trait Element: Send + Sync {
         Ok(Vec::new())
     }
     /// Work of the plastic hinges between two accepted histories, N·m: the mean of the moments
-    /// of both by the change of the plastic rotations. Zero without hinges.
-    fn hinge_work(&self, _from: &[Real], _to: &[Real]) -> EResult<Real> {
-        Ok(0.0)
+    /// of both by the change of the plastic rotations. All of it, and the part of the moments of
+    /// [`Self::respond_moving`]'s damping. Zero without hinges.
+    fn hinge_work(&self, _from: &[Real], _to: &[Real]) -> EResult<[Real; 2]> {
+        Ok([0.0; 2])
     }
     /// Displacement and force of a seismic isolator; `None` for the other elements.
     fn isolator_state(
